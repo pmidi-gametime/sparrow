@@ -8,7 +8,7 @@ import { loadGlbMesh } from "./glbLoader.js?v=45";
 import { renderArcheryShopModal } from "./shopUI.js";
 import {
   createCombatState, buildBowViewmodel, addAnimalMesh, addTreeTargetMesh,
-  addArrowMesh, segmentHitsSphere, makeEnemyEntity,
+  addArrowMesh, addNpcWeaponMesh, segmentHitsSphere, makeEnemyEntity,
 } from "./combat.js";
 
 const canvas = document.getElementById("glCanvas");
@@ -1082,10 +1082,38 @@ window.addEventListener("keydown", () => SoundFX.wake(), { passive: true });
 // ---------------------------------------------------------------------------
 // Named NPCs, Background Villagers & Wild Animals
 // ---------------------------------------------------------------------------
+function normVillage(v) {
+  const s = (v || "").toLowerCase();
+  if (s.includes("canopy")) return "canopy";
+  if (s.includes("frost")) return "frostspire";
+  if (s.includes("sun")) return "sunreach";
+  if (s.includes("mire")) return "mirehollow";
+  return "oakhaven";
+}
+
+function getWeaponForNamedNpc(n) {
+  if (n.isShop || ["hal", "freya", "scout_tor", "nadia", "shade", "sable_bog"].includes(n.id)) return "bow";
+  if (["kael", "finn", "carter", "corvus", "vex", "malakor"].includes(n.id)) return "sword";
+  if (["maren", "vespera", "yara", "zahir", "lina", "tamsin"].includes(n.id)) return "staff";
+  return "fists";
+}
+
+function getWeaponForVillager(model, seq) {
+  if (["soldier", "swat", "manaos_soldier"].includes(model)) return seq % 2 === 0 ? "sword" : "bow";
+  if (["wizard", "pm_wizard", "wizardus_maximus"].includes(model)) return "staff";
+  return seq % 3 === 0 ? "sword" : "fists";
+}
+
+const WEAPON_ICON = { sword: "🗡", bow: "🏹", staff: "🪄", fists: "✊" };
+const hostileVillages = new Map(); // normVillage -> seconds remaining of village alarm
+
 const NPC_WORLD = NPCS.map((n, idx) => {
   const [wx, wz] = toWorld(n.dx, n.dz);
+  const weapon = getWeaponForNamedNpc(n);
   return {
     ...n,
+    villageKey: normVillage(n.village),
+    weapon,
     wx, wy: getHeight(wx, wz), wz,
     homeX: wx, homeZ: wz,
     wanderR: n.isShop ? 0 : 6.0,
@@ -1094,14 +1122,18 @@ const NPC_WORLD = NPCS.map((n, idx) => {
     wait: 1.2 + hash2(idx, 7) * 2.5,
     walkPhase: 0,
     speed: 2.1,
-    hp: 65, maxHp: 65,
-    attackCooldown: 0.8,
+    hp: n.isShop ? 95 : 75,
+    maxHp: n.isShop ? 95 : 75,
+    attackCooldown: 0.7,
+    swingAnim: 0,
     hitFlash: 0,
-    hostileActive: false,
+    provoked: false,
+    knockedOutTimer: 0,
+    crimeCounted: false,
   };
 });
 
-// Background villagers (ALL of them can also offer quick side-contracts for coin, AND attack if Evil!)
+// Background villagers (ALL of them can offer quick side-contracts, AND fight back with weapons!)
 const BACKGROUND_NPCS = (() => {
   const list = [];
   let seq = 0;
@@ -1110,11 +1142,15 @@ const BACKGROUND_NPCS = (() => {
       const a = hash2(seq, 11) * Math.PI * 2;
       const r = (0.25 + hash2(seq, 29) * 0.75) * spreadD;
       const [wx, wz] = toWorld(cxD + Math.cos(a) * r, czD + Math.sin(a) * r);
+      const model = VILLAGER_MODELS[seq % VILLAGER_MODELS.length];
       list.push({
         id: `villager_${seq}`,
         name: `${villageName} Villager`,
         village: villageName,
-        model: VILLAGER_MODELS[seq % VILLAGER_MODELS.length],
+        villageKey: normVillage(villageName),
+        alignment: "good",
+        weapon: getWeaponForVillager(model, seq),
+        model,
         wx, wy: getHeight(wx, wz), wz,
         homeX: wx, homeZ: wz,
         wanderR: 18,
@@ -1123,9 +1159,12 @@ const BACKGROUND_NPCS = (() => {
         wait: hash2(seq, 61) * 3.0,
         walkPhase: 0,
         speed: 2.2,
-        hp: 45, maxHp: 45,
+        hp: 50, maxHp: 50,
         attackCooldown: 0.9,
+        swingAnim: 0,
         hitFlash: 0,
+        provoked: false,
+        crimeCounted: false,
         dead: false,
       });
       seq++;
@@ -1135,7 +1174,7 @@ const BACKGROUND_NPCS = (() => {
   addCluster(6, 0, -112, 12, "Frostspire");
   addCluster(6, -110, -14, 13, "Sunreach");
   addCluster(5, 98, -20, 10, "Mirehollow");
-  addCluster(6, 110, 100, 13, "Canopy");
+  addCluster(6, 110, 100, 13, "Verdant Canopy");
   return list;
 })();
 
@@ -1915,8 +1954,8 @@ function openNpcDialogue(target) {
 
   // Background Villager -> Dynamic Side-Contract!
   if (target.kind === "villager") {
-    if (isTownsHostile(state)) {
-      toast("The townsfolk are hostile—fight or use Shadow Cloak [Q]!");
+    if (isTownsHostile(state) || hostileVillages.has(target.villageKey) || target.provoked) {
+      toast("The townsfolk are attacking you—fight back or escape!");
       return;
     }
     dialogueOpen = true;
@@ -1967,6 +2006,10 @@ function openNpcDialogue(target) {
 
   // Named NPC
   const npc = target;
+  if (npc.provoked || (!npc.isShop && npc.alignment !== "evil" && hostileVillages.has(npc.villageKey))) {
+    toast(`${npc.name} is fighting you!`);
+    return;
+  }
   if (!state.metNpcs.includes(npc.id)) state.metNpcs.push(npc.id);
 
   // Archery Shopkeepers (Always friendly even if Evil!)
@@ -2127,6 +2170,10 @@ function handlePlayerDeath(sourceName) {
 
   fadeOverlay.classList.add("active");
   setTimeout(() => {
+    // Calm temporary village alarms on respawn (permanent hostility stays if alignment <= -65)
+    hostileVillages.clear();
+    for (const n of NPC_WORLD) { n.provoked = false; n.hp = n.maxHp; n.crimeCounted = false; }
+    for (const bg of BACKGROUND_NPCS) { bg.provoked = false; bg.hp = bg.maxHp; bg.crimeCounted = false; }
     player.x = bestV.wx + 5;
     player.z = bestV.wz + 5;
     player.y = getHeight(player.x, player.z) + 2.4;
@@ -2231,9 +2278,14 @@ function performMeleeSwing() {
   for (const e of combat.entities) {
     if (e.state !== "dead") checkHitTarget(e, false);
   }
-  if (isTownsHostile(state)) {
+  if (!isOnRailsTutorial()) {
+    for (const npc of NPC_WORLD) {
+      if (state.deadNpcs.includes(npc.id) || npc.knockedOutTimer > 0) continue;
+      if (npc.id === "hal" && state.tutorialStep < 4) continue;
+      checkHitTarget(npc, "named");
+    }
     for (const bg of BACKGROUND_NPCS) {
-      if (!bg.dead) checkHitTarget(bg, true);
+      if (!bg.dead) checkHitTarget(bg, "villager");
     }
   }
   if (hitAny) {
@@ -2242,18 +2294,115 @@ function performMeleeSwing() {
   }
 }
 
-function applyDamageToEntity(ent, dmg, isCrit, isVillager = false) {
+function triggerNpcFactionAggro(target, isNamed) {
+  const wasTownHostile = isTownsHostile(state);
+
+  if (target.alignment === "evil") {
+    // Attacking an Evil NPC rallies ALL nearby Evil NPCs & outlaw enemies!
+    target.provoked = true;
+    let rallied = 0;
+    for (const other of NPC_WORLD) {
+      if (other.alignment !== "evil" || state.deadNpcs.includes(other.id)) continue;
+      if (Math.hypot(other.wx - target.wx, other.wz - target.wz) <= 165) {
+        if (!other.provoked) rallied += 1;
+        other.provoked = true;
+      }
+    }
+    for (const e of combat.entities) {
+      if (e.state !== "dead" && !e.isAnimal && Math.hypot(e.wx - target.wx, e.wz - target.wz) <= 95) {
+        e.state = "chase";
+      }
+    }
+    if (rallied > 0) toast(`⚔ ${target.name} and nearby Evil allies are attacking you!`);
+    return;
+  }
+
+  // Attacking a Good or Neutral village NPC/Villager:
+  // 1) Drop Good/Evil meter toward Evil!
+  if (!target.crimeCounted) {
+    target.crimeCounted = true;
+    const drop = target.alignment === "good" ? 8 : 5;
+    state.alignment = Math.max(-100, state.alignment - drop);
+    toast(`⚠ Attacked ${target.name}! Reputation dropped (-${drop} Evil)`);
+    if (!wasTownHostile && isTownsHostile(state)) {
+      toast("☠ NOTORIOUS VILLAIN! All villages will now attack you on sight!");
+    }
+    autoSave();
+  }
+
+  // 2) Entire village rises up and fights back!
+  const vKey = target.villageKey || normVillage(target.village);
+  const alreadyAlarmed = hostileVillages.has(vKey);
+  hostileVillages.set(vKey, 75);
+  target.provoked = true;
+
+  for (const n of NPC_WORLD) {
+    if (state.deadNpcs.includes(n.id) || n.knockedOutTimer > 0) continue;
+    if (n.alignment !== "evil" && n.villageKey === vKey) {
+      if (!n.isShop || n.id === target.id) n.provoked = true;
+    }
+  }
+  for (const bg of BACKGROUND_NPCS) {
+    if (!bg.dead && bg.villageKey === vKey) bg.provoked = true;
+  }
+  if (!alreadyAlarmed) {
+    toast(`⚔ ALARM! All of ${target.village} is attacking you!`);
+  }
+  void isNamed;
+}
+
+function applyDamageToEntity(ent, dmg, isCrit, mode = false) {
   ent.hp -= dmg;
   ent.hitFlash = 0.18;
   spawnWorldPopup(ent.wx, ent.wy + (ent.height || 2.2) + 0.4, ent.wz, isCrit ? `CRIT ${dmg}!` : `${dmg}`, isCrit);
 
-  if (isVillager) {
+  // Hit a Named NPC!
+  if (mode === "named") {
+    triggerNpcFactionAggro(ent, true);
+    if (ent.hp <= 0) {
+      if (ent.isShop) {
+        ent.knockedOutTimer = 45;
+        ent.hp = ent.maxHp;
+        ent.provoked = false;
+        state.player.coins += 25;
+        state.stats.coinsEarned += 25;
+        toast(`${ent.name} fled inside their shop! (+25 Coin — returns in 45s)`);
+      } else if (!state.deadNpcs.includes(ent.id)) {
+        state.deadNpcs.push(ent.id);
+        ent.provoked = false;
+        const loot = ent.alignment === "evil" ? 35 : 22;
+        state.player.coins += loot;
+        state.stats.coinsEarned += loot;
+        state.stats.kills += 1;
+        if (ent.alignment !== "evil") {
+          const prevH = isTownsHostile(state);
+          const killDrop = ent.alignment === "good" ? 12 : 8;
+          state.alignment = Math.max(-100, state.alignment - killDrop);
+          toast(`Killed ${ent.name}! (+${loot} Coin, -${killDrop} Evil)`);
+          if (!prevH && isTownsHostile(state)) toast("☠ NOTORIOUS VILLAIN! All villages now attack on sight!");
+        } else {
+          toast(`Defeated ${ent.name}! (+${loot} Coin)`);
+        }
+      }
+      autoSave();
+    }
+    return;
+  }
+
+  // Hit a Background Villager!
+  if (mode === "villager" || mode === true) {
+    triggerNpcFactionAggro(ent, false);
     if (ent.hp <= 0 && !ent.dead) {
       ent.dead = true;
+      ent.provoked = false;
       state.player.coins += 12;
       state.stats.coinsEarned += 12;
       state.stats.kills += 1;
-      toast(`Defeated ${ent.name} (+12 Coin)`);
+      const prevH = isTownsHostile(state);
+      state.alignment = Math.max(-100, state.alignment - 10);
+      toast(`Killed ${ent.name}! (+12 Coin, -10 Evil)`);
+      if (!prevH && isTownsHostile(state)) toast("☠ NOTORIOUS VILLAIN! All villages now attack on sight!");
+      autoSave();
     }
     return;
   }
@@ -2586,6 +2735,13 @@ function resetWorldForState() {
   combat.piTails = [];
   combat.scoutPoints = [];
   combat.deliverPoints = [];
+  hostileVillages.clear();
+  for (const n of NPC_WORLD) {
+    n.hp = n.maxHp; n.provoked = false; n.knockedOutTimer = 0; n.crimeCounted = false; n.swingAnim = 0;
+  }
+  for (const bg of BACKGROUND_NPCS) {
+    bg.hp = bg.maxHp; bg.dead = false; bg.provoked = false; bg.crimeCounted = false; bg.swingAnim = 0;
+  }
   seedWildAnimals();
   for (const mid of state.activeMissions) {
     if (!state.readyMissions.includes(mid)) {
@@ -3274,8 +3430,26 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
       }
     }
 
-    // 3. Check Hostile Villagers when Reputation is Notorious Villain
-    if (!hitSomething && isTownsHostile(state)) {
+    // 3. Check ALL Living Named NPCs & Background Villagers (shootable anytime outside tutorial!)
+    if (!hitSomething && !isOnRailsTutorial()) {
+      for (const npc of NPC_WORLD) {
+        if (state.deadNpcs.includes(npc.id) || npc.knockedOutTimer > 0) continue;
+        if (npc.id === "hal" && state.tutorialStep < 4) continue;
+        const headHit = segmentHitsSphere(px, py, pz, a.x, a.y, a.z, npc.wx, npc.wy + 2.25, npc.wz, 0.58);
+        const bodyHit = !headHit && segmentHitsSphere(px, py, pz, a.x, a.y, a.z, npc.wx, npc.wy + 1.25, npc.wz, 1.0);
+        if (headHit || bodyHit) {
+          hitSomething = true;
+          state.stats.shotsHit += 1;
+          if (headHit) state.stats.headshots += 1;
+          const dmg = Math.round(a.damage * (headHit ? a.critMult : 1.0));
+          combat.hitMarker = { timer: 0.26, crit: headHit, label: headHit ? "HEADSHOT!" : "" };
+          SoundFX.hit(headHit);
+          applyDamageToEntity(npc, dmg, headHit, "named");
+          break;
+        }
+      }
+    }
+    if (!hitSomething && !isOnRailsTutorial()) {
       for (const bg of BACKGROUND_NPCS) {
         if (bg.dead) continue;
         const headHit = segmentHitsSphere(px, py, pz, a.x, a.y, a.z, bg.wx, bg.wy + 2.25, bg.wz, 0.58);
@@ -3283,10 +3457,11 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
         if (headHit || bodyHit) {
           hitSomething = true;
           state.stats.shotsHit += 1;
+          if (headHit) state.stats.headshots += 1;
           const dmg = Math.round(a.damage * (headHit ? a.critMult : 1.0));
           combat.hitMarker = { timer: 0.26, crit: headHit, label: headHit ? "HEADSHOT!" : "" };
           SoundFX.hit(headHit);
-          applyDamageToEntity(bg, dmg, headHit, true);
+          applyDamageToEntity(bg, dmg, headHit, "villager");
           break;
         }
       }
@@ -3447,27 +3622,90 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
     }
   }
 
-  // Hostile Villagers when alignment <= -65!
-  if (isTownsHostile(state) && !cloaked) {
-    for (const bg of BACKGROUND_NPCS) {
-      if (bg.dead) continue;
-      if (bg.hitFlash > 0) bg.hitFlash = Math.max(0, bg.hitFlash - rawDt);
-      const dx = player.x - bg.wx, dz = player.z - bg.wz;
-      const d = Math.hypot(dx, dz);
-      if (d < 28) {
-        bg.yaw = Math.atan2(dx, dz);
-        bg.attackCooldown -= worldDt;
-        if (d > 2.5) {
-          bg.wx += (dx / d) * 6.8 * worldDt;
-          bg.wz += (dz / d) * 6.8 * worldDt;
-          bg.wy = getHeight(bg.wx, bg.wz);
-          bg.walkPhase += worldDt * 9.5;
-        } else if (bg.attackCooldown <= 0) {
-          bg.attackCooldown = 1.3;
-          damagePlayer(9, `Hostile ${bg.name}`);
-        }
+  // Village temporary alarm countdown (cools down if you flee the village & aren't permanently Notorious)
+  for (const [vKey, rem] of hostileVillages.entries()) {
+    const next = rem - worldDt;
+    if (next <= 0) {
+      hostileVillages.delete(vKey);
+      if (!isTownsHostile(state)) {
+        for (const n of NPC_WORLD) if (n.villageKey === vKey && n.alignment !== "evil") { n.provoked = false; n.crimeCounted = false; }
+        for (const bg of BACKGROUND_NPCS) if (bg.villageKey === vKey) { bg.provoked = false; bg.crimeCounted = false; }
+      }
+    } else {
+      hostileVillages.set(vKey, next);
+    }
+  }
+
+  // Unified Fighting-Back AI for Named NPCs & Villagers (Swords, Bows, Staves, Fists!)
+  const runNpcCombatBehavior = (actor, isHostileNow) => {
+    if (actor.hitFlash > 0) actor.hitFlash = Math.max(0, actor.hitFlash - rawDt);
+    if (actor.swingAnim > 0) actor.swingAnim = Math.max(0, actor.swingAnim - rawDt);
+    if (!isHostileNow || cloaked) return;
+
+    const dx = player.x - actor.wx, dz = player.z - actor.wz;
+    const d = Math.hypot(dx, dz);
+    const maxAggro = actor.weapon === "bow" ? 68 : 48;
+    if (d > maxAggro) return;
+
+    actor.yaw = Math.atan2(dx, dz);
+    actor.attackCooldown -= worldDt;
+
+    if (actor.weapon === "bow") {
+      if (d > 42) {
+        actor.wx += (dx / d) * 5.6 * worldDt;
+        actor.wz += (dz / d) * 5.6 * worldDt;
+        actor.wy = getHeight(actor.wx, actor.wz);
+        actor.walkPhase += worldDt * 8.0;
+      } else if (d < 11) {
+        actor.wx -= (dx / d) * 4.2 * worldDt;
+        actor.wz -= (dz / d) * 4.2 * worldDt;
+        actor.wy = getHeight(actor.wx, actor.wz);
+        actor.walkPhase += worldDt * 7.0;
+      }
+      if (d <= 52 && actor.attackCooldown <= 0) {
+        actor.attackCooldown = 2.0 + Math.random() * 0.5;
+        const spd = 40;
+        const flightT = d / spd;
+        const aimY = (player.y - 0.5) - (actor.wy + 1.8) + 0.5 * 12 * flightT * flightT;
+        const len = Math.hypot(dx, aimY, dz) || 1;
+        combat.enemyArrows.push({
+          x: actor.wx, y: actor.wy + 1.85, z: actor.wz,
+          vx: (dx / len) * spd, vy: (aimY / len) * spd, vz: (dz / len) * spd,
+          damage: 13, sourceName: `${actor.name} (Bow)`, life: 4.5,
+        });
+        SoundFX.bowShoot(0.6, false);
+      }
+    } else {
+      const moveSpd = actor.weapon === "sword" ? 7.4 : actor.weapon === "staff" ? 6.6 : 6.9;
+      const dmg = actor.weapon === "sword" ? 15 : actor.weapon === "staff" ? 12 : 8;
+      if (d > 2.7) {
+        actor.wx += (dx / d) * moveSpd * worldDt;
+        actor.wz += (dz / d) * moveSpd * worldDt;
+        actor.wy = getHeight(actor.wx, actor.wz);
+        actor.walkPhase += worldDt * 9.8;
+      } else if (actor.attackCooldown <= 0) {
+        actor.attackCooldown = actor.weapon === "fists" ? 0.95 : 1.25;
+        actor.swingAnim = 0.28;
+        SoundFX.melee();
+        damagePlayer(dmg, `${actor.name} (${actor.weapon})`);
       }
     }
+  };
+
+  for (const npc of NPC_WORLD) {
+    if (state.deadNpcs.includes(npc.id)) continue;
+    if (npc.knockedOutTimer > 0) {
+      npc.knockedOutTimer = Math.max(0, npc.knockedOutTimer - worldDt);
+      continue;
+    }
+    const hostileNow = npc.provoked || (!npc.isShop && npc.alignment !== "evil" && (isTownsHostile(state) || hostileVillages.has(npc.villageKey)));
+    runNpcCombatBehavior(npc, hostileNow);
+  }
+
+  for (const bg of BACKGROUND_NPCS) {
+    if (bg.dead) continue;
+    const hostileNow = bg.provoked || isTownsHostile(state) || hostileVillages.has(bg.villageKey);
+    runNpcCombatBehavior(bg, hostileNow);
   }
 
   // Escort Missions Update (array)
@@ -3961,31 +4199,36 @@ function frame(now) {
     dyn.addPyramid(cf.wx, cf.wy + 0.4, cf.wz, 0.45, fh, 5, [1.0, 0.56, 0.12], 1.3);
   }
 
-  // Named NPCs (keep Tanner Hal hidden until boar is downed in tutorial!)
+  // Named NPCs (keep Tanner Hal hidden until boar is downed; show weapon when fighting!)
   for (const npc of NPC_WORLD) {
-    if (state.deadNpcs.includes(npc.id)) continue;
+    if (state.deadNpcs.includes(npc.id) || npc.knockedOutTimer > 0) continue;
     if (npc.id === "hal" && state.tutorialStep < 4) continue;
-    if (canMove) updateWanderer(npc, worldDt, dialogueOpen && activeDialogNpc?.id === npc.id);
+    const isFighting = npc.provoked || (!npc.isShop && npc.alignment !== "evil" && (isTownsHostile(state) || hostileVillages.has(npc.villageKey)));
+    if (canMove && !isFighting) updateWanderer(npc, worldDt, dialogueOpen && activeDialogNpc?.id === npc.id);
     if (Math.hypot(camX - npc.wx, camZ - npc.wz) < 190) {
       const mesh = GLB_CACHE[npc.model];
       if (mesh) glbQueue.push({ mesh, mat: mat4Character(npc.wx, npc.wy, npc.wz, npc.yaw, 1, 1, 1, 0) });
       else dyn.addBox(npc.wx, npc.wy + 1.3, npc.wz, 0.9, 2.5, 0.9, npc.isShop ? [0.25, 0.78, 0.45] : [0.5, 0.4, 0.3]);
-      if (npc.isShop) {
-        // Floating emerald shop marker above every village Fletcher
+      if (isFighting) {
+        addNpcWeaponMesh(dyn, npc, nowSec);
+        dyn.addPyramid(npc.wx, npc.wy + 3.25, npc.wz, 0.28, 0.60, 4, [1.0, 0.22, 0.22], 1.3);
+      } else if (npc.isShop) {
         dyn.addPyramid(npc.wx, npc.wy + 3.4 + Math.sin(nowSec * 3) * 0.2, npc.wz, 0.34, 0.72, 4, [0.32, 0.98, 0.62], 1.1);
       }
     }
   }
 
-  // Background Villagers
+  // Background Villagers (show weapon & red diamond when village is fighting back!)
   for (const bg of BACKGROUND_NPCS) {
     if (bg.dead) continue;
-    if (canMove && !isTownsHostile(state)) updateWanderer(bg, worldDt, false);
+    const isFighting = bg.provoked || isTownsHostile(state) || hostileVillages.has(bg.villageKey);
+    if (canMove && !isFighting) updateWanderer(bg, worldDt, false);
     if (Math.hypot(camX - bg.wx, camZ - bg.wz) < 155) {
       const mesh = GLB_CACHE[bg.model];
       if (mesh) glbQueue.push({ mesh, mat: mat4Character(bg.wx, bg.wy, bg.wz, bg.yaw, 1, 1, 1, 0) });
-      if (isTownsHostile(state) && Math.hypot(player.x - bg.wx, player.z - bg.wz) < 30) {
-        dyn.addPyramid(bg.wx, bg.wy + 3.1, bg.wz, 0.26, 0.55, 4, [1.0, 0.22, 0.22], 1.2);
+      if (isFighting && Math.hypot(player.x - bg.wx, player.z - bg.wz) < 55) {
+        addNpcWeaponMesh(dyn, bg, nowSec);
+        dyn.addPyramid(bg.wx, bg.wy + 3.15, bg.wz, 0.26, 0.55, 4, [1.0, 0.22, 0.22], 1.25);
       }
     }
   }
@@ -4145,16 +4388,24 @@ function frame(now) {
 
   for (const { npc, el } of npcTagPool) {
     const dist = Math.hypot(player.x - npc.wx, player.z - npc.wz);
-    if (hideTags || dist > 55 || state.deadNpcs.includes(npc.id)) { el.style.display = "none"; continue; }
+    if (hideTags || dist > 55 || state.deadNpcs.includes(npc.id) || npc.knockedOutTimer > 0 || (npc.id === "hal" && state.tutorialStep < 4)) { el.style.display = "none"; continue; }
     const vClip = mulMat4Vec4(proj, mulMat4Vec4(view, [npc.wx, npc.wy + 3.2, npc.wz, 1]));
     if (vClip[3] <= 0.2) { el.style.display = "none"; continue; }
     const nx = vClip[0] / vClip[3], ny = vClip[1] / vClip[3];
     if (nx < -1 || nx > 1 || ny < -1 || ny > 1) { el.style.display = "none"; continue; }
-    const av = getAvailableMissionsForNpc(npc);
-    const hasReady = av.some((m) => state.readyMissions.includes(m.id));
-    el.textContent = npc.isShop
-      ? `🏹 ${npc.name} (SHOP)`
-      : `${hasReady ? "★ " : av.length ? "! " : ""}${npc.name}`;
+    const isFighting = npc.provoked || (!npc.isShop && npc.alignment !== "evil" && (isTownsHostile(state) || hostileVillages.has(npc.villageKey)));
+    if (isFighting) {
+      const pct = Math.max(0, Math.min(100, (npc.hp / npc.maxHp) * 100));
+      el.className = "npc-tag enemy-tag hostile";
+      el.innerHTML = `${WEAPON_ICON[npc.weapon] || "⚔"} ${npc.name}<div class="enemy-hp-bar"><div class="enemy-hp-fill" style="width:${pct.toFixed(0)}%"></div></div>`;
+    } else {
+      el.className = "npc-tag" + (npc.isShop ? " enemy-tag shop" : npc.alignment === "evil" ? " enemy-tag evil-npc" : "");
+      const av = getAvailableMissionsForNpc(npc);
+      const hasReady = av.some((m) => state.readyMissions.includes(m.id));
+      el.textContent = npc.isShop
+        ? `🏹 ${npc.name} (SHOP)`
+        : `${hasReady ? "★ " : av.length ? "! " : ""}${npc.name}`;
+    }
     el.style.display = "block";
     el.style.left = `${(nx * 0.5 + 0.5) * w}px`;
     el.style.top = `${(-ny * 0.5 + 0.5) * h}px`;
@@ -4182,6 +4433,18 @@ function frame(now) {
     el.style.left = `${(nx * 0.5 + 0.5) * w}px`;
     el.style.top = `${(-ny * 0.5 + 0.5) * h}px`;
   };
+
+  for (const bg of BACKGROUND_NPCS) {
+    if (bg.dead) continue;
+    const isFighting = bg.provoked || isTownsHostile(state) || hostileVillages.has(bg.villageKey);
+    if (!isFighting) continue;
+    const pct = Math.max(0, Math.min(100, (bg.hp / bg.maxHp) * 100));
+    projectObjectiveTag(
+      bg.id, bg.wx, bg.wy + 3.1, bg.wz,
+      `${WEAPON_ICON[bg.weapon] || "✊"} ${bg.name}<div class="enemy-hp-bar"><div class="enemy-hp-fill" style="width:${pct.toFixed(0)}%"></div></div>`,
+      "enemy-tag hostile", 55
+    );
+  }
 
   for (const e of combat.entities) {
     if (e.state === "dead") continue;

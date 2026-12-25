@@ -303,6 +303,43 @@ export function addArrowMesh(mb, a, isEnemy = false) {
   mb.addBox(a.x, a.y, a.z, r * 2.2, r * 2.2, r * 2.2, isEnemy ? [1.0, 0.6, 0.3] : [0.75, 0.96, 1.0], 1.1);
 }
 
+// 3D Held Weapon Mesh for Fighting NPCs & Villagers (Sword, Bow, Staff, Fists)
+export function addNpcWeaponMesh(mb, npc, nowSec) {
+  const w = npc.weapon || "fists";
+  const cos = Math.cos(npc.yaw), sin = Math.sin(npc.yaw);
+  const swing = npc.swingAnim > 0 ? Math.sin((npc.swingAnim / 0.28) * Math.PI) : 0;
+  const pt = (lx, ly, lz) => [npc.wx + lx * cos + lz * sin, npc.wy + ly, npc.wz - lx * sin + lz * cos];
+  const box = (lx, ly, lz, sx, sy, sz, col, em = 0, rotExtra = 0) => {
+    const [ax, ay, az] = pt(lx, ly, lz);
+    mb.addBox(ax, ay, az, sx, sy, sz, col, em, -npc.yaw + rotExtra);
+  };
+
+  if (w === "sword") {
+    const fwd = 0.55 + swing * 0.55;
+    const hY = 1.48 - swing * 0.22;
+    box(0.54, hY, fwd, 0.10, 0.24, 0.10, [0.36, 0.24, 0.14]);                    // grip
+    box(0.54, hY + 0.16, fwd + 0.04, 0.34, 0.08, 0.10, [0.82, 0.68, 0.26], 0.2); // crossguard
+    box(0.54, hY + 0.66, fwd + 0.14 + swing * 0.25, 0.10, 1.05, 0.18, [0.84, 0.89, 0.96], 0.25); // steel blade
+  } else if (w === "bow") {
+    // Held vertical bow + glowing readied arrow aimed forward
+    box(0.46, 1.62, 0.62, 0.09, 1.28, 0.12, [0.58, 0.36, 0.18]);
+    box(0.46, 2.22, 0.48, 0.08, 0.28, 0.18, [0.52, 0.32, 0.16]);
+    box(0.46, 1.02, 0.48, 0.08, 0.28, 0.18, [0.52, 0.32, 0.16]);
+    box(0.46, 1.62, 0.36, 0.03, 1.15, 0.03, [0.90, 0.88, 0.80]);
+    box(0.46, 1.62, 0.72, 0.06, 0.06, 0.95, [1.0, 0.48, 0.22], 0.9);
+  } else if (w === "staff") {
+    const fwd = 0.52 + swing * 0.48;
+    box(0.54, 1.45, fwd, 0.10, 2.35, 0.10, [0.40, 0.26, 0.14]);
+    box(0.54, 2.66, fwd, 0.24, 0.26, 0.24, [0.35, 0.92, 1.0], 0.95);
+  } else {
+    // Brawling fists jabbing alternately!
+    const jabL = Math.max(0, Math.sin(nowSec * 11)) * 0.32 + swing * 0.35;
+    const jabR = Math.max(0, -Math.sin(nowSec * 11)) * 0.32 + swing * 0.35;
+    box(-0.46, 1.48, 0.42 + jabL, 0.22, 0.22, 0.26, [0.82, 0.64, 0.50], 0.1);
+    box(0.46, 1.48, 0.42 + jabR, 0.22, 0.22, 0.26, [0.82, 0.64, 0.50], 0.1);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Ray-Segment vs Sphere Intersection (for crisp, zero-tunneling arrow hits)
 // ---------------------------------------------------------------------------
