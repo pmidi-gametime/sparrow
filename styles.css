@@ -799,3 +799,118 @@ html, body {
   font-family: "Cinzel", Georgia, serif; font-size: 13px; letter-spacing: 1.5px;
   color: rgba(244, 232, 200, 0.65); text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95);
 }
+
+
+/* ---------------- VILLAGE SANCTUARY SHIELD BAR ---------------- */
+.shield-row { margin-top: 5px; }
+.shield-label { color: #7ceeff !important; }
+.shield-track { border-color: rgba(96, 224, 255, 0.55) !important; background: rgba(10, 24, 38, 0.9) !important; }
+.shield-fill {
+  background: linear-gradient(90deg, #1ea6d8 0%, #6cf4ff 100%) !important;
+  box-shadow: 0 0 10px rgba(108, 244, 255, 0.65);
+}
+.shield-text { color: #a6f7ff !important; }
+.shrine-flash {
+  box-shadow: 0 0 18px rgba(108, 244, 255, 0.85), inset 0 0 12px rgba(108, 244, 255, 0.45);
+}
+
+/* ---------------- ETHEREAL CONDUIT WAVE HUD ---------------- */
+body.in-conduit .hud-top-left,
+body.in-conduit .hud-bottom-center,
+body.in-conduit #pirateCompass,
+body.in-conduit #crosshairDist { display: none !important; }
+body.in-conduit .toast-container { top: 156px; }
+
+.conduit-hud {
+  position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+  z-index: 26; pointer-events: none; min-width: min(88vw, 490px);
+  background: rgba(8, 12, 26, 0.88); border: 1.5px solid rgba(246, 207, 122, 0.72);
+  border-radius: 10px; padding: 9px 16px; text-align: center;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.72), 0 0 24px rgba(96, 220, 255, 0.22);
+}
+.conduit-hud-top {
+  display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+.ch-realm-badge {
+  font-family: "Cinzel", Georgia, serif; font-size: 11px; font-weight: 700; letter-spacing: 1.4px;
+  padding: 2px 9px; border-radius: 99px; background: rgba(246, 207, 122, 0.2);
+  border: 1px solid rgba(246, 207, 122, 0.65); color: #ffe7a6;
+}
+.ch-wave-num {
+  font-family: "Cinzel", Georgia, serif; font-size: 13px; font-weight: 700; letter-spacing: 1.4px;
+  color: #9beeff;
+}
+.ch-twist-tag {
+  font-family: "Cinzel", Georgia, serif; font-size: 11px; font-weight: 700; letter-spacing: 1px;
+  padding: 2px 9px; border-radius: 99px; background: rgba(82, 228, 255, 0.16);
+  border: 1px solid rgba(82, 228, 255, 0.55); color: #b8f6ff;
+}
+.ch-wave-title {
+  font-family: "Cinzel", Georgia, serif; font-size: 18px; font-weight: 700;
+  color: #fff6dc; letter-spacing: 0.6px; margin-bottom: 8px;
+}
+.conduit-hud-stats {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
+}
+.ch-stat-box {
+  background: rgba(16, 24, 46, 0.85); border: 1px solid rgba(140, 178, 224, 0.3);
+  border-radius: 7px; padding: 5px 10px;
+}
+.ch-stat-lbl {
+  font-family: "Cinzel", Georgia, serif; font-size: 10px; letter-spacing: 1.2px; color: #9db6d4;
+}
+.ch-stat-val {
+  font-family: "Cinzel", Georgia, serif; font-size: 20px; font-weight: 700; color: #ffe59e;
+}
+
+/* ---------------- PAUSE MENU: CONDUIT WAVES (1-30) TEST PAGE ---------------- */
+.waves-toolbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  padding: 10px 14px; margin-bottom: 12px; border-radius: 8px;
+  background: rgba(14, 22, 38, 0.9); border: 1px solid rgba(201, 164, 92, 0.35);
+}
+.waves-toggle-label {
+  display: flex; align-items: center; gap: 8px; cursor: pointer;
+  font-size: 14px; font-weight: 600; color: #9cf2ff;
+  background: rgba(24, 48, 72, 0.65); border: 1px solid rgba(92, 212, 255, 0.45);
+  padding: 7px 12px; border-radius: 7px;
+}
+.waves-toggle-label input { width: 16px; height: 16px; accent-color: #52e4ff; cursor: pointer; }
+.waves-test-grid {
+  display: flex; flex-direction: column; gap: 14px;
+  max-height: 56vh; overflow-y: auto; padding-right: 4px;
+}
+.realm-band-hdr {
+  font-family: "Cinzel", Georgia, serif; font-size: 13px; font-weight: 700; letter-spacing: 1.2px;
+  margin-bottom: 7px; display: flex; align-items: center; gap: 8px;
+}
+.realm-waves-row {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px;
+}
+@media (max-width: 960px) { .realm-waves-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.wave-tile {
+  text-align: left; cursor: pointer; border-radius: 8px; padding: 9px 10px;
+  background: rgba(14, 20, 36, 0.92); border: 1.5px solid rgba(130, 158, 198, 0.35);
+  color: #e8eef8; transition: transform 0.12s ease, border-color 0.15s ease;
+  display: flex; flex-direction: column; gap: 4px;
+}
+.wave-tile:hover { transform: translateY(-2px); border-color: #f6cf7a; background: rgba(24, 34, 58, 0.96); }
+.wave-tile.train { border-color: rgba(246, 207, 122, 0.85); background: linear-gradient(160deg, rgba(36, 26, 18, 0.94), rgba(18, 26, 46, 0.94)); }
+.wave-tile.cleared { border-color: rgba(88, 242, 176, 0.8); }
+.wave-tile-top { display: flex; justify-content: space-between; align-items: center; font-family: "Cinzel", Georgia, serif; font-size: 12px; font-weight: 700; color: #ffe39b; }
+.wave-tile-name { font-size: 13px; font-weight: 700; color: #f6f8fc; line-height: 1.2; }
+.wave-tile-meta { font-size: 11px; color: #a7bed8; line-height: 1.25; }
+.wave-tile-req { font-size: 11px; color: #ffbe85; font-weight: 600; }
+
+/* Upgrade Lock List inside Conduit Gate Modal */
+.conduit-lock-list {
+  display: flex; flex-direction: column; gap: 8px; margin: 12px 0;
+}
+.conduit-lock-item {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 10px 14px; border-radius: 8px;
+  background: rgba(24, 18, 28, 0.92); border: 1.5px solid rgba(255, 138, 112, 0.65);
+}
+.conduit-lock-name { font-family: "Cinzel", Georgia, serif; font-size: 16px; font-weight: 700; color: #ffd9a8; }
+.conduit-lock-price { font-family: "Cinzel", Georgia, serif; font-size: 15px; font-weight: 700; color: #ffe388; }

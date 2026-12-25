@@ -15,9 +15,16 @@ export function createDefaultState(slot = 1) {
       yaw: 0,
       hp: 100,
       maxHp: 100,
+      shield: 0,
+      maxShield: 50,
       coins: 0,
       meat: 0,
       tonics: 1,
+    },
+    conduit: {
+      highestWaveCleared: 0,
+      bestScores: {},
+      totalCoinsEarned: 0,
     },
     timeOfDay: { phase: "DAY", cycleSec: 90 },
     hasLantern: true,
@@ -62,6 +69,11 @@ export function migrateSave(raw, slot = 1) {
     saveVersion: SAVE_VERSION,
     saveSlot: slot,
     player: { ...base.player, ...(raw.player || {}) },
+    conduit: {
+      ...base.conduit,
+      ...(raw.conduit || {}),
+      bestScores: { ...((raw.conduit && raw.conduit.bestScores) || {}) },
+    },
     timeOfDay: { ...base.timeOfDay, ...(raw.timeOfDay || {}) },
     upgrades: Array.isArray(raw.upgrades) ? raw.upgrades : [],
     flags: { ...(raw.flags || {}) },
@@ -129,6 +141,32 @@ export function isUpgradeLocked(state, upgrade, upgradeCatalog) {
     (x) => x.category === upgrade.category && x.tier === upgrade.tier - 1
   );
   return prev ? !owned.has(prev.id) : false;
+}
+
+export function hasClearedAllConduitWaves(state) {
+  return (state?.conduit?.highestWaveCleared || 0) >= 30;
+}
+
+export function getMissingWaveUpgrades(state, waveDef) {
+  if (!waveDef || !Array.isArray(waveDef.requiredUpgrades) || !waveDef.requiredUpgrades.length) return [];
+  const owned = new Set(state?.upgrades || []);
+  return waveDef.requiredUpgrades.filter((id) => !owned.has(id));
+}
+
+export function applyPlayerDamageWithShield(state, rawDmg) {
+  let dmg = Math.max(0, Math.round(rawDmg));
+  let shieldAbsorbed = 0;
+  let hpLost = 0;
+  if ((state.player.shield || 0) > 0 && dmg > 0) {
+    shieldAbsorbed = Math.min(state.player.shield, dmg);
+    state.player.shield = Math.max(0, state.player.shield - shieldAbsorbed);
+    dmg -= shieldAbsorbed;
+  }
+  if (dmg > 0) {
+    hpLost = Math.min(state.player.hp, dmg);
+    state.player.hp = Math.max(0, state.player.hp - dmg);
+  }
+  return { shieldAbsorbed, hpLost };
 }
 
 export function computeBowStats(state, upgradeCatalog) {

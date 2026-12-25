@@ -3,7 +3,12 @@ import {
   createDefaultState, loadSlot, saveSlot, eraseSlot, migrateSave,
   computeBowStats, getAlignmentInfo, isTownsHostile, isGoodNpcRefusing,
   isUpgradeLocked, POINT_OF_NO_RETURN_COUNT,
+  hasClearedAllConduitWaves, getMissingWaveUpgrades, applyPlayerDamageWithShield,
 } from "./state.js";
+import {
+  CONDUIT_WAVES, ETHEREAL_REALMS, ALL_15_UPGRADES, getWaveDef,
+  createConduitSession, updateConduitSession, buildConduitSceneMeshes,
+} from "./conduitWaves.js";
 import { loadGlbMesh } from "./glbLoader.js?v=45";
 import { renderArcheryShopModal } from "./shopUI.js";
 import {
@@ -125,11 +130,25 @@ const coinReadout = document.getElementById("coinReadout");
 const alignBadge = document.getElementById("alignBadge");
 const hpFill = document.getElementById("hpFill");
 const hpText = document.getElementById("hpText");
+const shieldRow = document.getElementById("shieldRow");
+const shieldFill = document.getElementById("shieldFill");
+const shieldText = document.getElementById("shieldText");
 const healBtn = document.getElementById("healBtn");
 const healStock = document.getElementById("healStock");
 const cloakPill = document.getElementById("cloakPill");
 const cloakText = document.getElementById("cloakText");
 const missionStatusBox = document.getElementById("missionStatusBox");
+const conduitHud = document.getElementById("conduitHud");
+const chRealmBadge = document.getElementById("chRealmBadge");
+const chWaveNum = document.getElementById("chWaveNum");
+const chTwistTag = document.getElementById("chTwistTag");
+const chWaveTitle = document.getElementById("chWaveTitle");
+const chScoreVal = document.getElementById("chScoreVal");
+const chTimerVal = document.getElementById("chTimerVal");
+const chComboVal = document.getElementById("chComboVal");
+const wavesSummaryTitle = document.getElementById("wavesSummaryTitle");
+const waveAutoEquipChk = document.getElementById("waveAutoEquipChk");
+const wavesTestGrid = document.getElementById("wavesTestGrid");
 
 const bowReticle = document.getElementById("bowReticle");
 const dropTicks = document.getElementById("dropTicks");
@@ -620,6 +639,28 @@ const ARCHERY_SHOPS = [
 
 // Include shop huts in solid building collision
 for (const sh of ARCHERY_SHOPS) WORLD_STRUCTURES.push(sh);
+
+// 5 Village Sanctuary Shrines (Restore 100% HP + Fill +50 Shield Buff!)
+const VILLAGE_SHRINES = [
+  { id: "shrine_oakhaven",   name: "Oakhaven Sanctuary Shrine",   village: "Oakhaven",       dx: -9,   dz: 81   },
+  { id: "shrine_frostspire", name: "Frostspire Sanctuary Shrine", village: "Frostspire",     dx: -11,  dz: -116 },
+  { id: "shrine_sunreach",   name: "Sunreach Sanctuary Shrine",   village: "Sunreach",       dx: -112, dz: -10  },
+  { id: "shrine_mirehollow", name: "Mirehollow Sanctuary Shrine", village: "Mirehollow",     dx: 98,   dz: -25  },
+  { id: "shrine_canopy",     name: "Canopy Sanctuary Shrine",     village: "Verdant Canopy", dx: 92,   dz: 103  },
+].map((sh) => {
+  const [wx, wz] = toWorld(sh.dx, sh.dz);
+  return { ...sh, kind: "sanctuary_shrine", wx, wy: getHeight(wx, wz), wz };
+});
+
+// Center Crater Ethereal Conduit Portal (0, 0) — Gateway to all 30 Ethereal Range Waves & 4 Train Rides!
+const CONDUIT_PORTAL = {
+  id: "conduit_portal",
+  kind: "conduit_portal",
+  name: "Great Conduit Ethereal Portal",
+  wx: 0,
+  wy: getHeight(0, 0),
+  wz: 0,
+};
 
 const CAMPFIRES = WORLD_STRUCTURES.filter((s) => s.isHealFire);
 
@@ -1201,6 +1242,61 @@ const SoundFX = (() => {
         osc.start(st); osc.stop(st + 1.85);
       });
     },
+    conduitWarp() {
+      const c = ensure(); if (!c) return;
+      const now = c.currentTime;
+      for (const [type, f0, f1, vol] of [["sine", 68, 260, 0.085], ["triangle", 136, 560, 0.048]]) {
+        const osc = c.createOscillator(), g = c.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(f0, now);
+        osc.frequency.exponentialRampToValueAtTime(f1, now + 2.8);
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(vol, now + 0.65);
+        g.gain.linearRampToValueAtTime(vol * 1.15, now + 2.65);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 3.15);
+        osc.connect(g).connect(c.destination);
+        osc.start(now); osc.stop(now + 3.2);
+      }
+    },
+    shrineBless() {
+      const c = ensure(); if (!c) return;
+      const now = c.currentTime;
+      for (const [f, d] of [[523.25, 0], [659.25, 0.07], [783.99, 0.14], [1046.5, 0.22]]) {
+        const osc = c.createOscillator(), g = c.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(f, now + d);
+        g.gain.setValueAtTime(0.06, now + d);
+        g.gain.exponentialRampToValueAtTime(0.0008, now + d + 0.55);
+        osc.connect(g).connect(c.destination);
+        osc.start(now + d); osc.stop(now + d + 0.6);
+      }
+    },
+    trainClack() {
+      const c = ensure(); if (!c) return;
+      const now = c.currentTime;
+      for (const d of [0, 0.085]) {
+        const osc = c.createOscillator(), g = c.createGain();
+        osc.type = "square";
+        osc.frequency.setValueAtTime(92, now + d);
+        osc.frequency.exponentialRampToValueAtTime(42, now + d + 0.05);
+        g.gain.setValueAtTime(0.024, now + d);
+        g.gain.exponentialRampToValueAtTime(0.0008, now + d + 0.055);
+        osc.connect(g).connect(c.destination);
+        osc.start(now + d); osc.stop(now + d + 0.06);
+      }
+    },
+    decoyBuzz() {
+      const c = ensure(); if (!c) return;
+      const now = c.currentTime;
+      const osc = c.createOscillator(), g = c.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(165, now);
+      osc.frequency.exponentialRampToValueAtTime(95, now + 0.22);
+      g.gain.setValueAtTime(0.065, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      osc.connect(g).connect(c.destination);
+      osc.start(now); osc.stop(now + 0.25);
+    },
     updateAmbient(active, wFrost, wCanopy) {
       if (!ctx || !windGain || !windFilter) return;
       const t = ctx.currentTime;
@@ -1429,8 +1525,274 @@ let currentShopNpc = null;
 let activeDialogNpc = null;
 let dlgContinueShownAt = 0;
 
+// Center Conduit Ethereal Realm (30 Waves + 4 Train Rides) & Myma Space Portal Warp
+let portalWarp = null;       // { t, duration, yaw, pitch, targetWave, opts }
+let conduitSession = null;   // active Ethereal Wave session from conduitWaves.js
+let savedOverworldPos = null;
+let savedTestUpgrades = null;
+
 function isUiBlocking() {
-  return dialogueOpen || pauseOpen || betaModalOpen || tutorialOpen || shopOpen || Boolean(introSeq) || !startOverlay.classList.contains("hidden");
+  return dialogueOpen || pauseOpen || betaModalOpen || tutorialOpen || shopOpen || Boolean(introSeq) || Boolean(portalWarp) || !startOverlay.classList.contains("hidden");
+}
+
+function getUpgradeById(id) {
+  return (UPGRADES?.upgrades || []).find((u) => u.id === id) || null;
+}
+
+function renderMissingUpgradesHtml(missingIds) {
+  if (!missingIds.length) return "";
+  return `<div class="conduit-lock-list">${missingIds.map((id) => {
+    const u = getUpgradeById(id);
+    return `<div class="conduit-lock-item">
+      <div>
+        <div class="conduit-lock-name">🔒 ${u ? u.name : id}</div>
+        <div style="font-size:12px;color:#b8c7dc;">${u ? u.statsText : "Purchase at any Village Archery Shop"}</div>
+      </div>
+      <div class="conduit-lock-price">🪙 ${u ? u.price : "?"} Coin</div>
+    </div>`;
+  }).join("")}</div>`;
+}
+
+function restoreTestUpgradesIfNeeded() {
+  if (savedTestUpgrades !== null) {
+    state.upgrades = savedTestUpgrades;
+    savedTestUpgrades = null;
+  }
+}
+
+function exitConduitToOverworld() {
+  conduitSession = null;
+  portalWarp = null;
+  document.body.classList.remove("in-conduit");
+  conduitHud.classList.add("hidden");
+  restoreTestUpgradesIfNeeded();
+  combat.bow.drawing = false;
+  combat.bow.charge = 0;
+  if (savedOverworldPos) {
+    player.x = savedOverworldPos.x;
+    player.z = savedOverworldPos.z;
+    player.y = getHeight(player.x, player.z) + 2.4;
+    player.yaw = savedOverworldPos.yaw;
+    player.pitch = 0;
+    savedOverworldPos = null;
+  } else {
+    player.x = 0; player.z = 14;
+    player.y = getHeight(0, 14) + 2.4;
+    player.yaw = 0; player.pitch = 0;
+  }
+  player.vy = 0; player.onGround = true;
+  relockPointer();
+}
+
+function startConduitWaveDirect(waveNum, { testMode = false, autoUpgrades = false } = {}) {
+  const def = getWaveDef(waveNum);
+  // Apply temporary required upgrades only in Test Mode when requested (restored on exit!)
+  restoreTestUpgradesIfNeeded();
+  if (testMode && autoUpgrades && def.requiredUpgrades.length > 0) {
+    savedTestUpgrades = [...state.upgrades];
+    const merged = new Set(state.upgrades);
+    for (const id of def.requiredUpgrades) merged.add(id);
+    state.upgrades = [...merged];
+  }
+  conduitSession = createConduitSession(waveNum, { testMode, autoUpgrades });
+  player.x = 0;
+  player.z = 0;
+  player.y = 2.4;
+  player.vy = 0;
+  player.onGround = true;
+  player.yaw = 0;
+  player.pitch = 0.08;
+  combat.bow.drawing = false;
+  combat.bow.charge = 0;
+  hudEl.classList.remove("hidden");
+  document.body.classList.add("in-conduit");
+  conduitHud.classList.remove("hidden");
+  interactPrompt.classList.add("hidden");
+  railBanner.classList.add("hidden");
+  SoundFX.chime(def.isTrain ? 540 : 640, 0.25);
+  toast(`⚡ Wave ${def.wave}/30 — ${def.title}${def.isTrain ? " 🚂" : ""}`);
+  relockPointer();
+}
+
+function enterConduitFromOverworld(waveNum, opts = {}) {
+  if (!savedOverworldPos && !conduitSession) {
+    const safeDist = Math.hypot(player.x, player.z);
+    savedOverworldPos = {
+      x: safeDist < 10 ? 0 : player.x,
+      z: safeDist < 10 ? 15 : player.z,
+      yaw: player.yaw,
+    };
+  }
+  // If already inside the Ethereal Realm, jump directly with NO portal animation!
+  if (conduitSession) {
+    startConduitWaveDirect(waveNum, opts);
+    return;
+  }
+  dialogueOpen = false;
+  pauseOpen = false;
+  betaModalOpen = false;
+  pauseOverlay.classList.add("hidden");
+  betaModal.classList.add("hidden");
+  hudEl.classList.add("hidden");
+  conduitHud.classList.add("hidden");
+  interactPrompt.classList.add("hidden");
+  combat.bow.drawing = false;
+  combat.bow.charge = 0;
+  portalWarp = { t: 0, duration: 3.0, yaw: 0, pitch: 0, targetWave: waveNum, opts };
+  SoundFX.conduitWarp();
+  relockPointer();
+}
+
+function finishPortalWarp() {
+  if (!portalWarp) return;
+  const { targetWave, opts } = portalWarp;
+  portalWarp = null;
+  fadeOverlay.classList.add("active");
+  setTimeout(() => {
+    fadeOverlay.classList.remove("active");
+    startConduitWaveDirect(targetWave, opts);
+  }, 180);
+}
+
+function openConduitPortalGate() {
+  const highest = state.conduit?.highestWaveCleared || 0;
+  const nextWave = Math.min(30, highest + 1);
+  const def = getWaveDef(nextWave);
+  const realm = ETHEREAL_REALMS[def.realm];
+  const missing = getMissingWaveUpgrades(state, def);
+
+  if (missing.length > 0) {
+    openBetaModal(
+      `⚡ CONDUIT PORTAL — WAVE ${nextWave} LOCKED (${highest}/30 CLEARED)`,
+      `<p><strong>Wave ${nextWave}: ${def.title}</strong> (${realm.badge} — ${realm.name}) requires stronger archery gear before the portal will open:</p>
+       ${renderMissingUpgradesHtml(missing)}
+       <p class="beta-note">Visit any Village Archery Shop Hut to buy these upgrades, or replay an unlocked wave for practice and extra coin!</p>`,
+      [
+        ...(highest > 0 ? [{ label: `⚡ Replay Wave ${highest} (Enter Portal)`, className: "choice-btn", onClick: () => { closeBetaModal(); enterConduitFromOverworld(highest); } }] : []),
+        { label: "⚡ Open All 30 Waves Menu", className: "hud-btn", onClick: () => { closeBetaModal(); openPauseMenu("waves"); } },
+        { label: "Back to Crater", className: "hud-btn", onClick: closeBetaModal },
+      ]
+    );
+    return;
+  }
+
+  openBetaModal(
+    `⚡ GREAT CONDUIT ETHEREAL PORTAL (${highest}/30 WAVES CLEARED)`,
+    `<p style="font-size:16px;"><strong>Next Trial — Wave ${nextWave}: ${def.title}</strong> ${def.isTrain ? "🚂" : ""}</p>
+     <p>${def.desc}</p>
+     <div class="beta-note">
+       <div><strong>Realm:</strong> ${realm.badge} — ${realm.name} &bull; <strong>Twist:</strong> ${def.twistTag}</div>
+       <div><strong>Duration:</strong> ${def.duration}s &bull; <strong>Goal:</strong> ${def.passQuota} / ${def.totalTargets} hits &bull; <strong>First-Clear Reward:</strong> 🪙 ${def.coinReward} Coin</div>
+       <div style="margin-top:4px;color:#9cf2ff;">Clear all 30 Conduit Waves to shatter the Conduit Seal and unlock the Act IV Grand Finale!</div>
+     </div>`,
+    [
+      { label: `⚡ Step Through Portal → Wave ${nextWave}${def.isTrain ? " 🚂" : ""}`, className: "start-btn", onClick: () => { closeBetaModal(); enterConduitFromOverworld(nextWave); } },
+      { label: "⚡ Choose Any Wave (1–30)", className: "hud-btn", onClick: () => { closeBetaModal(); openPauseMenu("waves"); } },
+      { label: "Not Yet", className: "hud-btn", onClick: closeBetaModal },
+    ]
+  );
+}
+
+function showConduitWaveResult(session) {
+  if (document.pointerLockElement === canvas) document.exitPointerLock();
+  combat.bow.drawing = false;
+  combat.bow.charge = 0;
+
+  const def = session.def;
+  const wasClearedBefore = (state.conduit?.highestWaveCleared || 0) >= def.wave;
+  let earnedCoin = 0;
+
+  if (session.passed) {
+    SoundFX.killChord();
+    if (!session.testMode || !session.autoUpgrades) {
+      if (!state.conduit) state.conduit = { highestWaveCleared: 0, bestScores: {}, totalCoinsEarned: 0 };
+      if (def.wave > state.conduit.highestWaveCleared) state.conduit.highestWaveCleared = def.wave;
+      state.conduit.bestScores[def.wave] = Math.max(state.conduit.bestScores[def.wave] || 0, session.score);
+      earnedCoin = wasClearedBefore ? Math.round(def.coinReward * 0.35) : def.coinReward;
+      state.player.coins += earnedCoin;
+      state.stats.coinsEarned += earnedCoin;
+      state.conduit.totalCoinsEarned = (state.conduit.totalCoinsEarned || 0) + earnedCoin;
+      autoSave();
+    }
+  } else {
+    SoundFX.decoyBuzz();
+  }
+
+  // Wave 30 Grand Victory!
+  if (session.passed && def.wave === 30) {
+    openBetaModal(
+      "★ WAVE 30 CLEARED — THE CONDUIT SEAL IS SHATTERED! ★",
+      `<p style="font-size:17px;color:#ffe69b;"><strong>You conquered the Singularity Express and felled the Colossal Holographic Thunderbird!</strong></p>
+       <p>Score: <strong>${session.score} / ${def.passQuota} Goal</strong> &bull; Best Combo: <strong>×${session.bestCombo}</strong>${earnedCoin ? ` &bull; Reward: <strong>+🪙 ${earnedCoin} Coin</strong>` : ""}</p>
+       <p class="beta-note">All 30 Ethereal Trials are complete! The Act IV Grand Finale (<strong>Siege of the Conduit</strong> / <strong>The Crimson Coronation</strong>) is now UNSEALED in the overworld!</p>`,
+      [
+        { label: "✦ Return to Overworld (Finale Unlocked!)", className: "start-btn", onClick: () => { closeBetaModal(); exitConduitToOverworld(); } },
+        { label: "↻ Replay Wave 30 🚂", className: "hud-btn", onClick: () => { closeBetaModal(); startConduitWaveDirect(30, { testMode: session.testMode, autoUpgrades: session.autoUpgrades }); } },
+      ]
+    );
+    return;
+  }
+
+  const nextWave = def.wave + 1;
+  const nextDef = nextWave <= 30 ? getWaveDef(nextWave) : null;
+  const nextMissing = nextDef && !(session.testMode && session.autoUpgrades)
+    ? getMissingWaveUpgrades(state, nextDef)
+    : [];
+
+  let nextHtml = "";
+  const buttons = [];
+
+  if (session.passed && nextDef) {
+    if (nextMissing.length === 0) {
+      const nextRealm = ETHEREAL_REALMS[nextDef.realm];
+      nextHtml = `<div class="beta-note" style="margin-top:10px;">
+        <strong>Up Next — Wave ${nextWave}: ${nextDef.title}</strong> ${nextDef.isTrain ? "🚂" : ""} (${nextRealm.badge} — ${nextRealm.name})<br>
+        ${nextDef.desc}
+      </div>`;
+      buttons.push({
+        label: `▶ Next Wave (${nextWave}: ${nextDef.isTrain ? "🚂 Train!" : nextDef.twistTag})`,
+        className: "start-btn",
+        onClick: () => {
+          closeBetaModal();
+          startConduitWaveDirect(nextWave, { testMode: session.testMode, autoUpgrades: session.autoUpgrades });
+        },
+      });
+    } else {
+      nextHtml = `<div class="beta-note" style="margin-top:10px;border-color:rgba(255,138,112,0.65);">
+        <strong style="color:#ffb699;">🔒 WAVE ${nextWave} (${nextDef.title}) REQUIRES SHOP UPGRADES:</strong>
+        ${renderMissingUpgradesHtml(nextMissing)}
+        Visit any Village Archery Shop Hut to purchase these upgrades, then return to the Center Crater Portal!
+      </div>`;
+    }
+  }
+
+  buttons.push({
+    label: `↻ Retry Wave ${def.wave}`,
+    className: session.passed ? "hud-btn" : "choice-btn",
+    onClick: () => {
+      closeBetaModal();
+      startConduitWaveDirect(def.wave, { testMode: session.testMode, autoUpgrades: session.autoUpgrades });
+    },
+  });
+  buttons.push({
+    label: "⚡ All Waves (1–30)",
+    className: "hud-btn",
+    onClick: () => { closeBetaModal(); openPauseMenu("waves"); },
+  });
+  buttons.push({
+    label: "✦ Exit Portal to Overworld",
+    className: "hud-btn",
+    onClick: () => { closeBetaModal(); exitConduitToOverworld(); },
+  });
+
+  openBetaModal(
+    session.passed ? `✓ WAVE ${def.wave} CLEARED — ${def.title.toUpperCase()}` : `✖ WAVE ${def.wave} FAILED — ${def.title.toUpperCase()}`,
+    `<p style="font-size:17px;">Score: <strong style="color:${session.passed ? "#7dffb0" : "#ff8e86"};">${session.score} / ${def.passQuota} Goal</strong> &bull; Best Combo: <strong>×${session.bestCombo}</strong>${session.decoyPenalties ? ` &bull; Red Penalties: <strong style="color:#ff8080;">-${session.decoyPenalties}</strong>` : ""}</p>
+     ${earnedCoin ? `<p style="color:#ffe590;"><strong>+🪙 ${earnedCoin} Coin earned!</strong> (${wasClearedBefore ? "Replay Bonus" : "First-Clear Reward"})</p>` : ""}
+     ${!session.passed ? `<p class="beta-note">You needed ${def.passQuota} points${def.wave === 30 ? " and to defeat the Thunderbird" : ""}. Watch out for red decoys, use Slow-Mo when drawing, and try again!</p>` : ""}
+     ${nextHtml}`,
+    buttons
+  );
 }
 
 function relockPointer() {
@@ -1705,6 +2067,32 @@ function spawnMissionWorldObjects(m) {
 
 function acceptMission(m) {
   if (state.activeMissions.includes(m.id) || state.completedMissions.includes(m.id)) return;
+  // Act IV Grand Finale Gate: Must have beaten all 30 Center Conduit Waves!
+  if (m.isGrandFinale && !hasClearedAllConduitWaves(state)) {
+    const doneW = state.conduit?.highestWaveCleared || 0;
+    SoundFX.decoyBuzz();
+    openBetaModal(
+      "⚡ CONDUIT SEAL LOCKED — COMPLETE ALL 30 ETHEREAL TRIALS",
+      `<p>Before you can launch the Grand Finale (<strong>${m.title}</strong>), you must prove your bow mastery inside the <strong>Great Conduit Portal</strong> at the center of the Ring.</p>
+       <p style="font-size:18px;color:#9beeff;"><strong>Conduit Progress: ${doneW} / 30 Waves Cleared</strong></p>
+       <p class="beta-note">Travel to the <strong>Center Crater (0, 0)</strong>, step through the Ethereal Portal, conquer all 30 waves (including the 4 Moving Train Rides on Waves 1, 10, 20, and 30), and shatter the Conduit Seal!</p>`,
+      [
+        {
+          label: "♠ Set Waypoint to Center Conduit Crater",
+          className: "choice-btn",
+          onClick: () => {
+            state.waypoint = { wx: 0, wz: 0 };
+            autoSave();
+            closeBetaModal();
+            toast("♠ Waypoint set to Great Conduit Portal (Center Crater)!");
+          },
+        },
+        { label: "⚡ View All 30 Waves", className: "hud-btn", onClick: () => { closeBetaModal(); openPauseMenu("waves"); } },
+        { label: "Understood", className: "hud-btn", onClick: closeBetaModal },
+      ]
+    );
+    return;
+  }
   state.failedMissions = (state.failedMissions || []).filter((id) => id !== m.id);
   state.activeMissions.push(m.id);
   state.trackedMission = m.id;
@@ -2203,6 +2591,26 @@ function openNpcDialogue(target) {
     return;
   }
 
+  // Center Crater Ethereal Conduit Portal (30 Waves + 4 Train Rides!)
+  if (target.kind === "conduit_portal") {
+    openConduitPortalGate();
+    return;
+  }
+
+  // Village Sanctuary Shrine (Restores 100% HP + Fills +50 Shield Buff!)
+  if (target.kind === "sanctuary_shrine") {
+    state.player.hp = state.player.maxHp;
+    state.player.shield = state.player.maxShield || 50;
+    SoundFX.shrineBless();
+    if (shieldRow) {
+      shieldRow.classList.add("shrine-flash");
+      setTimeout(() => shieldRow.classList.remove("shrine-flash"), 900);
+    }
+    toast(`✦ ${target.name} — Full Health (${state.player.hp}/${state.player.maxHp}) & +${state.player.shield} Shield Buff!`);
+    autoSave();
+    return;
+  }
+
   // Campfire resting
   if (target.kind === "campfire") {
     state.player.hp = state.player.maxHp;
@@ -2419,10 +2827,18 @@ function activateShadowCloak() {
 }
 
 function damagePlayer(amount, sourceName = "Attacker") {
-  if (player.respawnInvuln > 0 || isUiBlocking()) return;
-  state.player.hp = Math.max(0, state.player.hp - amount);
-  combat.damageFlash = 1.0;
-  SoundFX.hurt();
+  if (player.respawnInvuln > 0 || isUiBlocking() || conduitSession) return;
+  const { shieldAbsorbed, hpLost } = applyPlayerDamageWithShield(state, amount);
+  combat.damageFlash = hpLost > 0 ? 1.0 : 0.35;
+  if (shieldAbsorbed > 0 && hpLost === 0) {
+    SoundFX.chime(720, 0.12);
+    if (shieldRow) {
+      shieldRow.classList.add("shrine-flash");
+      setTimeout(() => shieldRow.classList.remove("shrine-flash"), 320);
+    }
+  } else {
+    SoundFX.hurt();
+  }
   if (state.player.hp <= 0) {
     handlePlayerDeath(sourceName);
   }
@@ -2503,6 +2919,22 @@ function firePlayerArrow() {
 
   // Spawn slightly forward along aim ray so shots track cleanly onto crosshair
   const isTutActive = state.tutorialStep === 2 || state.tutorialStep === 3;
+  if (conduitSession) {
+    conduitSession.arrows.push({
+      x: camX + fx * 0.9,
+      y: camY + fy * 0.9 - 0.08,
+      z: camZ + fz * 0.9,
+      vx: dx * speed,
+      vy: dy * speed,
+      vz: dz * speed,
+      gravity: bowStats.gravity,
+      age: 0,
+    });
+    state.stats.shotsFired += 1;
+    SoundFX.bowShoot(charge, bowStats.bowTier === 4);
+    return;
+  }
+
   combat.arrows.push({
     x: camX + fx * 0.9,
     y: camY + fy * 0.9 - 0.08,
@@ -2730,8 +3162,30 @@ function isAimedAt(tx, tz, maxDist) {
 }
 
 function getNearbyTarget() {
+  if (conduitSession) return null;
   let best = null, bestD = 12.5;
-  // Check 5 Archery Shop Huts first (wider 20-deg cone so clicking anywhere on the hut opens the shop!)
+  // Center Crater Ethereal Conduit Portal (unless Act IV final boss is actively occupying the crater!)
+  const bossActiveInCrater = state.activeMissions.some((id) => id === "fin_good_4" || id === "fin_evil_4");
+  if (!bossActiveInCrater) {
+    const dPortal = Math.hypot(CONDUIT_PORTAL.wx - player.x, CONDUIT_PORTAL.wz - player.z);
+    if (dPortal <= 14.5 && isAimedAt(CONDUIT_PORTAL.wx, CONDUIT_PORTAL.wz, 14.5)) {
+      const doneW = state.conduit?.highestWaveCleared || 0;
+      return { ...CONDUIT_PORTAL, name: `Enter Great Conduit Portal (Waves ${doneW}/30)` };
+    }
+  }
+  // Check 5 Village Sanctuary Shrines (Heal + Shield Buff)
+  const wideCos = Math.cos((24 * Math.PI) / 180);
+  for (const sr of VILLAGE_SHRINES) {
+    const dx = sr.wx - player.x, dz = sr.wz - player.z;
+    const d = Math.hypot(dx, dz);
+    if (d > 10.5) continue;
+    const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+    const dot = d < 0.2 ? 1 : (dx * fx + dz * fz) / d;
+    if (dot >= wideCos && d < bestD) { bestD = d; best = { ...sr, name: `${sr.name} (Heal + Shield)` }; }
+  }
+  if (best) return best;
+
+  // Check 5 Archery Shop Huts (wider 22-deg cone so clicking anywhere on the hut opens the shop!)
   const shopCos = Math.cos((22 * Math.PI) / 180);
   for (const sh of ARCHERY_SHOPS) {
     const dx = sh.wx - player.x, dz = sh.wz - player.z;
@@ -3164,7 +3618,8 @@ function buildTestBench() {
     state.chosenPath = "good";
     state.hasSunfeatherBow = true;
     state.alignment = 80;
-    state.upgrades = ["bow_warbow", "flight_windpiercer", "acc_master", "focus_trance", "pow_tempered"];
+    state.conduit.highestWaveCleared = 30;
+    state.upgrades = [...ALL_15_UPGRADES];
     state.player.tonics = 4;
     const [wx, wz] = toWorld(0, 26);
     player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4; player.yaw = 0;
@@ -3179,7 +3634,8 @@ function buildTestBench() {
     state.chosenPath = "evil";
     state.hasCloak = true;
     state.alignment = -80;
-    state.upgrades = ["bow_warbow", "flight_windpiercer", "acc_master", "focus_hawkeye", "pow_tempered"];
+    state.conduit.highestWaveCleared = 30;
+    state.upgrades = [...ALL_15_UPGRADES];
     state.player.tonics = 4;
     const [wx, wz] = toWorld(0, 92);
     player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4; player.yaw = 0;
@@ -3197,6 +3653,51 @@ function buildTestBench() {
     player.cycleSec = 875; player.dayLight = 0.72;
     resetWorldForState();
     startTitleRevealCutscene();
+  });
+
+  addCard("9. 🚂 Conduit Portal → Wave 1 (Starlight Express)", "Space Warp Portal into Train Ride I (Starter Willow Bow)", () => {
+    state = createDefaultState(1);
+    state.tutorialStep = 5;
+    player.x = 0; player.z = 16; player.y = getHeight(0, 16) + 2.4; player.yaw = 0;
+    resetWorldForState();
+    enterConduitFromOverworld(1, { testMode: true, autoUpgrades: true });
+  });
+
+  addCard("10. 🚂 Conduit Wave 10 — Aurora Canyon Train", "Tier 1 Upgrades + Slow-Mo I on the rushing Aurora Train", () => {
+    state = createDefaultState(1);
+    state.tutorialStep = 5;
+    player.x = 0; player.z = 16; player.y = getHeight(0, 16) + 2.4; player.yaw = 0;
+    resetWorldForState();
+    startConduitWaveDirect(10, { testMode: true, autoUpgrades: true });
+  });
+
+  addCard("11. 🚂 Conduit Wave 20 — Nebula Viaduct Train", "All Tier 2 Upgrades + Slow-Mo II + Giant Golden Eagles", () => {
+    state = createDefaultState(1);
+    state.tutorialStep = 5;
+    player.x = 0; player.z = 16; player.y = getHeight(0, 16) + 2.4; player.yaw = 0;
+    resetWorldForState();
+    startConduitWaveDirect(20, { testMode: true, autoUpgrades: true });
+  });
+
+  addCard("12. 🚂 Conduit Wave 30 — Singularity Express BOSS", "All 15 Upgrades + Colossal 6-Part Holographic Thunderbird!", () => {
+    state = createDefaultState(1);
+    state.tutorialStep = 5;
+    player.x = 0; player.z = 16; player.y = getHeight(0, 16) + 2.4; player.yaw = 0;
+    resetWorldForState();
+    startConduitWaveDirect(30, { testMode: true, autoUpgrades: true });
+  });
+
+  addCard("13. ✦ Oakhaven Sanctuary Shrine & Conduit Portal", "Test Village Heal+Shield Shrine (45 HP) & Pause Wave Tester", () => {
+    state = createDefaultState(1);
+    state.tutorialStep = 5;
+    state.player.hp = 45;
+    state.player.shield = 0;
+    const sr = VILLAGE_SHRINES[0];
+    player.x = sr.wx + 5; player.z = sr.wz + 5; player.y = getHeight(player.x, player.z) + 2.4;
+    player.yaw = Math.atan2(-(sr.wx - player.x), -(sr.wz - player.z));
+    resetWorldForState();
+    toast("Click or press [E] on the Sanctuary Shrine for Full HP + 50 Shield!");
+    relockPointer();
   });
 }
 openTestBenchBtn.addEventListener("click", () => { buildTestBench(); testBenchModal.classList.remove("hidden"); });
@@ -3415,6 +3916,55 @@ function closePauseMenu() {
   if (!startOverlay.classList.contains("hidden")) renderTitleSlots();
   else relockPointer();
 }
+function renderWavesTab() {
+  if (!wavesTestGrid) return;
+  const highest = state.conduit?.highestWaveCleared || 0;
+  wavesSummaryTitle.innerHTML = `CONDUIT SEAL PROGRESS: <span style="color:#9beeff;">${highest} / 30 WAVES CLEARED</span>${highest >= 30 ? ' &bull; <span style="color:#7dffb0;">★ SEAL SHATTERED!</span>' : ""}${conduitSession ? ' &bull; <button id="exitConduitNowBtn" class="hud-btn" style="padding:3px 10px;font-size:12px;margin-left:8px;">✦ Exit Ethereal Realm to Overworld</button>' : ""}`;
+  const exitBtn = document.getElementById("exitConduitNowBtn");
+  if (exitBtn) {
+    exitBtn.addEventListener("click", () => { closePauseMenu(); exitConduitToOverworld(); });
+  }
+
+  wavesTestGrid.innerHTML = "";
+  for (let rId = 1; rId <= 6; rId++) {
+    const realm = ETHEREAL_REALMS[rId];
+    const bandWaves = CONDUIT_WAVES.filter((w) => w.realm === rId);
+    const band = document.createElement("div");
+    band.innerHTML = `<div class="realm-band-hdr" style="color:${realm.accent};">${realm.badge} — ${realm.name.toUpperCase()}</div>`;
+    const row = document.createElement("div");
+    row.className = "realm-waves-row";
+
+    for (const wDef of bandWaves) {
+      const cleared = highest >= wDef.wave;
+      const missing = getMissingWaveUpgrades(state, wDef);
+      const tile = document.createElement("button");
+      tile.className = "wave-tile" + (wDef.isTrain ? " train" : "") + (cleared ? " cleared" : "");
+      tile.innerHTML = `
+        <div class="wave-tile-top">
+          <span>${wDef.isTrain ? "🚂 " : ""}W${wDef.wave}</span>
+          <span>${cleared ? "✓" : `${wDef.duration}s`}</span>
+        </div>
+        <div class="wave-tile-name">${wDef.title.replace(/^TRAIN RIDE [IV]+:\s*/i, "")}</div>
+        <div class="wave-tile-meta">${wDef.twistTag} &bull; Goal ${wDef.passQuota}/${wDef.totalTargets}</div>
+        <div class="wave-tile-req">${wDef.requiredUpgrades.length === 0 ? "Starter Bow OK" : missing.length === 0 ? "✓ Upgrades Ready" : `Needs ${wDef.requiredUpgrades.length} upgrades`}</div>
+      `;
+      tile.addEventListener("click", () => {
+        const autoUp = Boolean(waveAutoEquipChk?.checked);
+        closePauseMenu();
+        // Entering from overworld plays the Myma Space Portal; jumping between waves inside the realm is instant!
+        if (conduitSession) {
+          startConduitWaveDirect(wDef.wave, { testMode: true, autoUpgrades: autoUp });
+        } else {
+          enterConduitFromOverworld(wDef.wave, { testMode: true, autoUpgrades: autoUp });
+        }
+      });
+      row.appendChild(tile);
+    }
+    band.appendChild(row);
+    wavesTestGrid.appendChild(band);
+  }
+}
+
 function switchPauseTab(tab) {
   const onTitle = !startOverlay.classList.contains("hidden");
   pauseTabBtns.forEach((b) => {
@@ -3422,13 +3972,15 @@ function switchPauseTab(tab) {
     if (onTitle) b.classList.toggle("hidden", b.dataset.tab !== "settings");
     else b.classList.remove("hidden");
   });
-  for (const t of ["map", "missions", "contacts", "pack", "settings"]) {
-    document.getElementById(`pane-${t}`).classList.toggle("hidden", t !== tab);
+  for (const t of ["map", "missions", "contacts", "pack", "waves", "settings"]) {
+    const el = document.getElementById(`pane-${t}`);
+    if (el) el.classList.toggle("hidden", t !== tab);
   }
   if (tab === "map") renderMiniMap();
   if (tab === "missions") renderMissionsTab();
   if (tab === "contacts") renderContactsTab();
   if (tab === "pack") renderPackTab();
+  if (tab === "waves") renderWavesTab();
   if (tab === "settings") syncSettingsUI();
 }
 pauseTabBtns.forEach((b) => b.addEventListener("click", () => switchPauseTab(b.dataset.tab)));
@@ -3498,12 +4050,16 @@ canvas.addEventListener("mousedown", (e) => {
     finishTitleRevealCutscene();
     return;
   }
+  if (portalWarp && portalWarp.t > 0.6) {
+    finishPortalWarp();
+    return;
+  }
   if (isUiBlocking()) return;
-  // Clicking an Archery Shop Hut building opens the shop right away!
-  if (e.button === 0 && !isOnRailsTutorial()) {
+  // Clicking an Archery Shop Hut, Village Sanctuary Shrine, or Center Conduit Portal interacts right away!
+  if (e.button === 0 && !isOnRailsTutorial() && !conduitSession) {
     const near = getNearbyTarget();
-    if (near && near.kind === "shop_hut") {
-      openArcheryShop(near);
+    if (near && (near.kind === "shop_hut" || near.kind === "sanctuary_shrine" || near.kind === "conduit_portal")) {
+      openNpcDialogue(near);
       return;
     }
   }
@@ -3530,6 +4086,15 @@ window.addEventListener("blur", () => { lastMouseX = null; lastMouseY = null; co
 document.addEventListener("mouseleave", () => { lastMouseX = null; lastMouseY = null; });
 
 window.addEventListener("mousemove", (e) => {
+  if (portalWarp) {
+    const ySign = settings.invertY ? -1 : 1, sens = settings.sensitivity;
+    const locked = document.pointerLockElement === canvas || document.pointerLockElement === document.body;
+    if (locked) {
+      portalWarp.yaw -= e.movementX * 0.0024 * sens;
+      portalWarp.pitch = Math.max(-1.1, Math.min(1.1, portalWarp.pitch - e.movementY * 0.0022 * sens * ySign));
+    }
+    return;
+  }
   if (isUiBlocking()) { lastMouseX = null; lastMouseY = null; return; }
   const ySign = settings.invertY ? -1 : 1, sens = settings.sensitivity;
   const bowStats = computeBowStats(state, UPGRADES);
@@ -3576,6 +4141,10 @@ window.addEventListener("keydown", (e) => {
 
   if (introSeq?.phase === "title_zoom") {
     if ((k === " " || k === "enter" || k === "escape") && introSeq.t > 1.0) finishTitleRevealCutscene();
+    return;
+  }
+  if (portalWarp) {
+    if ((k === " " || k === "enter" || k === "escape") && portalWarp.t > 0.4) finishPortalWarp();
     return;
   }
   if (tutorialOpen || shopOpen || betaModalOpen || introSeq) return;
@@ -4285,12 +4854,324 @@ function frame(now) {
   prevTime = now;
   const nowSec = now * 0.001;
   const onTitle = !startOverlay.classList.contains("hidden");
+  document.body.classList.toggle("in-conduit", Boolean(conduitSession) && !onTitle);
   const bowStats = computeBowStats(state, UPGRADES);
 
   // Unlimited Slow-Mo while drawing bow (once Focus upgrade is bought!)
   const slowMoActive = !isUiBlocking() && combat.bow.drawing && bowStats.slowMo < 0.99;
   const timeScale = introSeq?.phase === "kill_cam" ? 0.25 : slowMoActive ? bowStats.slowMo : 1.0;
   const worldDt = rawDt * timeScale;
+
+  // -------------------------------------------------------------------------
+  // 1) MYMA-STYLE SPACE PORTAL WARP TRANSITION (Overworld -> Ethereal Realm ONLY!)
+  // -------------------------------------------------------------------------
+  if (portalWarp) {
+    portalWarp.t += rawDt;
+    const t = portalWarp.t;
+    for (const { el } of npcTagPool) el.style.display = "none";
+    for (const el of enemyTagEls.values()) el.style.display = "none";
+
+    gl.clearColor(0.01, 0.015, 0.04, 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+
+    const pProj = mat4Perspective((78 * Math.PI) / 180, canvas.width / canvas.height, 0.2, 420);
+    const pView = mat4View(0, 0, 0, portalWarp.yaw, portalWarp.pitch);
+    gl.uniformMatrix4fv(loc.uProj, false, pProj);
+    gl.uniformMatrix4fv(loc.uView, false, pView);
+    gl.uniformMatrix4fv(loc.uModel, false, MAT4_ID);
+    gl.uniform3f(loc.uCamPos, 0, 0, 0);
+    gl.uniform3f(loc.uSunDir, 0, 1, 0);
+    gl.uniform3f(loc.uSunColor, 0.8, 0.9, 1.0);
+    gl.uniform3f(loc.uAmbientSky, 0.4, 0.5, 0.8);
+    gl.uniform3f(loc.uAmbientGround, 0.2, 0.2, 0.3);
+    gl.uniform3f(loc.uFogColor, 0.01, 0.02, 0.05);
+    gl.uniform1f(loc.uFogDensity, 0.0025);
+    gl.uniform1f(loc.uLanternStrength, 0); gl.uniform1f(loc.uFireStrength, 0); gl.uniform1f(loc.uConduitStrength, 0);
+    gl.uniform1f(loc.uAlpha, 1.0);
+
+    const cd = new MeshBuilder();
+    const eyePulse = 1 + ((t * 1.9) % 1) * 3.8;
+    for (let k = 0; k < 12; k++) {
+      const a = t * 1.2 + (k / 12) * Math.PI * 2;
+      cd.addBox(Math.cos(a) * 4.5 * eyePulse, Math.sin(a) * 4.5 * eyePulse, -115, 2.2, 0.8, 1.2, [0.35, 0.95, 1.0], 1.8, a);
+    }
+    cd.addDisc(0, 0, -125, 8.5, 8.5, 14, [0.02, 0.02, 0.05], 0.1);
+    // 160 rushing warp star-streaks in 360 degrees
+    for (let i = 0; i < 160; i++) {
+      const th = hash2(i, 951) * Math.PI * 2;
+      const ph = (hash2(i, 953) - 0.5) * 2.2;
+      const dist = 16 + ((hash2(i, 957) * 140 - t * 125) % 140 + 140) % 140;
+      const sx = Math.cos(th) * Math.cos(ph) * dist;
+      const sy = Math.sin(ph) * dist;
+      const sz = Math.sin(th) * Math.cos(ph) * dist;
+      const col = i % 3 === 0 ? [0.65, 0.90, 1.0] : i % 3 === 1 ? [1.0, 0.88, 0.55] : [0.85, 0.65, 1.0];
+      cd.addBox(sx, sy, sz, 0.26, 0.26, 5.2, col, 1.85);
+    }
+    // 4 spinning spiral galaxy clusters rushing past
+    for (let g = 0; g < 4; g++) {
+      const gx = Math.cos(g * 1.57 + t * 0.45) * 52, gy = Math.sin(g * 2.1) * 30;
+      const gz = -((180 - ((g * 45 + t * 72) % 180)) - 20);
+      for (let arm = 0; arm < 10; arm++) {
+        const aa = arm * 0.62 + t * 2.2, ar = 1.5 + arm * 0.9;
+        cd.addBox(gx + Math.cos(aa) * ar, gy + Math.sin(aa) * ar, gz, 0.9, 0.9, 0.9, g % 2 ? [0.95, 0.65, 1.0] : [0.35, 0.92, 1.0], 1.75);
+      }
+    }
+    if (t > portalWarp.duration - 0.55) {
+      const wp = (t - (portalWarp.duration - 0.55)) / 0.55;
+      cd.addDisc(0, 0, -120 + wp * 116, 26 * wp, 26 * wp, 16, [1.0, 0.92, 0.55], 2.0);
+    }
+    for (const [key, arr] of [["pos", cd.pos], ["norm", cd.norm], ["col", cd.col], ["em", cd.em]]) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, dynBuf[key]);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.DYNAMIC_DRAW);
+    }
+    dynBuf.count = cd.pos.length / 3;
+    drawBuffers(dynBuf);
+    gl.enable(gl.CULL_FACE);
+
+    if (t >= portalWarp.duration) finishPortalWarp();
+    requestAnimationFrame(frame);
+    return;
+  }
+
+  // -------------------------------------------------------------------------
+  // 2) ETHEREAL CONDUIT REALM — 30 WAVES & 4 MOVING TRAIN RIDES!
+  // -------------------------------------------------------------------------
+  if (conduitSession && !onTitle) {
+    for (const { el } of npcTagPool) el.style.display = "none";
+    conduitHud.classList.remove("hidden");
+    interactPrompt.classList.add("hidden");
+    missionStatusBox.classList.add("hidden");
+
+    const cs = conduitSession;
+    const realm = cs.realm;
+
+    if (!isUiBlocking()) {
+      const ySign = settings.invertY ? -1 : 1;
+      if (keys["arrowleft"]) player.yaw += 1.9 * rawDt;
+      if (keys["arrowright"]) player.yaw -= 1.9 * rawDt;
+      if (keys["arrowup"]) player.pitch = Math.max(-1.1, Math.min(1.1, player.pitch + 1.3 * rawDt * ySign));
+      if (keys["arrowdown"]) player.pitch = Math.max(-1.1, Math.min(1.1, player.pitch - 1.3 * rawDt * ySign));
+
+      // Gentle platform/flatcar strafing clamped safely so you never fall off!
+      let fwd = 0, strafe = 0;
+      if (keys[settings.keys.forward]) fwd += 1;
+      if (keys[settings.keys.back]) fwd -= 1;
+      if (keys[settings.keys.left]) strafe -= 1;
+      if (keys[settings.keys.right]) strafe += 1;
+      if (fwd !== 0 || strafe !== 0) {
+        const len = Math.hypot(fwd, strafe); fwd /= len; strafe /= len;
+        const spd = 7.5 * (combat.bow.drawing ? 0.55 : 1.0);
+        const sy = Math.sin(player.yaw), cy = Math.cos(player.yaw);
+        player.x += (-sy * fwd + cy * strafe) * spd * rawDt;
+        player.z += (-cy * fwd - sy * strafe) * spd * rawDt;
+        if (cs.def.isTrain) {
+          player.x = Math.max(-1.75, Math.min(1.75, player.x));
+          player.z = Math.max(-3.8, Math.min(3.8, player.z));
+        } else {
+          const r = Math.hypot(player.x, player.z);
+          if (r > 4.2) { player.x = (player.x / r) * 4.2; player.z = (player.z / r) * 4.2; }
+        }
+      }
+      player.y = 2.4 + (cs.def.isTrain ? Math.sin(nowSec * 36) * 0.035 : 0);
+
+      // Update bow charge, sway, recoil & hitmarker in real-time
+      if (combat.hitMarker.timer > 0) combat.hitMarker.timer = Math.max(0, combat.hitMarker.timer - rawDt);
+      if (combat.damageFlash > 0) combat.damageFlash = Math.max(0, combat.damageFlash - rawDt * 2.8);
+      if (combat.bow.drawing) combat.bow.charge = Math.min(1, combat.bow.charge + rawDt / bowStats.drawTime);
+      if (combat.bow.recoil > 0) combat.bow.recoil = Math.max(0, combat.bow.recoil - rawDt * 4.5);
+      if (combat.bow.meleeTimer > 0) combat.bow.meleeTimer = Math.max(0, combat.bow.meleeTimer - rawDt);
+      combat.bow.swayPhase += rawDt * (combat.bow.drawing ? 2.6 : 1.5);
+      const swayScale = bowStats.swayAmp * (combat.bow.drawing ? 1.15 : 0.4);
+      combat.bow.swayX = Math.sin(combat.bow.swayPhase * 1.1) * swayScale;
+      combat.bow.swayY = Math.cos(combat.bow.swayPhase * 1.7) * swayScale * 0.7;
+
+      updateConduitSession(cs, rawDt, worldDt, nowSec, player, bowStats, {
+        onTargetSpawn: () => SoundFX.tick(760),
+        onTrainClack: () => SoundFX.trainClack(),
+        onHit: (crit, label, hx, hy, hz) => {
+          state.stats.shotsHit += 1;
+          if (crit) state.stats.headshots += 1;
+          combat.hitMarker = { timer: 0.30, crit, label };
+          SoundFX.hit(crit);
+          spawnWorldPopup(hx, hy + 1.2, hz, label, crit);
+        },
+        onDecoyHit: (label, hx, hy, hz) => {
+          combat.damageFlash = 0.65;
+          combat.hitMarker = { timer: 0.35, crit: false, label };
+          SoundFX.decoyBuzz();
+          spawnWorldPopup(hx, hy + 1.2, hz, label, false);
+        },
+        onToast: (msg) => toast(msg),
+        onWaveEnd: (sess) => showConduitWaveResult(sess),
+      });
+    }
+
+    // Update Ethereal Conduit Live HUD & Reticle
+    chRealmBadge.textContent = `${realm.badge} • ${realm.name.toUpperCase()}`;
+    chRealmBadge.style.borderColor = realm.accent;
+    chRealmBadge.style.color = realm.accent;
+    chWaveNum.textContent = `WAVE ${cs.wave} / 30${cs.testMode ? " (TEST)" : ""}`;
+    chTwistTag.textContent = cs.def.twistTag;
+    chWaveTitle.textContent = cs.def.title;
+    chScoreVal.textContent = `${cs.score} / ${cs.def.passQuota}`;
+    chScoreVal.style.color = cs.score >= cs.def.passQuota ? "#7dffb0" : "#ffe59e";
+    const remSec = Math.max(0, cs.duration - cs.t);
+    chTimerVal.textContent = `${remSec.toFixed(1)}s`;
+    chTimerVal.style.color = remSec <= 6 ? "#ff8878" : "#ffe59e";
+    chComboVal.textContent = `×${cs.combo}`;
+
+    regionNameEl.textContent = `ETHEREAL CONDUIT • ${realm.badge}`;
+    coinReadout.textContent = `🪙 ${state.player.coins} Coin`;
+    hpFill.style.width = `${Math.max(0, (state.player.hp / state.player.maxHp) * 100)}%`;
+    hpText.textContent = `${state.player.hp}/${state.player.maxHp}`;
+    const shMax = state.player.maxShield || 50;
+    const shVal = state.player.shield || 0;
+    if (shieldFill) shieldFill.style.width = `${Math.max(0, (shVal / shMax) * 100)}%`;
+    if (shieldText) shieldText.textContent = `${shVal}/${shMax}`;
+    damageVignette.style.opacity = combat.damageFlash.toFixed(2);
+    slowMoVignette.style.opacity = slowMoActive ? "0.85" : "0";
+
+    const retSpread = Math.max(4, (bowStats.spreadDeg * 5.2 + 8) * (1 - combat.bow.charge * 0.72));
+    bowReticle.style.setProperty("--spread", `${retSpread.toFixed(1)}px`);
+    bowReticle.classList.toggle("full", combat.bow.charge >= 0.95);
+    bowReticle.classList.toggle("legendary", bowStats.bowTier === 4);
+    dropTicks.classList.toggle("hidden", !bowStats.dropGuide || !combat.bow.drawing);
+    hitMarkerEl.classList.toggle("hidden", combat.hitMarker.timer <= 0);
+    hitMarkerEl.classList.toggle("crit", combat.hitMarker.crit);
+    hitLabelEl.classList.toggle("hidden", combat.hitMarker.timer <= 0 || !combat.hitMarker.label);
+    hitLabelEl.textContent = combat.hitMarker.label;
+    bowDrawBar.querySelector(".bow-draw-track").classList.toggle("visible", combat.bow.drawing);
+    bowDrawFill.style.width = `${Math.round(combat.bow.charge * 100)}%`;
+    bowNameTag.textContent = `${bowStats.bowName}${slowMoActive ? " • SLOW-MO" : ""} • ∞ Arrows`;
+
+    // Render Ethereal Realm 3D Scene
+    gl.clearColor(realm.sky[0], realm.sky[1], realm.sky[2], 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+
+    const zoomScope = !isUiBlocking() && keys[settings.keys.zoom];
+    if (telescopeOverlay) telescopeOverlay.classList.toggle("hidden", !zoomScope);
+    const drawZoomFov = (!isUiBlocking() && combat.bow.drawing && bowStats.drawZoom > 1)
+      ? settings.fov / (1 + (bowStats.drawZoom - 1) * combat.bow.charge)
+      : settings.fov;
+    const targetFov = zoomScope ? telescopeFov : drawZoomFov;
+    currentFov += (targetFov - currentFov) * Math.min(1, rawDt * 12);
+
+    const cProj = mat4Perspective((currentFov * Math.PI) / 180, canvas.width / canvas.height, 0.25, 420);
+    const cView = mat4View(player.x, player.y, player.z, player.yaw, player.pitch);
+    gl.uniformMatrix4fv(loc.uProj, false, cProj);
+    gl.uniformMatrix4fv(loc.uModel, false, MAT4_ID);
+    gl.uniform3f(loc.uCamPos, player.x, player.y, player.z);
+    gl.uniform1f(loc.uWindTime, nowSec);
+    gl.uniform1f(loc.uSwayAmp, 0.0);
+    gl.uniform1f(loc.uFoliageCutout, 0.0);
+    gl.uniform3f(loc.uSunDir, 0.35, 0.85, 0.35);
+    gl.uniform3f(loc.uSunColor, realm.sunColor[0], realm.sunColor[1], realm.sunColor[2]);
+    gl.uniform3f(loc.uAmbientSky, realm.ambSky[0], realm.ambSky[1], realm.ambSky[2]);
+    gl.uniform3f(loc.uAmbientGround, realm.ambGnd[0], realm.ambGnd[1], realm.ambGnd[2]);
+    gl.uniform3f(loc.uFogColor, realm.fog[0], realm.fog[1], realm.fog[2]);
+    gl.uniform1f(loc.uLanternStrength, 0); gl.uniform1f(loc.uFireStrength, 0); gl.uniform1f(loc.uConduitStrength, 0);
+    gl.uniform1f(loc.uAlpha, 1.0);
+
+    // Cosmic Starfield Skybox
+    gl.depthMask(false);
+    gl.uniformMatrix4fv(loc.uView, false, mat4View(0, 0, 0, player.yaw, player.pitch));
+    gl.uniform1f(loc.uFogDensity, 0.0);
+    drawBuffers(starMesh);
+    gl.depthMask(true);
+
+    // Ethereal Platform / Moving Train + Realm Scenery + Holographic Birds & Targets
+    gl.uniformMatrix4fv(loc.uView, false, cView);
+    gl.uniform1f(loc.uFogDensity, realm.fogDensity);
+    const cdyn = new MeshBuilder();
+    buildConduitSceneMeshes(cdyn, cs, nowSec);
+    for (const [key, arr] of [["pos", cdyn.pos], ["norm", cdyn.norm], ["col", cdyn.col], ["em", cdyn.em]]) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, dynBuf[key]);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.DYNAMIC_DRAW);
+    }
+    dynBuf.count = cdyn.pos.length / 3;
+    drawBuffers(dynBuf);
+
+    // First-Person 3D Bow & Arrow Viewmodel Pass
+    if (!zoomScope) {
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      const vmProj = mat4Perspective((56 * Math.PI) / 180, canvas.width / canvas.height, 0.05, 10);
+      gl.uniformMatrix4fv(loc.uProj, false, vmProj);
+      gl.uniformMatrix4fv(loc.uView, false, MAT4_ID);
+      gl.uniform3f(loc.uCamPos, 0, 0, 0);
+      gl.uniform1f(loc.uFogDensity, 0.0);
+      gl.uniform3f(loc.uSunColor, 0.95, 0.92, 0.85);
+      const bmb = new MeshBuilder();
+      buildBowViewmodel(bmb, combat.bow, bowStats, nowSec);
+      for (const [key, arr] of [["pos", bmb.pos], ["norm", bmb.norm], ["col", bmb.col], ["em", bmb.em]]) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, bowBuf[key]);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.DYNAMIC_DRAW);
+      }
+      bowBuf.count = bmb.pos.length / 3;
+      drawBuffers(bowBuf);
+    }
+    gl.enable(gl.CULL_FACE);
+
+    // Project crisp floating labels for special targets (Key-Rings, Rune I/II/III, Thunderbird Weak-Points!)
+    const w = window.innerWidth, h = window.innerHeight;
+    const liveIds = new Set();
+    const projTag = (id, wx, wy, wz, text, cls) => {
+      if (isUiBlocking()) return;
+      const vClip = mulMat4Vec4(cProj, mulMat4Vec4(cView, [wx, wy, wz, 1]));
+      if (vClip[3] <= 0.2) return;
+      const nx = vClip[0] / vClip[3], ny = vClip[1] / vClip[3];
+      if (nx < -1 || nx > 1 || ny < -1 || ny > 1) return;
+      liveIds.add(id);
+      let el = enemyTagEls.get(id);
+      if (!el) {
+        el = document.createElement("div");
+        npcLabelLayer.appendChild(el);
+        enemyTagEls.set(id, el);
+      }
+      el.className = cls;
+      el.textContent = text;
+      el.style.display = "block";
+      el.style.left = `${(nx * 0.5 + 0.5) * w}px`;
+      el.style.top = `${(-ny * 0.5 + 0.5) * h}px`;
+    };
+    for (const tg of cs.targets) {
+      if (!tg.spawned || tg.dead) continue;
+      if (tg.kind === "rune_chain") projTag(tg.id, tg.x, tg.y + tg.radius + 0.8, tg.z, tg.chainActive ? `⚡ ${tg.label} (SHOOT!)` : tg.label, tg.chainActive ? "enemy-tag boss" : "npc-tag");
+      else if (tg.kind === "twin_key") projTag(tg.id, tg.x, tg.y + tg.radius + 0.8, tg.z, "🔑 SHOOT KEY FIRST", "enemy-tag boss");
+      else if (tg.kind === "twin_core") projTag(tg.id, tg.x, tg.y + tg.radius + 0.8, tg.z, tg.shieldedBy ? "🔒 SHIELDED" : "★ CORE OPEN!", tg.shieldedBy ? "npc-tag" : "enemy-tag shop");
+      else if (tg.isDecoy) projTag(tg.id, tg.x, tg.y + tg.radius + 0.7, tg.z, "✖ DO NOT SHOOT", "enemy-tag hostile");
+      else if (tg.kind === "prism") projTag(tg.id, tg.x, tg.y + tg.radius + 0.8, tg.z, "💎 SHATTER PRISM", "enemy-tag shop");
+      else if (tg.maxHp > 1 && tg.label) projTag(tg.id, tg.x, tg.y + tg.radius + 1.0, tg.z, `${tg.label} (${tg.hp}/${tg.maxHp})`, "enemy-tag boss");
+    }
+    if (cs.boss && cs.boss.spawned && !cs.boss.defeated) {
+      const flapY = Math.sin(cs.boss.wingPhase) * 2.2;
+      for (const p of cs.boss.parts) {
+        if (!p.alive) continue;
+        projTag(`boss_${p.id}`, cs.boss.x + p.ox, cs.boss.y + p.oy + (p.id.startsWith("wing") ? flapY : 0) + 1.6, cs.boss.z + p.oz, `⚡ ${p.label}`, "enemy-tag boss");
+      }
+    }
+    for (const [id, el] of enemyTagEls.entries()) {
+      if (!liveIds.has(id)) { el.remove(); enemyTagEls.delete(id); }
+    }
+    for (let i = combat.popups.length - 1; i >= 0; i--) {
+      const p = combat.popups[i];
+      p.life -= rawDt;
+      p.wy += p.vy * rawDt;
+      if (p.life <= 0) { p.el.remove(); combat.popups.splice(i, 1); continue; }
+      const vClip = mulMat4Vec4(cProj, mulMat4Vec4(cView, [p.wx, p.wy, p.wz, 1]));
+      if (vClip[3] <= 0.2) { p.el.style.display = "none"; continue; }
+      const nx = vClip[0] / vClip[3], ny = vClip[1] / vClip[3];
+      p.el.style.display = "block";
+      p.el.style.opacity = Math.min(1, p.life * 2).toFixed(2);
+      p.el.style.left = `${(nx * 0.5 + 0.5) * w}px`;
+      p.el.style.top = `${(-ny * 0.5 + 0.5) * h}px`;
+    }
+
+    requestAnimationFrame(frame);
+    return;
+  }
+  conduitHud.classList.add("hidden");
 
   // Update Cinematic Intro Sequence (Kill-Cam -> Hal Sprint-In -> Full-Map Title Zoom-Out)
   let cutsceneCam = null;
@@ -4516,6 +5397,10 @@ function frame(now) {
 
     hpFill.style.width = `${Math.max(0, (state.player.hp / state.player.maxHp) * 100)}%`;
     hpText.textContent = `${state.player.hp}/${state.player.maxHp}`;
+    const shMax = state.player.maxShield || 50;
+    const shVal = state.player.shield || 0;
+    if (shieldFill) shieldFill.style.width = `${Math.max(0, (shVal / shMax) * 100)}%`;
+    if (shieldText) shieldText.textContent = `${shVal}/${shMax}`;
     healStock.textContent = `${state.player.tonics} Tonic • ${state.player.meat} Meat`;
 
     // Shadow Cloak pill
@@ -4602,8 +5487,8 @@ function frame(now) {
     // Interact Prompt
     const near = !isUiBlocking() ? getNearbyTarget() : null;
     if (near) {
-      interactPrompt.textContent = near.kind === "shop_hut"
-        ? `[Click / ${formatKey(settings.keys.interact)}] Enter ${near.name}`
+      interactPrompt.textContent = (near.kind === "shop_hut" || near.kind === "sanctuary_shrine" || near.kind === "conduit_portal")
+        ? `[Click / ${formatKey(settings.keys.interact)}] ${near.name}`
         : `[${formatKey(settings.keys.interact)}] ${near.name}`;
       interactPrompt.classList.remove("hidden");
     } else interactPrompt.classList.add("hidden");
@@ -4722,6 +5607,37 @@ function frame(now) {
   for (const sh of ARCHERY_SHOPS) {
     if (Math.hypot(camX - sh.wx, camZ - sh.wz) > 190) continue;
     dyn.addPyramid(sh.wx, sh.wy + 4.4 + Math.sin(nowSec * 3) * 0.22, sh.wz, 0.42, 0.90, 4, [0.32, 0.98, 0.62], 1.25);
+  }
+
+  // 5 Village Sanctuary Shrines (Heal + Shield Buff) — Glowing carved stone pedestal + spinning cyan-gold crystal!
+  for (const sr of VILLAGE_SHRINES) {
+    if (Math.hypot(camX - sr.wx, camZ - sr.wz) > 190) continue;
+    dyn.addDisc(sr.wx, sr.wy + 0.08, sr.wz, 2.2, 2.2, 12, [0.24, 0.88, 1.0], 0.55);
+    dyn.addBox(sr.wx, sr.wy + 0.45, sr.wz, 1.8, 0.9, 1.8, [0.68, 0.72, 0.78], 0.15);
+    dyn.addBox(sr.wx, sr.wy + 1.35, sr.wz, 1.1, 1.0, 1.1, [0.76, 0.80, 0.86], 0.2);
+    const cy = sr.wy + 2.85 + Math.sin(nowSec * 2.8 + sr.wx) * 0.24;
+    dyn.addPyramid(sr.wx, cy, sr.wz, 0.52, 1.05, 6, [0.34, 0.95, 1.0], 1.65);
+    dyn.addPyramid(sr.wx, cy, sr.wz, 0.52, -0.85, 6, [1.0, 0.88, 0.44], 1.5);
+  }
+
+  // Center Crater Great Conduit Ethereal Portal (0, 0) — Towering glowing cosmic rift arch & swirling vortex!
+  if (Math.hypot(camX - CONDUIT_PORTAL.wx, camZ - CONDUIT_PORTAL.wz) < 340) {
+    const px = CONDUIT_PORTAL.wx, py = CONDUIT_PORTAL.wy, pz = CONDUIT_PORTAL.wz;
+    const bossInCrater = state.activeMissions.some((id) => id === "fin_good_4" || id === "fin_evil_4");
+    const portalCol = bossInCrater ? [1.0, 0.34, 0.28] : [0.36, 0.94, 1.0];
+    dyn.addDisc(px, py + 0.15, pz, 6.2, 6.2, 16, portalCol, 0.65);
+    // Twin rune pillars + cosmic arch crown
+    dyn.addBox(px - 4.2, py + 4.5, pz, 1.2, 9.0, 1.2, [0.22, 0.24, 0.34], 0.3);
+    dyn.addBox(px + 4.2, py + 4.5, pz, 1.2, 9.0, 1.2, [0.22, 0.24, 0.34], 0.3);
+    dyn.addBox(px, py + 9.2, pz, 9.8, 1.1, 1.3, [0.96, 0.82, 0.38], 1.1);
+    // Swirling central portal vortex core + 6 orbiting crystal shards
+    const vp = 1 + Math.sin(nowSec * 3.5) * 0.12;
+    dyn.addSphere(px, py + 4.6, pz, 2.6 * vp, 3.6 * vp, 0.45, portalCol, 1.75);
+    dyn.addSphere(px, py + 4.6, pz, 1.45 * vp, 2.2 * vp, 0.55, [0.85, 0.56, 1.0], 1.9);
+    for (let k = 0; k < 6; k++) {
+      const a = nowSec * 1.1 + (k / 6) * Math.PI * 2;
+      dyn.addPyramid(px + Math.cos(a) * 4.8, py + 4.5 + Math.sin(a * 2) * 1.4, pz + Math.sin(a) * 4.8, 0.32, 0.85, 4, [1.0, 0.88, 0.42], 1.55);
+    }
   }
 
   // Named NPCs (keep Tanner Hal hidden until boar is downed; show weapon when fighting!)
@@ -4994,6 +5910,13 @@ function frame(now) {
 
   for (const sh of ARCHERY_SHOPS) {
     projectObjectiveTag(sh.id, sh.wx, sh.wy + 5.4, sh.wz, `🏹 ${sh.name} [Click / E]`, "enemy-tag shop", 85);
+  }
+  for (const sr of VILLAGE_SHRINES) {
+    projectObjectiveTag(sr.id, sr.wx, sr.wy + 4.4, sr.wz, `✦ ${sr.name} (Heal + Shield)`, "enemy-tag protectee", 85);
+  }
+  if (!state.activeMissions.some((id) => id === "fin_good_4" || id === "fin_evil_4")) {
+    const doneW = state.conduit?.highestWaveCleared || 0;
+    projectObjectiveTag("conduit_portal_tag", CONDUIT_PORTAL.wx, CONDUIT_PORTAL.wy + 10.6, CONDUIT_PORTAL.wz, `⚡ CONDUIT PORTAL — ETHEREAL TRIALS (${doneW}/30) [Click / E]`, "enemy-tag boss", 170);
   }
 
   for (const bg of BACKGROUND_NPCS) {
