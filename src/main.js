@@ -92,6 +92,10 @@ function saveSettings() {
 const npcLabelLayer = document.getElementById("npcLabelLayer");
 const worldPopupLayer = document.getElementById("worldPopupLayer");
 const fadeOverlay = document.getElementById("fadeOverlay");
+const killFlashOverlay = document.getElementById("killFlashOverlay");
+const letterboxTop = document.getElementById("letterboxTop");
+const letterboxBottom = document.getElementById("letterboxBottom");
+const titleRevealOverlay = document.getElementById("titleRevealOverlay");
 const damageVignette = document.getElementById("damageVignette");
 const cloakVignette = document.getElementById("cloakVignette");
 const slowMoVignette = document.getElementById("slowMoVignette");
@@ -1137,6 +1141,66 @@ const SoundFX = (() => {
       osc.connect(g).connect(c.destination);
       osc.start(now); osc.stop(now + 0.055);
     },
+    birdChirp() {
+      const c = ensure(); if (!c) return;
+      const now = c.currentTime;
+      for (let i = 0; i < 3; i++) {
+        const st = now + i * 0.14;
+        const osc = c.createOscillator(), g = c.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(2400 + i * 320, st);
+        osc.frequency.exponentialRampToValueAtTime(3400 + i * 220, st + 0.07);
+        g.gain.setValueAtTime(0.022, st);
+        g.gain.exponentialRampToValueAtTime(0.0005, st + 0.09);
+        osc.connect(g).connect(c.destination);
+        osc.start(st); osc.stop(st + 0.10);
+      }
+    },
+    killChord() {
+      const c = ensure(); if (!c) return;
+      const now = c.currentTime;
+      for (const [f, delay] of [[293.66, 0], [440, 0.05], [587.33, 0.10], [880, 0.16]]) {
+        const osc = c.createOscillator(), g = c.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(f, now + delay);
+        g.gain.setValueAtTime(0.06, now + delay);
+        g.gain.exponentialRampToValueAtTime(0.0008, now + delay + 0.9);
+        osc.connect(g).connect(c.destination);
+        osc.start(now + delay); osc.stop(now + delay + 0.95);
+      }
+    },
+    titleFanfare() {
+      const c = ensure(); if (!c) return;
+      const now = c.currentTime;
+      // Warm swelling horn/string fifths + shimmering harp arpeggio
+      const padNotes = [146.83, 220.0, 293.66, 369.99, 440.0]; // D major heroic open voicing
+      for (const f of padNotes) {
+        const osc = c.createOscillator(), g = c.createGain(), lp = c.createBiquadFilter();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(f, now);
+        lp.type = "lowpass";
+        lp.frequency.setValueAtTime(260, now);
+        lp.frequency.exponentialRampToValueAtTime(1100, now + 3.8);
+        lp.frequency.exponentialRampToValueAtTime(320, now + 9.2);
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.028, now + 2.4);
+        g.gain.linearRampToValueAtTime(0.032, now + 6.5);
+        g.gain.exponentialRampToValueAtTime(0.0005, now + 10.2);
+        osc.connect(lp).connect(g).connect(c.destination);
+        osc.start(now); osc.stop(now + 10.4);
+      }
+      const harp = [293.66, 369.99, 440, 587.33, 739.99, 880, 1174.66];
+      harp.forEach((f, idx) => {
+        const st = now + 2.3 + idx * 0.16;
+        const osc = c.createOscillator(), g = c.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(f, st);
+        g.gain.setValueAtTime(0.045, st);
+        g.gain.exponentialRampToValueAtTime(0.0008, st + 1.8);
+        osc.connect(g).connect(c.destination);
+        osc.start(st); osc.stop(st + 1.85);
+      });
+    },
     updateAmbient(active, wFrost, wCanopy) {
       if (!ctx || !windGain || !windFilter) return;
       const t = ctx.currentTime;
@@ -1267,7 +1331,7 @@ const FAST_TRAVEL = [
   { label: "Great Conduit — Stonehenge Crater", dx: 0, dz: 24, yaw: 0 },
 ];
 
-// Ambient peaceful butterflies & fireflies
+// Ambient peaceful butterflies, fireflies, sunlit woodland pollen motes & wheeling sparrow birds!
 const AMBIENT_CRITTERS = (() => {
   const list = [];
   const bCols = [[0.98, 0.88, 0.24], [0.45, 0.88, 1.0], [1.0, 0.56, 0.24]];
@@ -1281,6 +1345,25 @@ const AMBIENT_CRITTERS = (() => {
     const c = i % 2 ? [92, -20] : [0, 82];
     const [wx, wz] = toWorld(c[0] + (hash2(i, 761) * 2 - 1) * 44, c[1] + (hash2(i, 769) * 2 - 1) * 44);
     list.push({ type: "firefly", wx, wy: Math.max(0.5, getHeight(wx, wz)), wz, phase: hash2(i, 773) * 6.28, col: [0.72, 1.0, 0.48] });
+  }
+  // Golden woodland pollen/sun-motes around the Deep Woods starting glade
+  for (let i = 0; i < 42; i++) {
+    const a = hash2(i, 811) * Math.PI * 2, r = 2 + hash2(i, 823) * 14;
+    const [wx, wz] = toWorld(59 + Math.cos(a) * r, 96 + Math.sin(a) * r);
+    list.push({ type: "mote", wx, wy: getHeight(wx, wz) + 0.8 + hash2(i, 829) * 5.5, wz, phase: hash2(i, 839) * 6.28, col: [1.0, 0.90, 0.56] });
+  }
+  // Soaring woodland sparrow birds circling above the pines!
+  for (let i = 0; i < 7; i++) {
+    const [cx, cz] = toWorld(59, 96);
+    list.push({
+      type: "bird",
+      cx, cz,
+      r: 16 + i * 5.5,
+      baseY: getHeight(cx, cz) + 14 + (i % 3) * 4.5,
+      ang0: (i / 7) * Math.PI * 2,
+      speed: 0.38 + (i % 3) * 0.12,
+      phase: i * 1.1,
+    });
   }
   return list;
 })();
@@ -1326,9 +1409,15 @@ const player = {
 let boarSpotTimer = 0;
 let missedTutShot = false;
 let listenStartedAt = 0;
+let introSeq = null; // null | { phase: "kill_cam" | "hal_run_in" | "title_zoom", t, ... }
+
+function setLetterbox(on) {
+  if (letterboxTop) letterboxTop.classList.toggle("active", on);
+  if (letterboxBottom) letterboxBottom.classList.toggle("active", on);
+}
 
 function isOnRailsTutorial() {
-  return state.tutorialStep >= 1 && state.tutorialStep <= 3;
+  return (state.tutorialStep >= 1 && state.tutorialStep <= 3) || Boolean(introSeq);
 }
 
 let dialogueOpen = false;
@@ -1341,7 +1430,7 @@ let activeDialogNpc = null;
 let dlgContinueShownAt = 0;
 
 function isUiBlocking() {
-  return dialogueOpen || pauseOpen || betaModalOpen || tutorialOpen || shopOpen || !startOverlay.classList.contains("hidden");
+  return dialogueOpen || pauseOpen || betaModalOpen || tutorialOpen || shopOpen || Boolean(introSeq) || !startOverlay.classList.contains("hidden");
 }
 
 function relockPointer() {
@@ -1657,16 +1746,35 @@ function markMissionObjectiveReady(missionId) {
   SoundFX.chime(720, 0.32);
 
   if (missionId === "tut_boar") {
-    // Immediately trigger Tanner Hal stepping into the woodland glade saying "Nice shot!"
+    // Beat 2: Slow-mo kill-cam impact -> Tanner Hal sprints in from OUT OF FRAME in the pine woods!
     state.tutorialStep = 4;
     railBanner.classList.add("hidden");
+    combat.bow.drawing = false;
+    combat.bow.charge = 0;
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
+    SoundFX.killChord();
+    killFlashOverlay.classList.add("active");
+    setLetterbox(true);
+    setTimeout(() => killFlashOverlay.classList.remove("active"), 550);
+
     const hal = NPC_WORLD.find((n) => n.id === "hal");
     if (hal) {
-      hal.wx = player.x - Math.sin(player.yaw) * 6 + 2;
-      hal.wz = player.z - Math.cos(player.yaw) * 6 + 2;
+      // Spawn Hal 34m away OFF-SCREEN (95 deg to Sparrow's left behind the pines!) so he NEVER pops in on-screen
+      const offAngle = player.yaw + 1.65;
+      hal.wx = player.x - Math.sin(offAngle) * 34;
+      hal.wz = player.z - Math.cos(offAngle) * 34;
       hal.wy = getHeight(hal.wx, hal.wz);
-      hal.yaw = Math.atan2(player.x - hal.wx, player.z - hal.wz);
-      setTimeout(() => openHalTutorialRewardDialogue(hal), 550);
+      const stopX = player.x - Math.sin(player.yaw) * 5.8 - Math.cos(player.yaw) * 1.4;
+      const stopZ = player.z - Math.cos(player.yaw) * 5.8 + Math.sin(player.yaw) * 1.4;
+      hal.yaw = Math.atan2(stopX - hal.wx, stopZ - hal.wz);
+      introSeq = {
+        phase: "kill_cam",
+        t: 0,
+        hal,
+        stopX,
+        stopZ,
+        stepAcc: 0,
+      };
     }
     autoSave();
     return;
@@ -1816,6 +1924,40 @@ function openTutorialPopup(eyebrow, title, bodyHtml, btnLabel, onNext) {
   tutorialModal.classList.remove("hidden");
 }
 
+function startTitleRevealCutscene() {
+  dialogueOpen = false;
+  dialogueOverlay.classList.add("hidden");
+  railBanner.classList.add("hidden");
+  hudEl.classList.add("hidden");
+  if (document.pointerLockElement === canvas) document.exitPointerLock();
+  setLetterbox(true);
+  titleRevealOverlay.classList.remove("hidden", "visible");
+  SoundFX.titleFanfare();
+
+  introSeq = {
+    phase: "title_zoom",
+    t: 0,
+    duration: 11.5,
+    startX: player.x,
+    startY: player.y,
+    startZ: player.z,
+    startYaw: player.yaw,
+    startPitch: player.pitch,
+    orbitStart: Math.atan2(player.x, player.z),
+  };
+}
+
+function finishTitleRevealCutscene() {
+  if (!introSeq || introSeq.phase !== "title_zoom") return;
+  introSeq = null;
+  titleRevealOverlay.classList.remove("visible");
+  titleRevealOverlay.classList.add("hidden");
+  setLetterbox(false);
+  hudEl.classList.remove("hidden");
+  toast("Your journey begins! Follow ♠ on your Compass out of the woods to Oakhaven's Archery Shop Hut!");
+  relockPointer();
+}
+
 function runBoarHuntTutorial() {
   const mBoar = getMissionById("tut_boar");
   if (mBoar && !state.activeMissions.includes("tut_boar") && !state.completedMissions.includes("tut_boar")) {
@@ -1825,14 +1967,21 @@ function runBoarHuntTutorial() {
   }
   boarSpotTimer = 0;
   missedTutShot = false;
+  introSeq = null;
   state.tutorialStep = 0;
   railBanner.classList.add("hidden");
+  // Golden-hour sunrise lighting for an unforgettable first impression!
+  player.cycleSec = 865;
+  player.dayLight = 0.62;
+  player.isNight = false;
+  setLetterbox(true);
+  SoundFX.birdChirp();
 
   openTutorialPopup(
-    "SPARROW • DEEP IN THE WOODS",
+    "SPARROW • GOLDEN DAWN IN THE DEEP WOODS",
     "THE BOAR HUNT",
-    `<p>You are <strong>Sparrow</strong>—a young archer out in the deep forest with only a homemade willow bow.</p>
-     <p>There is a <strong>Wild Boar</strong> nearby in the trees. Take your time:</p>
+    `<p>Dawn breaks over the deep pine forest. You are <strong>Sparrow</strong>—armed with only a homemade willow bow and a keen eye.</p>
+     <p>A <strong>Wild Boar</strong> is rooting nearby in the sunlit glade. Take your time:</p>
      <div class="tut-box">
        <strong>STEP 1 — SPOT THE BOAR</strong>
        Move your <strong>Mouse</strong> to look around the woods until your crosshair finds the Wild Boar!
@@ -1840,6 +1989,8 @@ function runBoarHuntTutorial() {
     "Look Around the Woods ▸",
     () => {
       state.tutorialStep = 1; // On-rails Step A: Look around to spot boar
+      setLetterbox(false);
+      SoundFX.birdChirp();
       autoSave();
       relockPointer();
     }
@@ -1897,8 +2048,8 @@ function openHalTutorialRewardDialogue(halNpc) {
     goBtn.className = "choice-btn";
     goBtn.innerHTML = `<span class="keycap">1</span> "Thanks, Hal—I'm heading to the Archery Shop!"`;
     goBtn.addEventListener("click", () => {
-      closeDialogue();
-      toast("Freeplay unlocked! Follow ♠ on your Compass out of the woods to Oakhaven's Archery Shop!");
+      activeDialogNpc = null;
+      startTitleRevealCutscene();
     });
     dlgChoices.appendChild(goBtn);
   });
@@ -3037,6 +3188,16 @@ function buildTestBench() {
     toast("Villagers attack on sight! Press [Q] for 10s Shadow Cloak!");
     relockPointer();
   });
+
+  addCard("8. ★ Full-Map 'SPARROW' Title Cutscene", "Watch the sweeping Shattered Ring zoom-out title reveal", () => {
+    state = createDefaultState(1);
+    state.tutorialStep = 5;
+    player.x = tutStartX; player.z = tutStartZ; player.y = getHeight(player.x, player.z) + 2.4;
+    player.yaw = 0.25; player.pitch = -0.02;
+    player.cycleSec = 875; player.dayLight = 0.72;
+    resetWorldForState();
+    startTitleRevealCutscene();
+  });
 }
 openTestBenchBtn.addEventListener("click", () => { buildTestBench(); testBenchModal.classList.remove("hidden"); });
 closeTestBenchBtn.addEventListener("click", () => testBenchModal.classList.add("hidden"));
@@ -3333,6 +3494,10 @@ window.addEventListener("mousedown", (e) => {
 
 canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 canvas.addEventListener("mousedown", (e) => {
+  if (introSeq?.phase === "title_zoom" && introSeq.t > 1.2) {
+    finishTitleRevealCutscene();
+    return;
+  }
   if (isUiBlocking()) return;
   // Clicking an Archery Shop Hut building opens the shop right away!
   if (e.button === 0 && !isOnRailsTutorial()) {
@@ -3409,7 +3574,11 @@ window.addEventListener("keydown", (e) => {
   if (listeningAction) { settings.keys[listeningAction] = k; listeningAction = null; saveSettings(); syncSettingsUI(); return; }
   keys[k] = true;
 
-  if (tutorialOpen || shopOpen || betaModalOpen) return;
+  if (introSeq?.phase === "title_zoom") {
+    if ((k === " " || k === "enter" || k === "escape") && introSeq.t > 1.0) finishTitleRevealCutscene();
+    return;
+  }
+  if (tutorialOpen || shopOpen || betaModalOpen || introSeq) return;
   if (dialogueOpen) {
     if (k === "escape") { closeDialogue(); return; }
     if (/^[1-5]$/.test(k)) { const b = dlgChoices.querySelectorAll(".choice-btn")[parseInt(k, 10) - 1]; if (b) b.click(); }
@@ -3846,7 +4015,11 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
       if (distP > e.aggroRange * 2.2) e.state = "idle";
     } else {
       // Gentle idle patrol staying tightly near spawn home so targets never wander away!
-      if (e.speed <= 0.05) continue;
+      if (e.speed <= 0.05) {
+        // Tutorial boar gently breathes/roots in place so it feels alive!
+        if (e.missionId === "tut_boar") e.walkPhase += worldDt * 2.8;
+        continue;
+      }
       if (e.wait > 0) e.wait -= worldDt;
       else {
         const dx = e.targetX - e.wx, dz = e.targetZ - e.wz, d = Math.hypot(dx, dz);
@@ -4116,8 +4289,98 @@ function frame(now) {
 
   // Unlimited Slow-Mo while drawing bow (once Focus upgrade is bought!)
   const slowMoActive = !isUiBlocking() && combat.bow.drawing && bowStats.slowMo < 0.99;
-  const timeScale = slowMoActive ? bowStats.slowMo : 1.0;
+  const timeScale = introSeq?.phase === "kill_cam" ? 0.25 : slowMoActive ? bowStats.slowMo : 1.0;
   const worldDt = rawDt * timeScale;
+
+  // Update Cinematic Intro Sequence (Kill-Cam -> Hal Sprint-In -> Full-Map Title Zoom-Out)
+  let cutsceneCam = null;
+  if (introSeq) {
+    introSeq.t += rawDt;
+    if (introSeq.phase === "kill_cam") {
+      if (introSeq.t >= 0.85) {
+        introSeq.phase = "hal_run_in";
+        introSeq.t = 0;
+        railBanner.classList.remove("hidden");
+        railStepTag.textContent = "A HUNTER EMERGES FROM THE WOODS";
+        railMainText.textContent = "\"Hey!! Nice shot!\"";
+        railSubText.textContent = "Tanner Hal sprints through the pines toward you...";
+      }
+    } else if (introSeq.phase === "hal_run_in") {
+      const hal = introSeq.hal;
+      const dx = introSeq.stopX - hal.wx, dz = introSeq.stopZ - hal.wz;
+      const dist = Math.hypot(dx, dz);
+      // Smoothly turn Sparrow's camera to watch Hal sprinting in from the pines!
+      const lookYaw = Math.atan2(-(hal.wx - player.x), -(hal.wz - player.z));
+      let dYaw = ((lookYaw - player.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+      player.yaw += dYaw * Math.min(1, rawDt * 4.5);
+      player.pitch += (-0.04 - player.pitch) * Math.min(1, rawDt * 4.5);
+
+      if (dist > 0.9) {
+        const step = Math.min(dist, 12.8 * rawDt);
+        hal.wx += (dx / dist) * step;
+        hal.wz += (dz / dist) * step;
+        hal.wy = getHeight(hal.wx, hal.wz);
+        hal.yaw = Math.atan2(dx, dz);
+        hal.walkPhase += rawDt * 16;
+        introSeq.stepAcc += rawDt;
+        if (introSeq.stepAcc >= 0.24) { introSeq.stepAcc = 0; SoundFX.footstep(true, false); }
+      } else {
+        hal.yaw = Math.atan2(player.x - hal.wx, player.z - hal.wz);
+        hal.walkPhase = 0;
+        railBanner.classList.add("hidden");
+        setLetterbox(false);
+        const hRef = hal;
+        introSeq = null;
+        openHalTutorialRewardDialogue(hRef);
+      }
+    } else if (introSeq.phase === "title_zoom") {
+      const t = introSeq.t;
+      const easeInOut = (u) => (u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2);
+      const easeOut = (u) => 1 - Math.pow(1 - u, 3);
+
+      // Compute majestic full-map orbital camera showing all 5 biomes & Great Conduit!
+      const orbitAng = introSeq.orbitStart + t * 0.085;
+      const highX = Math.sin(orbitAng) * 300;
+      const highY = 205;
+      const highZ = Math.cos(orbitAng) * 300;
+      const highYaw = Math.atan2(highX, highZ); // faces (0, 0, 0) center of the Ring!
+      const highPitch = -Math.atan2(highY - 2, Math.hypot(highX, highZ)) - 0.04;
+
+      let cx, cy, cz, cyaw, cpitch, fogMult = 1.0;
+      if (t < 6.0) {
+        const u = easeOut(Math.min(1, t / 6.0));
+        cx = introSeq.startX + (highX - introSeq.startX) * u;
+        cy = introSeq.startY + (highY - introSeq.startY) * u;
+        cz = introSeq.startZ + (highZ - introSeq.startZ) * u;
+        let dY = ((highYaw - introSeq.startYaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+        cyaw = introSeq.startYaw + dY * u;
+        cpitch = introSeq.startPitch + (highPitch - introSeq.startPitch) * u;
+        fogMult = 1 - u * 0.84;
+      } else if (t < 9.0) {
+        cx = highX; cy = highY; cz = highZ; cyaw = highYaw; cpitch = highPitch;
+        fogMult = 0.16;
+      } else {
+        const u = easeInOut(Math.min(1, (t - 9.0) / 2.5));
+        cx = highX + (introSeq.startX - highX) * u;
+        cy = highY + (introSeq.startY - highY) * u;
+        cz = highZ + (introSeq.startZ - highZ) * u;
+        let dY = ((introSeq.startYaw - highYaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+        cyaw = highYaw + dY * u;
+        cpitch = highPitch + (introSeq.startPitch - highPitch) * u;
+        fogMult = 0.16 + u * 0.84;
+      }
+      cutsceneCam = { x: cx, y: cy, z: cz, yaw: cyaw, pitch: cpitch, fogMult };
+
+      // Show stylized floating "SPARROW" bird emblem seamlessly over the 3D map (t = 2.4s..8.5s)
+      if (t >= 2.4 && t < 8.5) {
+        titleRevealOverlay.classList.remove("hidden");
+        titleRevealOverlay.classList.add("visible");
+      } else if (t >= 8.5) {
+        titleRevealOverlay.classList.remove("visible");
+      }
+      if (t >= introSeq.duration) finishTitleRevealCutscene();
+    }
+  }
 
   if (!isUiBlocking()) {
     const ySign = settings.invertY ? -1 : 1;
@@ -4353,7 +4616,7 @@ function frame(now) {
   // -------------------------------------------------------------------------
   // 3D Render Pass
   // -------------------------------------------------------------------------
-  const dl = onTitle ? 1.0 : player.dayLight;
+  const dl = onTitle ? 1.0 : cutsceneCam ? Math.max(player.dayLight, 0.88) : player.dayLight;
   const useNight = dl < 0.45;
   const warm = Math.sin(dl * Math.PI);
   const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
@@ -4373,11 +4636,11 @@ function frame(now) {
   currentFov += (targetFov - currentFov) * Math.min(1, rawDt * 12);
 
   const titleAngle = now * 0.00011;
-  const camX = onTitle ? Math.sin(titleAngle) * 215 : player.x;
-  const camY = onTitle ? 96 : player.y + (settings.headBob && player.onGround ? Math.sin(player.bob) * 0.11 : 0);
-  const camZ = onTitle ? Math.cos(titleAngle) * 215 : player.z;
-  const camYaw = onTitle ? titleAngle : player.yaw;
-  const camPitch = onTitle ? -0.32 : player.pitch;
+  const camX = cutsceneCam ? cutsceneCam.x : onTitle ? Math.sin(titleAngle) * 215 : player.x;
+  const camY = cutsceneCam ? cutsceneCam.y : onTitle ? 96 : player.y + (settings.headBob && player.onGround ? Math.sin(player.bob) * 0.11 : 0);
+  const camZ = cutsceneCam ? cutsceneCam.z : onTitle ? Math.cos(titleAngle) * 215 : player.z;
+  const camYaw = cutsceneCam ? cutsceneCam.yaw : onTitle ? titleAngle : player.yaw;
+  const camPitch = cutsceneCam ? cutsceneCam.pitch : onTitle ? -0.32 : player.pitch;
 
   // Crosshair Distance Raymarch
   if (crosshairDist && !onTitle) {
@@ -4391,7 +4654,7 @@ function frame(now) {
     crosshairDist.textContent = hit ? formatDist(hit) : "—";
   }
 
-  const proj = mat4Perspective(((onTitle ? 58 : currentFov) * Math.PI) / 180, canvas.width / canvas.height, 0.25, onTitle ? 900 : 440);
+  const proj = mat4Perspective(((cutsceneCam ? 62 : onTitle ? 58 : currentFov) * Math.PI) / 180, canvas.width / canvas.height, 0.25, cutsceneCam ? 1250 : onTitle ? 900 : 440);
   const view = mat4View(camX, camY, camZ, camYaw, camPitch);
   gl.uniformMatrix4fv(loc.uProj, false, proj);
   gl.uniform1f(loc.uWindTime, nowSec);
@@ -4409,7 +4672,7 @@ function frame(now) {
   gl.uniform3f(loc.uSunColor, sunCol[0], sunCol[1], sunCol[2]);
   gl.uniform3f(loc.uAmbientSky, ambSky[0], ambSky[1], ambSky[2]);
   gl.uniform3f(loc.uAmbientGround, ambGnd[0], ambGnd[1], ambGnd[2]);
-  const finalFogDensity = onTitle ? 0.0013 : (0.0052 + (0.0029 - 0.0052) * dl);
+  const finalFogDensity = cutsceneCam ? (0.0028 * cutsceneCam.fogMult) : onTitle ? 0.0013 : (0.0052 + (0.0029 - 0.0052) * dl);
   gl.uniform3f(loc.uFogColor, fogCol[0], fogCol[1], fogCol[2]);
   gl.uniform1f(loc.uFogDensity, finalFogDensity);
 
@@ -4469,8 +4732,11 @@ function frame(now) {
     if (canMove && !isFighting) updateWanderer(npc, worldDt, dialogueOpen && activeDialogNpc?.id === npc.id);
     if (Math.hypot(camX - npc.wx, camZ - npc.wz) < 190) {
       const mesh = GLB_CACHE[npc.model];
-      if (mesh) glbQueue.push({ mesh, mat: mat4Character(npc.wx, npc.wy, npc.wz, npc.yaw, 1, 1, 1, 0) });
-      else dyn.addBox(npc.wx, npc.wy + 1.3, npc.wz, 0.9, 2.5, 0.9, npc.isShop ? [0.25, 0.78, 0.45] : [0.5, 0.4, 0.3]);
+      const halRunning = introSeq?.phase === "hal_run_in" && npc.id === "hal";
+      const runBob = halRunning ? Math.abs(Math.sin(npc.walkPhase)) * 0.22 : 0;
+      const runTilt = halRunning ? Math.sin(npc.walkPhase) * 0.10 : 0;
+      if (mesh) glbQueue.push({ mesh, mat: mat4Character(npc.wx, npc.wy + runBob, npc.wz, npc.yaw, 1, 1, 1, runTilt) });
+      else dyn.addBox(npc.wx, npc.wy + 1.3 + runBob, npc.wz, 0.9, 2.5, 0.9, npc.isShop ? [0.25, 0.78, 0.45] : [0.5, 0.4, 0.3]);
       if (isFighting) {
         addNpcWeaponMesh(dyn, npc, nowSec);
         dyn.addPyramid(npc.wx, npc.wy + 3.25, npc.wz, 0.28, 0.60, 4, [1.0, 0.22, 0.22], 1.3);
@@ -4576,8 +4842,30 @@ function frame(now) {
   for (const ea of combat.enemyArrows) addArrowMesh(dyn, ea, true);
   for (const sa of combat.stuckArrows) addArrowMesh(dyn, sa, false);
 
-  // Ambient Butterflies & Fireflies
+  // Ambient Butterflies, Fireflies, Dawn Pollen Motes & Soaring Woodland Sparrows!
   for (const c of AMBIENT_CRITTERS) {
+    if (c.type === "bird") {
+      const a = c.ang0 + nowSec * c.speed;
+      const bx = c.cx + Math.cos(a) * c.r;
+      const bz = c.cz + Math.sin(a) * c.r;
+      const by = c.baseY + Math.sin(nowSec * 1.4 + c.phase) * 2.2;
+      if (Math.hypot(camX - bx, camZ - bz) > 420) continue;
+      const flap = Math.sin(nowSec * 9.5 + c.phase) * 0.28;
+      const yawB = a + Math.PI * 0.5;
+      const cosB = Math.cos(yawB), sinB = Math.sin(yawB);
+      dyn.addBox(bx, by, bz, 0.24, 0.18, 0.65, [0.46, 0.30, 0.18], 0.12, -yawB);
+      dyn.addBox(bx - cosB * 0.52, by + flap, bz + sinB * 0.52, 0.85, 0.06, 0.34, [0.68, 0.48, 0.26], 0.15, -yawB);
+      dyn.addBox(bx + cosB * 0.52, by + flap, bz - sinB * 0.52, 0.85, 0.06, 0.34, [0.68, 0.48, 0.26], 0.15, -yawB);
+      continue;
+    }
+    if (c.type === "mote") {
+      const mx = c.wx + Math.sin(nowSec * 0.55 + c.phase) * 1.6;
+      const mz = c.wz + Math.cos(nowSec * 0.45 + c.phase) * 1.6;
+      if (Math.hypot(camX - mx, camZ - mz) > 65) continue;
+      const my = c.wy + Math.sin(nowSec * 0.9 + c.phase) * 0.7;
+      dyn.addPyramid(mx, my, mz, 0.08, 0.14, 4, c.col, 1.5);
+      continue;
+    }
     if (c.type === "firefly" && !useNight) continue;
     if (c.type === "butterfly" && useNight) continue;
     const cx = c.wx + Math.sin(nowSec * 1.1 + c.phase) * 2.4;
@@ -4619,7 +4907,7 @@ function frame(now) {
   // -------------------------------------------------------------------------
   // First-Person 3D Bow & Arrow Viewmodel Pass (depth-cleared, camera-space)
   // -------------------------------------------------------------------------
-  if (!onTitle && !zoomScope) {
+  if (!onTitle && !zoomScope && !cutsceneCam) {
     gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.disable(gl.CULL_FACE);
     const vmProj = mat4Perspective((56 * Math.PI) / 180, canvas.width / canvas.height, 0.05, 10);

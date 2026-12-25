@@ -7,13 +7,20 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Crimson+Pro:ital,wght@0,500;0,600;0,700;1,500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=2" />
+  <link rel="stylesheet" href="styles.css?v=4" />
 </head>
 <body>
   <canvas id="glCanvas"></canvas>
   <div id="npcLabelLayer" class="npc-label-layer"></div>
   <div id="worldPopupLayer" class="npc-label-layer"></div>
   <div id="fadeOverlay" class="fade-overlay"></div>
+  <div id="killFlashOverlay" class="kill-flash-overlay"></div>
+  <div id="letterboxTop" class="letterbox letterbox-top"></div>
+  <div id="letterboxBottom" class="letterbox letterbox-bottom"></div>
+  <div id="titleRevealOverlay" class="title-reveal-overlay hidden">
+    <img id="titleRevealImg" class="title-reveal-img" src="assets/sparrow_title.png" alt="SPARROW" />
+    <div id="titleSkipHint" class="title-skip-hint">Press Space or Click to Skip</div>
+  </div>
   <div id="damageVignette" class="screen-vignette damage-vignette"></div>
   <div id="cloakVignette" class="screen-vignette cloak-vignette"></div>
   <div id="slowMoVignette" class="screen-vignette slowmo-vignette"></div>
@@ -294,6 +301,6 @@
     </div>
   </div>
 
-  <script type="module" src="src/main.js?v=7"></script>
+  <script type="module" src="src/main.js?v=9"></script>
 </body>
 </html>

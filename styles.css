@@ -759,3 +759,43 @@ html, body {
 }
 .enemy-tag.protectee { border-color: #49e08d; color: #b8ffd6; font-size: 12px; }
 .enemy-tag.protectee .enemy-hp-fill { background: linear-gradient(90deg, #2ecc71, #7dffb0); }
+
+
+/* ---------------- CINEMATIC INTRO, LETTERBOX & FULL-MAP TITLE REVEAL ---------------- */
+.letterbox {
+  position: fixed; left: 0; right: 0; height: 9.5vh; background: #04060a;
+  z-index: 44; pointer-events: none;
+  transition: transform 0.85s cubic-bezier(0.22, 0.8, 0.25, 1);
+}
+.letterbox-top { top: 0; transform: translateY(-100%); }
+.letterbox-bottom { bottom: 0; transform: translateY(100%); }
+.letterbox.active { transform: translateY(0); }
+
+.kill-flash-overlay {
+  position: fixed; inset: 0; z-index: 43; pointer-events: none;
+  background: radial-gradient(circle at center, rgba(255, 240, 180, 0.35), rgba(255, 196, 80, 0.08) 55%, transparent 80%);
+  opacity: 0; transition: opacity 0.35s ease;
+}
+.kill-flash-overlay.active { opacity: 1; }
+
+/* Seamless floating bird-integrated SPARROW title over the 3D world — NO box, NO window! */
+.title-reveal-overlay {
+  position: fixed; inset: 0; z-index: 45; pointer-events: none;
+  display: flex; align-items: center; justify-content: center;
+  opacity: 0; transition: opacity 1.5s ease;
+}
+.title-reveal-overlay.visible { opacity: 1; }
+.title-reveal-img {
+  width: min(76vw, 920px); max-height: 44vh; object-fit: contain;
+  filter: drop-shadow(0 10px 26px rgba(0, 0, 0, 0.82)) drop-shadow(0 2px 6px rgba(0, 0, 0, 0.92)) drop-shadow(0 0 28px rgba(245, 200, 96, 0.45));
+  transform: scale(0.90);
+  transition: transform 6.8s cubic-bezier(0.16, 0.72, 0.24, 1);
+}
+.title-reveal-overlay.visible .title-reveal-img {
+  transform: scale(1.03);
+}
+.title-skip-hint {
+  position: fixed; right: 26px; bottom: 24px; z-index: 46;
+  font-family: "Cinzel", Georgia, serif; font-size: 13px; letter-spacing: 1.5px;
+  color: rgba(244, 232, 200, 0.65); text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95);
+}
