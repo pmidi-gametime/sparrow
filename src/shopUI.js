@@ -1,5 +1,5 @@
 // SPARROW — Visual, Big-Font Tabbed Archery Shop & Fletcher Workshop UI
-import { computeBowStats } from "./state.js";
+import { computeBowStats, isUpgradeLocked } from "./state.js";
 
 function renderBigArtSvg(svgType, owned, legendary = false) {
   const accent = legendary ? "#ffe478" : owned ? "#7dffb0" : "#f3d286";
@@ -193,14 +193,18 @@ export function renderArcheryShopModal({
     const items = upgradesData.upgrades.filter((u) => u.category === activeShopTab);
     bodyCardsHtml = `<div class="shop-big-grid">` + items.map((u) => {
       const isOwned = owned.has(u.id);
-      const canAfford = state.player.coins >= u.price;
-      return `<div class="big-upgrade-card ${isOwned ? "owned" : ""} ${!isOwned && canAfford ? "affordable" : ""}">
-        <div class="big-u-tier">TIER ${u.tier}</div>
-        ${renderBigArtSvg(u.svgType, isOwned)}
+      const isLocked = !isOwned && isUpgradeLocked(state, u, upgradesData);
+      const canAfford = !isLocked && state.player.coins >= u.price;
+      return `<div class="big-upgrade-card ${isOwned ? "owned" : ""} ${isLocked ? "locked" : ""} ${!isOwned && canAfford ? "affordable" : ""}">
+        <div class="big-u-tier">TIER ${u.tier}${isLocked ? " • LOCKED" : ""}</div>
+        <div class="shop-art-wrap">
+          ${renderBigArtSvg(u.svgType, isOwned)}
+          ${isLocked ? `<div class="shop-lock-overlay"><div class="lock-icon">🔒</div><div class="lock-req">BUY TIER ${u.tier - 1} FIRST</div></div>` : ""}
+        </div>
         <div class="big-u-name">${u.name}</div>
         <div class="vchip-row">${visualChipsForUpgrade(u)}</div>
-        <button class="shop-big-buy" data-upgrade-id="${u.id}" ${isOwned || !canAfford ? "disabled" : ""}>
-          ${isOwned ? "✓ OWNED" : canAfford ? `🪙 BUY — ${u.price}` : `🪙 ${u.price} COIN`}
+        <button class="shop-big-buy" data-upgrade-id="${u.id}" ${isOwned || isLocked || !canAfford ? "disabled" : ""}>
+          ${isOwned ? "✓ OWNED" : isLocked ? `🔒 LOCKED — TIER ${u.tier - 1} REQ` : canAfford ? `🪙 BUY — ${u.price}` : `🪙 ${u.price} COIN`}
         </button>
       </div>`;
     }).join("") + `</div>`;
@@ -216,7 +220,7 @@ export function renderArcheryShopModal({
     <div class="shop-shell">
       <div class="shop-banner">
         <div>
-          <div class="shop-eyebrow">${npc.village.toUpperCase()} ARCHERY HUT &bull; ALL UPGRADES UNLOCKED</div>
+          <div class="shop-eyebrow">${npc.village.toUpperCase()} ARCHERY HUT &bull; UNLOCK TIER 1 &rarr; 2 &rarr; 3</div>
           <h2 class="shop-title">${npc.name}</h2>
         </div>
         <div class="shop-purse-row">

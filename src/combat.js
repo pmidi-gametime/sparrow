@@ -27,6 +27,7 @@ export function createCombatState() {
     stuckArrows: [],   // Arrows stuck in ground/props
     entities: [],      // All active combat enemies & wild animals
     treeTargets: [],   // Shootable pouches, lanterns, nests, moving beacons
+    protectees: [],    // Protected innocent NPCs for 'protect' missions (fail if they die!)
     escorts: [],       // Active escort NPCs (array so multiple escorts never overwrite!)
     piTails: [],       // Active PI tailing suspects (array!)
     scoutPoints: [],   // Active telescope scout banners
@@ -364,6 +365,7 @@ export function makeEnemyEntity(id, opts) {
     fleeWhenHit = false, isSprinter = false, sprintLoop = null,
     height = 2.6, hitRadius = 1.05, headY = 2.2, headRadius = 0.52,
     coinDrop = 0, meatDrop = 0, isBoss = false, isHostileVillager = false,
+    protectMissionId = null, escortMissionId = null,
   } = opts;
   return {
     id, kind, name, wx, wy, wz,
@@ -375,6 +377,7 @@ export function makeEnemyEntity(id, opts) {
     fleeWhenHit, isSprinter, sprintLoop, sprintIdx: 0,
     height, hitRadius, headY, headRadius,
     coinDrop, meatDrop, isBoss, isHostileVillager,
+    protectMissionId, escortMissionId,
     state: "idle", // idle | chase | flee | attack | dead
     wait: 0.5 + Math.random() * 1.8,
     walkPhase: Math.random() * 6.28,

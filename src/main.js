@@ -2,7 +2,7 @@
 import {
   createDefaultState, loadSlot, saveSlot, eraseSlot, migrateSave,
   computeBowStats, getAlignmentInfo, isTownsHostile, isGoodNpcRefusing,
-  POINT_OF_NO_RETURN_COUNT,
+  isUpgradeLocked, POINT_OF_NO_RETURN_COUNT,
 } from "./state.js";
 import { loadGlbMesh } from "./glbLoader.js?v=45";
 import { renderArcheryShopModal } from "./shopUI.js";
@@ -591,10 +591,10 @@ const WORLD_STRUCTURES = (() => {
     { key: "tent_bazaar",    dx: 44,   dz: 32,  yaw: 0.7,  scale: 0.95, colR: 2.2 },
     { key: "campfire",       dx: 46,   dz: 35,  yaw: 0.0,  scale: 1.0,  colR: 0, isHealFire: true, village: "Outlaw Ridge Camp" },
 
-    // Road Landmarks
-    { key: "shrine",         dx: 38,   dz: 52,  yaw: 0.5,  scale: 0.90, colR: 2.8 },
-    { key: "wagon_cart",     dx: -34,  dz: 66,  yaw: 0.8,  scale: 1.0,  colR: 2.2 },
-    { key: "wagon_cart",     dx: -72,  dz: 12,  yaw: -0.5, scale: 1.0,  colR: 2.2 },
+    // Road Landmarks (aligned with distant mission sites!)
+    { key: "shrine",         dx: 62,   dz: 46,  yaw: 0.5,  scale: 0.90, colR: 2.8 },
+    { key: "wagon_cart",     dx: -74,  dz: 38,  yaw: 0.8,  scale: 1.0,  colR: 2.2 },
+    { key: "wagon_cart",     dx: -44,  dz: 24,  yaw: -0.5, scale: 1.0,  colR: 2.2 },
   ];
   return specs.map((s) => {
     const [wx, wz] = toWorld(s.dx, s.dz);
@@ -1377,8 +1377,9 @@ function getAvailableMissionsForNpc(npc) {
 }
 
 function clearMissionSpawns(missionId) {
-  combat.entities = combat.entities.filter((e) => e.missionId !== missionId);
+  combat.entities = combat.entities.filter((e) => e.missionId !== missionId && e.escortMissionId !== missionId);
   combat.treeTargets = combat.treeTargets.filter((t) => t.missionId !== missionId);
+  combat.protectees = combat.protectees.filter((p) => p.missionId !== missionId);
   combat.escorts = combat.escorts.filter((e) => e.missionId !== missionId);
   combat.piTails = combat.piTails.filter((p) => p.missionId !== missionId);
   combat.scoutPoints = combat.scoutPoints.filter((s) => s.missionId !== missionId);
@@ -1436,10 +1437,26 @@ function spawnMissionWorldObjects(m) {
   const [tx, tz] = toWorld(m.targetDx, m.targetDz);
 
   if (m.type === "hunt" || m.type === "protect" || m.type === "assassinate" || m.type === "sniper_targets" || m.type === "moving_hunt" || m.type === "boss_finale") {
+    // For 'protect' missions, spawn the real innocent NPC being attacked (mission FAILS if they die!)
+    if (m.type === "protect") {
+      const py = getHeight(tx, tz);
+      combat.protectees.push({
+        missionId: m.id,
+        name: m.protectName || "Innocent Traveler",
+        model: m.protectModel || "farmer",
+        wx: tx + 3.2, wy: getHeight(tx + 3.2, tz + 2.0), wz: tz + 2.0,
+        yaw: 0,
+        hp: 150, maxHp: 150,
+        hitFlash: 0,
+        engaged: false, // Ambushers start damaging once Sparrow closes within 72m!
+      });
+      void py;
+    }
+
     const count = m.count || 1;
     for (let i = 0; i < count; i++) {
       const ang = (i / Math.max(1, count)) * Math.PI * 2 + 0.4;
-      const spread = count === 1 ? 0 : (m.type === "sniper_targets" ? 26 : m.type === "boss_finale" ? 16 : 9);
+      const spread = count === 1 ? 0 : (m.type === "sniper_targets" ? 26 : m.type === "boss_finale" ? 16 : m.type === "protect" ? 15 : 9);
       const wx = tx + Math.cos(ang) * spread;
       const wz = tz + Math.sin(ang) * spread;
       const wy = getHeight(wx, wz);
@@ -1450,6 +1467,7 @@ function spawnMissionWorldObjects(m) {
         wx, wy, wz, missionId: m.id,
         hp: 55, speed: 6.0, damage: 12, aggroRange: 34,
         model: "soldier", coinDrop: 8, meatDrop: 0,
+        protectMissionId: m.type === "protect" ? m.id : null,
       };
 
       if (m.enemyKind === "boar") {
@@ -1598,12 +1616,37 @@ function spawnMissionWorldObjects(m) {
 
 function acceptMission(m) {
   if (state.activeMissions.includes(m.id) || state.completedMissions.includes(m.id)) return;
+  state.failedMissions = (state.failedMissions || []).filter((id) => id !== m.id);
   state.activeMissions.push(m.id);
   state.trackedMission = m.id;
   spawnMissionWorldObjects(m);
   toast(`Mission Started: ${m.title}`);
   SoundFX.chime(540, 0.2);
   autoSave();
+}
+
+function failMission(missionId, reason) {
+  const m = getMissionById(missionId);
+  state.activeMissions = state.activeMissions.filter((id) => id !== missionId);
+  state.readyMissions = state.readyMissions.filter((id) => id !== missionId);
+  if (!state.failedMissions) state.failedMissions = [];
+  if (!state.failedMissions.includes(missionId)) state.failedMissions.push(missionId);
+  clearMissionSpawns(missionId);
+  if (state.trackedMission === missionId) {
+    state.trackedMission = state.activeMissions[0] || null;
+  }
+  SoundFX.hurt();
+  toast(`✖ MISSION FAILED: ${m ? m.title : missionId}`);
+  autoSave();
+  openBetaModal(
+    `✖ MISSION FAILED — ${(m ? m.title : "CONTRACT").toUpperCase()}`,
+    `<p style="color:#ff9e94;"><strong>${reason}</strong></p>
+     <p class="beta-note">Ambushers focus directly on the person you are protecting—use your bow (and Slow-Mo Focus!) to drop attackers fast. You can retry this contract anytime from your Missions menu or the client.</p>`,
+    [
+      ...(m ? [{ label: "↻ Retry Mission Now", className: "choice-btn", onClick: () => { closeBetaModal(); acceptMission(m); } }] : []),
+      { label: "Continue", className: "hud-btn", onClick: closeBetaModal },
+    ]
+  );
 }
 
 function markMissionObjectiveReady(missionId) {
@@ -1877,7 +1920,7 @@ function openArcheryShop(npc) {
       upgradesData: UPGRADES,
       container: shopContainer,
       onBuyUpgrade: (u) => {
-        if (state.upgrades.includes(u.id) || state.player.coins < u.price) return;
+        if (state.upgrades.includes(u.id) || isUpgradeLocked(state, u, UPGRADES) || state.player.coins < u.price) return;
         state.player.coins -= u.price;
         state.upgrades.push(u.id);
         SoundFX.chime(740, 0.28);
@@ -1963,15 +2006,20 @@ function startDynamicVillagerMission(bgNpc) {
   const tpl = templates[Math.floor(Math.random() * templates.length)];
   let tx, tz, deliverLabel = `${bgNpc.village} Parcel Drop`;
   if (tpl.kind === "deliver") {
-    const cf = CAMPFIRES.find((c) => c.village.toLowerCase().includes(bgNpc.village.toLowerCase())) || CAMPFIRES[0];
+    // Pick a farther campfire in another village or border camp so travel matches reward!
+    const farFires = CAMPFIRES.filter((c) => Math.hypot(c.wx - bgNpc.wx, c.wz - bgNpc.wz) > 85);
+    const cf = farFires.length ? farFires[Math.floor(Math.random() * farFires.length)] : CAMPFIRES[0];
     tx = cf.wx + 3.0;
     tz = cf.wz + 2.5;
     deliverLabel = `${cf.village} Campfire Drop`;
   } else {
     const offAng = Math.random() * Math.PI * 2;
-    tx = Math.max(-HALF + 32, Math.min(HALF - 32, bgNpc.wx + Math.cos(offAng) * 40));
-    tz = Math.max(-HALF + 32, Math.min(HALF - 32, bgNpc.wz + Math.sin(offAng) * 40));
+    const distR = 80 + Math.random() * 55;
+    tx = Math.max(-HALF + 32, Math.min(HALF - 32, bgNpc.wx + Math.cos(offAng) * distR));
+    tz = Math.max(-HALF + 32, Math.min(HALF - 32, bgNpc.wz + Math.sin(offAng) * distR));
   }
+  const travelDist = Math.round(Math.hypot(tx - bgNpc.wx, tz - bgNpc.wz));
+  const scaledReward = Math.max(40, Math.round(32 + travelDist * 0.62));
   const dm = {
     id: `dyn_${Date.now()}`,
     giverId: bgNpc.id,
@@ -1979,11 +2027,11 @@ function startDynamicVillagerMission(bgNpc) {
     giverWx: bgNpc.wx,
     giverWz: bgNpc.wz,
     title: tpl.title,
-    desc: tpl.desc,
+    desc: `${tpl.desc} (~${travelDist}m away)`,
     kind: tpl.kind,
     count: tpl.count || 1,
     deliverLabel,
-    reward: tpl.reward,
+    reward: scaledReward,
     tx, tz,
     ready: false,
   };
@@ -2824,6 +2872,7 @@ function resetWorldForState() {
   combat.stuckArrows = [];
   combat.entities = [];
   combat.treeTargets = [];
+  combat.protectees = [];
   combat.escorts = [];
   combat.piTails = [];
   combat.scoutPoints = [];
@@ -2923,15 +2972,16 @@ function buildTestBench() {
     openArcheryShop(shop);
   });
 
-  addCard("3. Tree Target & Bandits Test", "Recurve Bow + Slow-Mo I + Loot in the Oaks & Robbers", () => {
+  addCard("3. Protect Merchant Eli Ambush Test", "Recurve Bow + Slow-Mo I — Stop robbers attacking Eli!", () => {
     state = createDefaultState(1);
     state.tutorialStep = 5;
-    state.upgrades = ["bow_recurve", "flight_bodkin", "acc_sight", "focus_breath", "pow_iron"];
+    state.upgrades = ["bow_ash", "bow_recurve", "flight_goose", "flight_bodkin", "acc_bracer", "acc_sight", "focus_breath", "pow_iron"];
     state.player.coins = 200;
-    const [wx, wz] = toWorld(-16, 68);
-    player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4; player.yaw = 0;
+    const [wx, wz] = toWorld(-60, 46);
+    player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4;
+    const [tx, tz] = toWorld(-74, 38);
+    player.yaw = Math.atan2(-(tx - wx), -(tz - wz));
     resetWorldForState();
-    acceptMission(getMissionById("oak_pouches"));
     acceptMission(getMissionById("oak_robbers"));
     relockPointer();
   });
@@ -3028,7 +3078,8 @@ function renderMissionsTab() {
     const giver = NPC_WORLD.find((n) => n.id === m.giver);
     const refused = !done && !active && giver && isGoodNpcRefusing(state, giver);
 
-    const status = done ? "✓ COMPLETED" : ready ? "★ READY TO TURN IN" : active ? "ACTIVE" : refused ? "LOCKED (REPUTATION TOO EVIL)" : "AVAILABLE";
+    const failed = (state.failedMissions || []).includes(m.id);
+    const status = done ? "✓ COMPLETED" : ready ? "★ READY TO TURN IN" : active ? "ACTIVE" : failed ? "✖ FAILED (RETRY)" : refused ? "LOCKED (REPUTATION TOO EVIL)" : "AVAILABLE";
     const row = document.createElement("div");
     row.className = "mission-row" + (tracked ? " tracked" : "");
     row.innerHTML = `<div>
@@ -3053,7 +3104,7 @@ function renderMissionsTab() {
     } else if (!done && !refused && m.id !== "tut_boar") {
       const btn = document.createElement("button");
       btn.className = "hud-btn";
-      btn.textContent = "Start Mission";
+      btn.textContent = failed ? "↻ Retry Mission" : "Start Mission";
       btn.addEventListener("click", () => { acceptMission(m); renderMissionsTab(); });
       row.appendChild(btn);
     }
@@ -3591,7 +3642,17 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
     if (combat.stuckArrows[i].life <= 0) combat.stuckArrows.splice(i, 1);
   }
 
-  // Enemy Arrows
+  // Enemy Arrows (can hit Sparrow OR protected/escorted allies!)
+  const damageAlly = (ally, dmg, isEscort) => {
+    ally.hp = Math.max(0, ally.hp - dmg);
+    ally.hitFlash = 0.22;
+    spawnWorldPopup(ally.wx, ally.wy + 2.6, ally.wz, `-${dmg}`, false);
+    if (ally.hp <= 0) {
+      failMission(ally.missionId, `${ally.name} was killed by the ambushers!`);
+    }
+    void isEscort;
+  };
+
   for (let i = combat.enemyArrows.length - 1; i >= 0; i--) {
     const ea = combat.enemyArrows[i];
     const px = ea.x, py = ea.y, pz = ea.z;
@@ -3601,13 +3662,41 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
     ea.z += ea.vz * worldDt;
     ea.life -= worldDt;
 
-    if (!cloaked && segmentHitsSphere(px, py, pz, ea.x, ea.y, ea.z, player.x, player.y - 0.5, player.z, 1.05)) {
+    let hitAlly = false;
+    for (const prot of combat.protectees) {
+      if (prot.hp > 0 && segmentHitsSphere(px, py, pz, ea.x, ea.y, ea.z, prot.wx, prot.wy + 1.3, prot.wz, 1.15)) {
+        damageAlly(prot, ea.damage, false);
+        hitAlly = true;
+        break;
+      }
+    }
+    if (!hitAlly) {
+      for (const esc of combat.escorts) {
+        if (esc.hp > 0 && segmentHitsSphere(px, py, pz, ea.x, ea.y, ea.z, esc.wx, esc.wy + 1.3, esc.wz, 1.15)) {
+          damageAlly(esc, ea.damage, true);
+          hitAlly = true;
+          break;
+        }
+      }
+    }
+    if (hitAlly) { combat.enemyArrows.splice(i, 1); continue; }
+
+    if (!cloaked && !ea.targetAlly && segmentHitsSphere(px, py, pz, ea.x, ea.y, ea.z, player.x, player.y - 0.5, player.z, 1.05)) {
       damagePlayer(ea.damage, ea.sourceName);
       combat.enemyArrows.splice(i, 1);
       continue;
     }
     if (ea.y <= getHeight(ea.x, ea.z) || ea.life <= 0) {
       combat.enemyArrows.splice(i, 1);
+    }
+  }
+
+  // Engage protect missions when Sparrow gets within 72m (so ambushers don't kill targets off-screen!)
+  for (const prot of combat.protectees) {
+    if (prot.hitFlash > 0) prot.hitFlash = Math.max(0, prot.hitFlash - rawDt);
+    if (!prot.engaged && Math.hypot(player.x - prot.wx, player.z - prot.wz) <= 72) {
+      prot.engaged = true;
+      toast(`⚠ ${prot.name} is under attack! Stop the ambushers before they kill them!`);
     }
   }
 
@@ -3654,6 +3743,60 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
       e.yaw = Math.atan2(awayX, awayZ);
       e.walkPhase += worldDt * 11;
       if (distP > 72) e.state = "idle";
+      continue;
+    }
+
+    // PROTECT & ESCORT AMBUSHERS: Attack the Protected/Escorted Target — NOT the player!
+    const protectAlly = e.protectMissionId
+      ? combat.protectees.find((p) => p.missionId === e.protectMissionId && p.hp > 0)
+      : e.escortMissionId
+        ? combat.escorts.find((esc) => esc.missionId === e.escortMissionId && esc.hp > 0)
+        : null;
+
+    if (protectAlly) {
+      const isActiveFight = e.escortMissionId ? true : protectAlly.engaged;
+      if (e.hitFlash > 0 && e.protectMissionId) protectAlly.engaged = true;
+      const dxT = protectAlly.wx - e.wx, dzT = protectAlly.wz - e.wz;
+      const distT = Math.hypot(dxT, dzT) || 0.01;
+      e.yaw = Math.atan2(dxT, dzT);
+
+      if (!isActiveFight) {
+        // Circle menacingly around the target until Sparrow arrives within 72m
+        continue;
+      }
+      e.attackCooldown -= worldDt;
+      if (e.isArcher) {
+        if (distT > 26) {
+          e.wx += (dxT / distT) * (e.speed * 0.72) * worldDt;
+          e.wz += (dzT / distT) * (e.speed * 0.72) * worldDt;
+          e.wy = getHeight(e.wx, e.wz);
+          e.walkPhase += worldDt * 7.0;
+        }
+        if (e.attackCooldown <= 0) {
+          e.attackCooldown = 2.6;
+          const spd = 34;
+          const flightT = distT / spd;
+          const aimY = (protectAlly.wy + 1.3) - (e.wy + 1.8) + 0.5 * 12 * flightT * flightT;
+          const len = Math.hypot(dxT, aimY, dzT) || 1;
+          combat.enemyArrows.push({
+            x: e.wx, y: e.wy + 1.85, z: e.wz,
+            vx: (dxT / len) * spd, vy: (aimY / len) * spd, vz: (dzT / len) * spd,
+            damage: 10, sourceName: e.name, targetAlly: true, life: 4.5,
+          });
+          SoundFX.bowShoot(0.5, false);
+        }
+      } else {
+        if (distT > 2.4) {
+          e.wx += (dxT / distT) * (e.speed * 0.72) * worldDt;
+          e.wz += (dzT / distT) * (e.speed * 0.72) * worldDt;
+          e.wy = getHeight(e.wx, e.wz);
+          e.walkPhase += worldDt * 8.5;
+        } else if (e.attackCooldown <= 0) {
+          e.attackCooldown = 1.65;
+          damageAlly(protectAlly, 9, Boolean(e.escortMissionId));
+          SoundFX.melee();
+        }
+      }
       continue;
     }
 
@@ -3827,14 +3970,15 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
       esc.yaw = Math.atan2(dx, dz);
       esc.walkPhase += worldDt * 7.5;
 
-      if ((esc.wavesSpawned === 0 && dDest < 75) || (esc.wavesSpawned === 1 && dDest < 35)) {
+      if ((esc.wavesSpawned === 0 && dDest < 95) || (esc.wavesSpawned === 1 && dDest < 45)) {
         esc.wavesSpawned += 1;
-        toast(`⚠ Ambush! Protect ${esc.name} from robbers!`);
+        toast(`⚠ Ambush! Stop the robbers attacking ${esc.name}!`);
         for (let w = 0; w < 2; w++) {
-          const ax = esc.wx + (w === 0 ? -14 : 14), az = esc.wz - 14;
+          const ax = esc.wx + (w === 0 ? -16 : 16), az = esc.wz - 16;
           combat.entities.push(makeEnemyEntity(`${esc.missionId}_amb_${esc.wavesSpawned}_${w}`, {
             kind: "bandit", name: "Ambush Robber", wx: ax, wy: getHeight(ax, az), wz: az,
-            hp: 58, speed: 6.8, damage: 11, aggroRange: 40, model: "manaos_soldier", coinDrop: 10,
+            hp: 58, speed: 6.2, damage: 10, aggroRange: 40, model: "manaos_soldier", coinDrop: 10,
+            escortMissionId: esc.missionId,
           }));
         }
       }
@@ -4160,9 +4304,19 @@ function frame(now) {
     } else if (activeEsc && state.trackedMission === activeEsc.missionId) {
       const dP = Math.round(Math.hypot(player.x - activeEsc.wx, player.z - activeEsc.wz));
       const rem = Math.round(Math.hypot(activeEsc.destX - activeEsc.wx, activeEsc.destZ - activeEsc.wz));
+      const hpPct = Math.round((activeEsc.hp / activeEsc.maxHp) * 100);
       missionStatusBox.classList.remove("hidden");
-      missionStatusBox.innerHTML = `<div class="ms-title">🛡 ESCORTING ${activeEsc.name.toUpperCase()}</div>
-        <div>${dP > 20 ? `Return to ${activeEsc.name} (${dP}m) — waiting for you!` : `Destination: <strong>${rem}m</strong> — Stay close &amp; clear robbers!`}</div>`;
+      missionStatusBox.innerHTML = `<div class="ms-title">🛡 ESCORTING ${activeEsc.name.toUpperCase()} (${activeEsc.hp}/${activeEsc.maxHp} HP)</div>
+        <div>${dP > 20 ? `Return to ${activeEsc.name} (${dP}m) — waiting for you!` : `Destination: <strong>${rem}m</strong> — Keep ambushers off them!`}</div>
+        <div class="ms-bar-track"><div class="ms-bar-fill" style="width:${hpPct}%;background:${hpPct < 35 ? "#ff5244" : "#49e08d"};"></div></div>`;
+    } else if (combat.protectees.some((p) => p.missionId === state.trackedMission)) {
+      const prot = combat.protectees.find((p) => p.missionId === state.trackedMission);
+      const eLeft = combat.entities.filter((e) => e.missionId === state.trackedMission && e.state !== "dead").length;
+      const hpPct = Math.round((prot.hp / prot.maxHp) * 100);
+      missionStatusBox.classList.remove("hidden");
+      missionStatusBox.innerHTML = `<div class="ms-title">🛡 PROTECT ${prot.name.toUpperCase()} (${prot.hp}/${prot.maxHp} HP)</div>
+        <div>Ambushers Left: <strong>${eLeft}</strong> — Mission fails if ${prot.name} dies!</div>
+        <div class="ms-bar-track"><div class="ms-bar-fill" style="width:${hpPct}%;background:${hpPct < 35 ? "#ff5244" : "#49e08d"};"></div></div>`;
     } else if (activeScouts.length > 0) {
       const done = activeScouts.filter((s) => s.scanned).length;
       missionStatusBox.classList.remove("hidden");
@@ -4366,6 +4520,14 @@ function frame(now) {
   // Shootable Tree / Swaying Targets
   for (const t of combat.treeTargets) {
     if (!t.hit) addTreeTargetMesh(dyn, t, nowSec);
+  }
+
+  // Protected Allies (for 'protect' missions — green shield beacon & 3D character!)
+  for (const prot of combat.protectees) {
+    const mesh = GLB_CACHE[prot.model];
+    if (mesh) glbQueue.push({ mesh, mat: mat4Character(prot.wx, prot.wy, prot.wz, Math.atan2(player.x - prot.wx, player.z - prot.wz), 1, 1, 1, 0) });
+    else dyn.addBox(prot.wx, prot.wy + 1.3, prot.wz, 0.9, 2.5, 0.9, [0.28, 0.86, 0.52], prot.hitFlash > 0 ? 0.9 : 0.25);
+    dyn.addPyramid(prot.wx, prot.wy + 3.4 + Math.sin(nowSec * 4) * 0.2, prot.wz, 0.38, 0.85, 4, [0.30, 0.96, 0.56], 1.35);
   }
 
   // Escort Allies (+ Destination Cyan Pillars), PI Suspects, Raider Scout Camps, Delivery Crates & Missing Persons
@@ -4576,8 +4738,21 @@ function frame(now) {
     const lbl = dp.kind === "find" ? `★ [E] ${dp.label}` : `📦 [E] Deliver: ${dp.label}`;
     projectObjectiveTag(`dp_${dp.missionId}`, dp.wx, dp.wy + 4.4, dp.wz, lbl, "enemy-tag shop", 110);
   }
+  for (const prot of combat.protectees) {
+    const pct = Math.max(0, Math.min(100, (prot.hp / prot.maxHp) * 100));
+    projectObjectiveTag(
+      `prot_${prot.missionId}`, prot.wx, prot.wy + 4.3, prot.wz,
+      `🛡 PROTECT: ${prot.name}<div class="enemy-hp-bar"><div class="enemy-hp-fill" style="width:${pct.toFixed(0)}%"></div></div>`,
+      "enemy-tag protectee", 130
+    );
+  }
   for (const esc of combat.escorts) {
-    projectObjectiveTag(`esc_${esc.missionId}`, esc.wx, esc.wy + 4.2, esc.wz, `🛡 Escort: ${esc.name}`, "enemy-tag shop", 95);
+    const pct = Math.max(0, Math.min(100, (esc.hp / esc.maxHp) * 100));
+    projectObjectiveTag(
+      `esc_${esc.missionId}`, esc.wx, esc.wy + 4.3, esc.wz,
+      `🛡 ESCORT: ${esc.name}<div class="enemy-hp-bar"><div class="enemy-hp-fill" style="width:${pct.toFixed(0)}%"></div></div>`,
+      "enemy-tag protectee", 105
+    );
     projectObjectiveTag(`escd_${esc.missionId}`, esc.destX, getHeight(esc.destX, esc.destZ) + 6.0, esc.destZ, `★ Escort Destination`, "enemy-tag shop", 160);
   }
   for (const pi of combat.piTails) {

@@ -736,3 +736,26 @@ html, body {
   .shop-tabs-bar { grid-template-columns: repeat(3, 1fr); }
   .shop-big-grid { grid-template-columns: 1fr; }
 }
+
+
+/* Locked Upgrade Tier Overlay */
+.shop-art-wrap { position: relative; display: inline-block; }
+.big-upgrade-card.locked {
+  border-color: #3b4454; background: rgba(14, 18, 28, 0.92);
+}
+.big-upgrade-card.locked .shop-big-svg { filter: grayscale(0.85) brightness(0.42); }
+.big-upgrade-card.locked .big-u-name { color: #8c99ad; }
+.big-upgrade-card.locked .vchip { opacity: 0.55; }
+.shop-lock-overlay {
+  position: absolute; inset: 0; border-radius: 10px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  background: rgba(8, 12, 20, 0.58); pointer-events: none;
+}
+.lock-icon { font-size: 38px; line-height: 1; filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.95)); }
+.lock-req {
+  font-family: "Cinzel", Georgia, serif; font-size: 12px; font-weight: 700; letter-spacing: 1px;
+  color: #ffd88a; background: rgba(12, 16, 26, 0.9); border: 1px solid #8c7448;
+  border-radius: 4px; padding: 2px 8px;
+}
+.enemy-tag.protectee { border-color: #49e08d; color: #b8ffd6; font-size: 12px; }
+.enemy-tag.protectee .enemy-hp-fill { background: linear-gradient(90deg, #2ecc71, #7dffb0); }

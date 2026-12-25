@@ -34,6 +34,7 @@ export function createDefaultState(slot = 1) {
     activeMissions: [],     // Mission IDs currently accepted
     readyMissions: [],      // Mission IDs with objective done, awaiting turn-in
     completedMissions: [],  // Completed Mission IDs
+    failedMissions: [],     // Failed Mission IDs (e.g. protectee died — can be retried)
     trackedMission: null,
     dynamicMission: null,   // Active side-contract offered by any background villager
     dynamicCompleted: 0,
@@ -69,6 +70,7 @@ export function migrateSave(raw, slot = 1) {
     activeMissions: Array.isArray(raw.activeMissions) ? raw.activeMissions : [],
     readyMissions: Array.isArray(raw.readyMissions) ? raw.readyMissions : [],
     completedMissions: Array.isArray(raw.completedMissions) ? raw.completedMissions : [],
+    failedMissions: Array.isArray(raw.failedMissions) ? raw.failedMissions : [],
     npcNotes: { ...(raw.npcNotes || {}) },
     discoveredVillages: Array.isArray(raw.discoveredVillages) ? raw.discoveredVillages : ["oakhaven"],
     stats: { ...base.stats, ...(raw.stats || {}) },
@@ -118,6 +120,15 @@ export function isGoodNpcRefusing(state, npc) {
   if (state.alignment <= -45) return true;
   if (state.alignment <= -20 && ["maren", "finn", "kael", "nadia", "yara", "tamsin"].includes(npc.id)) return true;
   return false;
+}
+
+export function isUpgradeLocked(state, upgrade, upgradeCatalog) {
+  if (!upgrade || upgrade.tier <= 1) return false;
+  const owned = new Set(state.upgrades || []);
+  const prev = (upgradeCatalog?.upgrades || []).find(
+    (x) => x.category === upgrade.category && x.tier === upgrade.tier - 1
+  );
+  return prev ? !owned.has(prev.id) : false;
 }
 
 export function computeBowStats(state, upgradeCatalog) {
