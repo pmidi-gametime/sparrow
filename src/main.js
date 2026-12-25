@@ -640,17 +640,34 @@ const ARCHERY_SHOPS = [
 // Include shop huts in solid building collision
 for (const sh of ARCHERY_SHOPS) WORLD_STRUCTURES.push(sh);
 
-// 5 Village Sanctuary Shrines (Restore 100% HP + Fill +50 Shield Buff!)
+// 5 Village Sanctuary Shrines (Myma Waystone Obelisk Art — Restore 100% HP + Fill +50 Shield Buff!)
 const VILLAGE_SHRINES = [
-  { id: "shrine_oakhaven",   name: "Oakhaven Sanctuary Shrine",   village: "Oakhaven",       dx: -9,   dz: 81   },
-  { id: "shrine_frostspire", name: "Frostspire Sanctuary Shrine", village: "Frostspire",     dx: -11,  dz: -116 },
-  { id: "shrine_sunreach",   name: "Sunreach Sanctuary Shrine",   village: "Sunreach",       dx: -112, dz: -10  },
-  { id: "shrine_mirehollow", name: "Mirehollow Sanctuary Shrine", village: "Mirehollow",     dx: 98,   dz: -25  },
-  { id: "shrine_canopy",     name: "Canopy Sanctuary Shrine",     village: "Verdant Canopy", dx: 92,   dz: 103  },
+  { id: "shrine_oakhaven",   name: "Oakhaven Sanctuary Shrine",   village: "Oakhaven",       dx: 6,    dz: 98   },
+  { id: "shrine_frostspire", name: "Frostspire Sanctuary Shrine", village: "Frostspire",     dx: -4,   dz: -108 },
+  { id: "shrine_sunreach",   name: "Sunreach Sanctuary Shrine",   village: "Sunreach",       dx: -106, dz: -8   },
+  { id: "shrine_mirehollow", name: "Mirehollow Sanctuary Shrine", village: "Mirehollow",     dx: 102,  dz: -24  },
+  { id: "shrine_canopy",     name: "Canopy Sanctuary Shrine",     village: "Verdant Canopy", dx: 96,   dz: 98   },
 ].map((sh) => {
   const [wx, wz] = toWorld(sh.dx, sh.dz);
-  return { ...sh, kind: "sanctuary_shrine", wx, wy: getHeight(wx, wz), wz };
+  const wy = getHeight(wx, wz);
+  // 10 orbiting glowing cyan & white floating pyramid shards (matching Myma's iconic Waystone!)
+  const orbs = [];
+  const orbCols = [[0.24, 0.90, 1.0], [0.48, 0.96, 1.0], [0.96, 0.99, 1.0]];
+  for (let i = 0; i < 10; i++) {
+    const h1 = hash2(i + sh.dx, 911), h2 = hash2(i + sh.dz, 919), h3 = hash2(i * 7, 929);
+    orbs.push({
+      yBase: wy + 1.1 + h1 * 4.7,
+      r: 1.9 + h2 * 2.9,
+      ang0: h3 * Math.PI * 2,
+      speed: (i % 2 ? 1 : -1) * (0.45 + h1 * 0.75),
+      size: 0.22 + h2 * 0.24,
+      phase: h3 * 6.28,
+      col: orbCols[i % orbCols.length],
+    });
+  }
+  return { ...sh, kind: "sanctuary_shrine", colR: 1.4, wx, wy, wz, orbs };
 });
+for (const sr of VILLAGE_SHRINES) WORLD_STRUCTURES.push(sr);
 
 // Center Crater Ethereal Conduit Portal (0, 0) — Gateway to all 30 Ethereal Range Waves & 4 Train Rides!
 const CONDUIT_PORTAL = {
@@ -1609,8 +1626,8 @@ function startConduitWaveDirect(waveNum, { testMode = false, autoUpgrades = fals
   conduitHud.classList.remove("hidden");
   interactPrompt.classList.add("hidden");
   railBanner.classList.add("hidden");
-  SoundFX.chime(def.isTrain ? 540 : 640, 0.25);
-  toast(`⚡ Wave ${def.wave}/30 — ${def.title}${def.isTrain ? " 🚂" : ""}`);
+  SoundFX.chime(def.isMoving ? 540 : 640, 0.25);
+  toast(`⚡ Wave ${def.wave}/30 — ${def.title}${def.isMoving ? " ✦" : ""}`);
   relockPointer();
 }
 
@@ -1678,7 +1695,7 @@ function openConduitPortalGate() {
 
   openBetaModal(
     `⚡ GREAT CONDUIT ETHEREAL PORTAL (${highest}/30 WAVES CLEARED)`,
-    `<p style="font-size:16px;"><strong>Next Trial — Wave ${nextWave}: ${def.title}</strong> ${def.isTrain ? "🚂" : ""}</p>
+    `<p style="font-size:16px;"><strong>Next Trial — Wave ${nextWave}: ${def.title}</strong> ${def.isMoving ? "✦" : ""}</p>
      <p>${def.desc}</p>
      <div class="beta-note">
        <div><strong>Realm:</strong> ${realm.badge} — ${realm.name} &bull; <strong>Twist:</strong> ${def.twistTag}</div>
@@ -1686,15 +1703,18 @@ function openConduitPortalGate() {
        <div style="margin-top:4px;color:#9cf2ff;">Clear all 30 Conduit Waves to shatter the Conduit Seal and unlock the Act IV Grand Finale!</div>
      </div>`,
     [
-      { label: `⚡ Step Through Portal → Wave ${nextWave}${def.isTrain ? " 🚂" : ""}`, className: "start-btn", onClick: () => { closeBetaModal(); enterConduitFromOverworld(nextWave); } },
-      { label: "⚡ Choose Any Wave (1–30)", className: "hud-btn", onClick: () => { closeBetaModal(); openPauseMenu("waves"); } },
-      { label: "Not Yet", className: "hud-btn", onClick: closeBetaModal },
+      { label: `⚡ Step Through Portal → Wave ${nextWave}${def.isMoving ? " ✦" : ""}`, className: "start-btn", onClick: () => { closeBetaModal(true); enterConduitFromOverworld(nextWave); } },
+      { label: "⚡ Choose Any Wave (1–30)", className: "hud-btn", onClick: () => { closeBetaModal(true); openPauseMenu("waves"); } },
+      { label: "Not Yet", className: "hud-btn", onClick: () => closeBetaModal(true) },
     ]
   );
 }
 
 function showConduitWaveResult(session) {
-  if (document.pointerLockElement === canvas) document.exitPointerLock();
+  // CRITICAL: Set betaModalOpen = true BEFORE unlocking pointer so pointerlockchange NEVER opens Pause Menu over the result!
+  betaModalOpen = true;
+  pauseOpen = false;
+  pauseOverlay.classList.add("hidden");
   combat.bow.drawing = false;
   combat.bow.charge = 0;
 
@@ -1722,12 +1742,12 @@ function showConduitWaveResult(session) {
   if (session.passed && def.wave === 30) {
     openBetaModal(
       "★ WAVE 30 CLEARED — THE CONDUIT SEAL IS SHATTERED! ★",
-      `<p style="font-size:17px;color:#ffe69b;"><strong>You conquered the Singularity Express and felled the Colossal Holographic Thunderbird!</strong></p>
+      `<p style="font-size:17px;color:#ffe69b;"><strong>You conquered the Singularity Voyage and felled the Colossal Holographic Thunderbird!</strong></p>
        <p>Score: <strong>${session.score} / ${def.passQuota} Goal</strong> &bull; Best Combo: <strong>×${session.bestCombo}</strong>${earnedCoin ? ` &bull; Reward: <strong>+🪙 ${earnedCoin} Coin</strong>` : ""}</p>
        <p class="beta-note">All 30 Ethereal Trials are complete! The Act IV Grand Finale (<strong>Siege of the Conduit</strong> / <strong>The Crimson Coronation</strong>) is now UNSEALED in the overworld!</p>`,
       [
-        { label: "✦ Return to Overworld (Finale Unlocked!)", className: "start-btn", onClick: () => { closeBetaModal(); exitConduitToOverworld(); } },
-        { label: "↻ Replay Wave 30 🚂", className: "hud-btn", onClick: () => { closeBetaModal(); startConduitWaveDirect(30, { testMode: session.testMode, autoUpgrades: session.autoUpgrades }); } },
+        { label: "✦ Return to Overworld (Finale Unlocked!)", className: "start-btn", onClick: () => { closeBetaModal(true); exitConduitToOverworld(); } },
+        { label: "↻ Replay Wave 30 ✦", className: "hud-btn", onClick: () => { closeBetaModal(true); startConduitWaveDirect(30, { testMode: session.testMode, autoUpgrades: session.autoUpgrades }); } },
       ]
     );
     return;
@@ -1746,14 +1766,14 @@ function showConduitWaveResult(session) {
     if (nextMissing.length === 0) {
       const nextRealm = ETHEREAL_REALMS[nextDef.realm];
       nextHtml = `<div class="beta-note" style="margin-top:10px;">
-        <strong>Up Next — Wave ${nextWave}: ${nextDef.title}</strong> ${nextDef.isTrain ? "🚂" : ""} (${nextRealm.badge} — ${nextRealm.name})<br>
+        <strong>Up Next — Wave ${nextWave}: ${nextDef.title}</strong> ${nextDef.isMoving ? "✦" : ""} (${nextRealm.badge} — ${nextRealm.name})<br>
         ${nextDef.desc}
       </div>`;
       buttons.push({
-        label: `▶ Next Wave (${nextWave}: ${nextDef.isTrain ? "🚂 Train!" : nextDef.twistTag})`,
+        label: `▶ Next Wave (${nextWave}: ${nextDef.isMoving ? "✦ Moving Platform!" : nextDef.twistTag})`,
         className: "start-btn",
         onClick: () => {
-          closeBetaModal();
+          closeBetaModal(true);
           startConduitWaveDirect(nextWave, { testMode: session.testMode, autoUpgrades: session.autoUpgrades });
         },
       });
@@ -1767,29 +1787,29 @@ function showConduitWaveResult(session) {
   }
 
   buttons.push({
-    label: `↻ Retry Wave ${def.wave}`,
-    className: session.passed ? "hud-btn" : "choice-btn",
+    label: `↻ Replay Wave ${def.wave}`,
+    className: session.passed ? "hud-btn" : "start-btn",
     onClick: () => {
-      closeBetaModal();
+      closeBetaModal(true);
       startConduitWaveDirect(def.wave, { testMode: session.testMode, autoUpgrades: session.autoUpgrades });
     },
   });
   buttons.push({
-    label: "⚡ All Waves (1–30)",
-    className: "hud-btn",
-    onClick: () => { closeBetaModal(); openPauseMenu("waves"); },
+    label: "✦ Return to Overworld",
+    className: session.passed ? "hud-btn" : "choice-btn",
+    onClick: () => { closeBetaModal(true); exitConduitToOverworld(); },
   });
   buttons.push({
-    label: "✦ Exit Portal to Overworld",
+    label: "⚡ Choose Wave (1–30)",
     className: "hud-btn",
-    onClick: () => { closeBetaModal(); exitConduitToOverworld(); },
+    onClick: () => { closeBetaModal(true); openPauseMenu("waves"); },
   });
 
   openBetaModal(
     session.passed ? `✓ WAVE ${def.wave} CLEARED — ${def.title.toUpperCase()}` : `✖ WAVE ${def.wave} FAILED — ${def.title.toUpperCase()}`,
     `<p style="font-size:17px;">Score: <strong style="color:${session.passed ? "#7dffb0" : "#ff8e86"};">${session.score} / ${def.passQuota} Goal</strong> &bull; Best Combo: <strong>×${session.bestCombo}</strong>${session.decoyPenalties ? ` &bull; Red Penalties: <strong style="color:#ff8080;">-${session.decoyPenalties}</strong>` : ""}</p>
      ${earnedCoin ? `<p style="color:#ffe590;"><strong>+🪙 ${earnedCoin} Coin earned!</strong> (${wasClearedBefore ? "Replay Bonus" : "First-Clear Reward"})</p>` : ""}
-     ${!session.passed ? `<p class="beta-note">You needed ${def.passQuota} points${def.wave === 30 ? " and to defeat the Thunderbird" : ""}. Watch out for red decoys, use Slow-Mo when drawing, and try again!</p>` : ""}
+     ${!session.passed ? `<p class="beta-note">You needed <strong>${def.passQuota} hits</strong>${def.wave === 30 ? " and to fell the Thunderbird" : ""}. Replay the wave to try again, or return to the Overworld!</p>` : ""}
      ${nextHtml}`,
     buttons
   );
@@ -2520,12 +2540,56 @@ function openBetaModal(title, htmlBody, buttons) {
   }
   betaModal.classList.remove("hidden");
 }
-function closeBetaModal() {
+function closeBetaModal(skipConduitExit = false) {
   betaModalOpen = false;
   betaModal.classList.add("hidden");
+  // Never strand the player inside a finished Ethereal Wave if they click × Close or press Esc!
+  if (!skipConduitExit && conduitSession && conduitSession.finished) {
+    exitConduitToOverworld();
+    return;
+  }
   relockPointer();
 }
-betaCloseBtn.addEventListener("click", closeBetaModal);
+betaCloseBtn.addEventListener("click", () => closeBetaModal(false));
+
+function getCurrentActiveMissionTitle() {
+  if (state.trackedMission && state.activeMissions.includes(state.trackedMission)) {
+    const m = getMissionById(state.trackedMission);
+    if (m) return m.title;
+  }
+  if (state.activeMissions.length > 0) {
+    const m = getMissionById(state.activeMissions[0]);
+    if (m) return m.title;
+  }
+  if (state.dynamicMission) return state.dynamicMission.title;
+  return null;
+}
+
+function confirmMissionAccept(newTitle, onConfirm) {
+  const curTitle = getCurrentActiveMissionTitle();
+  if (!curTitle) {
+    onConfirm();
+    return;
+  }
+  openBetaModal(
+    "SWITCH ACTIVE MISSION?",
+    `<p style="font-size:16px;">You are currently working on: <strong style="color:#ffe49c;">${curTitle}</strong>.</p>
+     <p>Would you like to continue your current mission, or take on <strong style="color:#8cf4ff;">${newTitle}</strong> instead?</p>
+     <p class="beta-note">Taking on the new mission switches your active compass focus to it right away.</p>`,
+    [
+      {
+        label: `▶ Take On "${newTitle}"`,
+        className: "start-btn",
+        onClick: () => { closeBetaModal(true); onConfirm(); },
+      },
+      {
+        label: `Keep Current Mission ("${curTitle}")`,
+        className: "hud-btn",
+        onClick: () => closeBetaModal(true),
+      },
+    ]
+  );
+}
 
 function closeDialogue() {
   dialogueOpen = false;
@@ -2663,19 +2727,21 @@ function openNpcDialogue(target) {
         closeDialogue();
       });
       dlgChoices.appendChild(btn);
-    } else if (state.dynamicMission) {
-      dlgText.textContent = `Looks like you already have a villager side-job active (${state.dynamicMission.title}). Finish that one first and come see me for more coin!`;
-      const btn = document.createElement("button");
-      btn.className = "choice-btn";
-      btn.innerHTML = `<span class="keycap">1</span> Will do.`;
-      btn.addEventListener("click", closeDialogue);
-      dlgChoices.appendChild(btn);
     } else {
       dlgText.textContent = "Hey, you're Sparrow the archer for hire! I've got a quick job nearby if you want some extra coin for bow upgrades.";
       const acc = document.createElement("button");
       acc.className = "choice-btn";
       acc.innerHTML = `<span class="keycap">1</span> <span class="lever-tag lever-PRAGMATIC">[ACCEPT JOB]</span> Sure, tell me what needs doing.`;
-      acc.addEventListener("click", () => { startDynamicVillagerMission(target); closeDialogue(); });
+      acc.addEventListener("click", () => {
+        closeDialogue();
+        confirmMissionAccept(`${target.name}'s Side Job`, () => {
+          if (state.dynamicMission) {
+            clearMissionSpawns(state.dynamicMission.id);
+            state.dynamicMission = null;
+          }
+          startDynamicVillagerMission(target);
+        });
+      });
       const dec = document.createElement("button");
       dec.className = "choice-btn";
       dec.innerHTML = `<span class="keycap">2</span> Maybe later.`;
@@ -2766,8 +2832,8 @@ function openNpcDialogue(target) {
     accBtn.className = "choice-btn";
     accBtn.innerHTML = `<span class="keycap">1</span> <span class="lever-tag ${tagCls}">${tagLbl}</span> Accept "${offerM.title}" — ${offerM.reward} Coin`;
     accBtn.addEventListener("click", () => {
-      acceptMission(offerM);
       closeDialogue();
+      confirmMissionAccept(offerM.title, () => acceptMission(offerM));
     });
     const decBtn = document.createElement("button");
     decBtn.className = "choice-btn";
@@ -3223,12 +3289,16 @@ function getNearbyTarget() {
     if (d < bestD) { bestD = d; best = { kind: "campfire", name: `Rest at ${cf.village} Campfire (Full HP)`, village: cf.village }; }
   }
   if (!best && !isTownsHostile(state)) {
-    let bgD = 7.0;
+    let bgD = 9.5;
+    const bgCos = Math.cos((22 * Math.PI) / 180);
+    const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
     for (const bg of BACKGROUND_NPCS) {
       if (bg.dead) continue;
-      if (!isAimedAt(bg.wx, bg.wz, bgD)) continue;
-      const d = Math.hypot(player.x - bg.wx, player.z - bg.wz);
-      if (d < bgD) { bgD = d; best = { ...bg, kind: "villager" }; }
+      const dx = bg.wx - player.x, dz = bg.wz - player.z;
+      const d = Math.hypot(dx, dz);
+      if (d > bgD) continue;
+      const dot = d < 0.2 ? 1 : (dx * fx + dz * fz) / d;
+      if (dot >= bgCos) { bgD = d; best = { ...bg, kind: "villager" }; }
     }
   }
   return best;
@@ -3308,10 +3378,17 @@ function getActiveObjectiveForNav() {
     }
   }
 
-  // Dynamic Villager Side-Contract (only when no main mission is tracked)
+  // Dynamic Villager Side-Contract (tracks the LIVE wandering villager position!)
   if (state.dynamicMission) {
     const dm = state.dynamicMission;
-    if (dm.ready) return { label: `Return to ${dm.giverName}`, wx: dm.giverWx, wz: dm.giverWz };
+    if (dm.ready) {
+      const liveBg = BACKGROUND_NPCS.find((b) => b.id === dm.giverId);
+      return {
+        label: `Return to ${dm.giverName}`,
+        wx: liveBg ? liveBg.wx : dm.giverWx,
+        wz: liveBg ? liveBg.wz : dm.giverWz,
+      };
+    }
     if (!hasLiveSpawnsForMission(dm.id)) spawnDynamicMissionObjects(dm);
     const dp = combat.deliverPoints.find((d) => d.missionId === dm.id);
     if (dp) return { label: `Deliver: ${dp.label} [E]`, wx: dp.wx, wz: dp.wz };
@@ -3375,6 +3452,13 @@ function updateCompasses(playerDeg, objNav) {
     const d = Math.hypot(player.x - sh.wx, player.z - sh.wz);
     if (d < 210) {
       markers.push({ glyph: "🏹", label: sh.name, wx: sh.wx, wz: sh.wz, cls: "solid shop", clamp: false });
+    }
+  }
+  // Nearby Village Sanctuary Shrines (Myma Waystones — Full HP + Shield Buff!)
+  for (const sr of VILLAGE_SHRINES) {
+    const d = Math.hypot(player.x - sr.wx, player.z - sr.wz);
+    if (d < 140) {
+      markers.push({ glyph: "✦", label: `${sr.name} (Heal+Shield)`, wx: sr.wx, wz: sr.wz, cls: "solid waypoint", clamp: false });
     }
   }
   for (const npc of NPC_WORLD) {
@@ -3655,7 +3739,7 @@ function buildTestBench() {
     startTitleRevealCutscene();
   });
 
-  addCard("9. 🚂 Conduit Portal → Wave 1 (Starlight Express)", "Space Warp Portal into Train Ride I (Starter Willow Bow)", () => {
+  addCard("9. ⚡ Conduit Portal → Wave 1 (Awakening)", "Space Warp Portal into simple pop-up Wave 1 (Starter Willow Bow)", () => {
     state = createDefaultState(1);
     state.tutorialStep = 5;
     player.x = 0; player.z = 16; player.y = getHeight(0, 16) + 2.4; player.yaw = 0;
@@ -3663,7 +3747,7 @@ function buildTestBench() {
     enterConduitFromOverworld(1, { testMode: true, autoUpgrades: true });
   });
 
-  addCard("10. 🚂 Conduit Wave 10 — Aurora Canyon Train", "Tier 1 Upgrades + Slow-Mo I on the rushing Aurora Train", () => {
+  addCard("10. ✦ Conduit Wave 10 — Moving Platform I (Aurora)", "First gliding Astral Platform + Tier 1 Upgrades & Slow-Mo I", () => {
     state = createDefaultState(1);
     state.tutorialStep = 5;
     player.x = 0; player.z = 16; player.y = getHeight(0, 16) + 2.4; player.yaw = 0;
@@ -3671,7 +3755,7 @@ function buildTestBench() {
     startConduitWaveDirect(10, { testMode: true, autoUpgrades: true });
   });
 
-  addCard("11. 🚂 Conduit Wave 20 — Nebula Viaduct Train", "All Tier 2 Upgrades + Slow-Mo II + Giant Golden Eagles", () => {
+  addCard("11. ✦ Conduit Wave 20 — Moving Platform II (Nebula)", "High-speed gliding Astral Platform + Giant Golden Eagles", () => {
     state = createDefaultState(1);
     state.tutorialStep = 5;
     player.x = 0; player.z = 16; player.y = getHeight(0, 16) + 2.4; player.yaw = 0;
@@ -3679,7 +3763,7 @@ function buildTestBench() {
     startConduitWaveDirect(20, { testMode: true, autoUpgrades: true });
   });
 
-  addCard("12. 🚂 Conduit Wave 30 — Singularity Express BOSS", "All 15 Upgrades + Colossal 6-Part Holographic Thunderbird!", () => {
+  addCard("12. ✦ Conduit Wave 30 — Singularity Voyage BOSS", "All 15 Upgrades + Gliding Platform + 6-Part Thunderbird Boss!", () => {
     state = createDefaultState(1);
     state.tutorialStep = 5;
     player.x = 0; player.z = 16; player.y = getHeight(0, 16) + 2.4; player.yaw = 0;
@@ -3687,16 +3771,16 @@ function buildTestBench() {
     startConduitWaveDirect(30, { testMode: true, autoUpgrades: true });
   });
 
-  addCard("13. ✦ Oakhaven Sanctuary Shrine & Conduit Portal", "Test Village Heal+Shield Shrine (45 HP) & Pause Wave Tester", () => {
+  addCard("13. ✦ Oakhaven Sanctuary Shrine (Myma Waystone)", "Test Myma-style Sanctuary Obelisk (Heal + 50 Shield Buff)", () => {
     state = createDefaultState(1);
     state.tutorialStep = 5;
     state.player.hp = 45;
     state.player.shield = 0;
     const sr = VILLAGE_SHRINES[0];
-    player.x = sr.wx + 5; player.z = sr.wz + 5; player.y = getHeight(player.x, player.z) + 2.4;
+    player.x = sr.wx - 7; player.z = sr.wz + 7; player.y = getHeight(player.x, player.z) + 2.4;
     player.yaw = Math.atan2(-(sr.wx - player.x), -(sr.wz - player.z));
     resetWorldForState();
-    toast("Click or press [E] on the Sanctuary Shrine for Full HP + 50 Shield!");
+    toast("Click or press [E] on the glowing Sanctuary Shrine Obelisk for Full HP + 50 Shield!");
     relockPointer();
   });
 }
@@ -3938,13 +4022,13 @@ function renderWavesTab() {
       const cleared = highest >= wDef.wave;
       const missing = getMissingWaveUpgrades(state, wDef);
       const tile = document.createElement("button");
-      tile.className = "wave-tile" + (wDef.isTrain ? " train" : "") + (cleared ? " cleared" : "");
+      tile.className = "wave-tile" + (wDef.isMoving ? " train" : "") + (cleared ? " cleared" : "");
       tile.innerHTML = `
         <div class="wave-tile-top">
-          <span>${wDef.isTrain ? "🚂 " : ""}W${wDef.wave}</span>
+          <span>${wDef.isMoving ? "✦ " : ""}W${wDef.wave}</span>
           <span>${cleared ? "✓" : `${wDef.duration}s`}</span>
         </div>
-        <div class="wave-tile-name">${wDef.title.replace(/^TRAIN RIDE [IV]+:\s*/i, "")}</div>
+        <div class="wave-tile-name">${wDef.title.replace(/^ASTRAL DRIFT [IV]+:\s*/i, "")}</div>
         <div class="wave-tile-meta">${wDef.twistTag} &bull; Goal ${wDef.passQuota}/${wDef.totalTargets}</div>
         <div class="wave-tile-req">${wDef.requiredUpgrades.length === 0 ? "Starter Bow OK" : missing.length === 0 ? "✓ Upgrades Ready" : `Needs ${wDef.requiredUpgrades.length} upgrades`}</div>
       `;
@@ -4001,7 +4085,7 @@ document.addEventListener("pointerlockchange", () => {
     wasPointerLocked = false;
     return;
   }
-  if (wasPointerLocked && !locked && !isUiBlocking()) {
+  if (wasPointerLocked && !locked && !isUiBlocking() && !(conduitSession && conduitSession.finished)) {
     openPauseMenu("map");
   }
   wasPointerLocked = locked;
@@ -4965,15 +5049,10 @@ function frame(now) {
         const sy = Math.sin(player.yaw), cy = Math.cos(player.yaw);
         player.x += (-sy * fwd + cy * strafe) * spd * rawDt;
         player.z += (-cy * fwd - sy * strafe) * spd * rawDt;
-        if (cs.def.isTrain) {
-          player.x = Math.max(-1.75, Math.min(1.75, player.x));
-          player.z = Math.max(-3.8, Math.min(3.8, player.z));
-        } else {
-          const r = Math.hypot(player.x, player.z);
-          if (r > 4.2) { player.x = (player.x / r) * 4.2; player.z = (player.z / r) * 4.2; }
-        }
+        const r = Math.hypot(player.x, player.z);
+        if (r > 4.2) { player.x = (player.x / r) * 4.2; player.z = (player.z / r) * 4.2; }
       }
-      player.y = 2.4 + (cs.def.isTrain ? Math.sin(nowSec * 36) * 0.035 : 0);
+      player.y = 2.4 + (cs.def.isMoving ? Math.sin(nowSec * 3.2) * 0.08 : 0);
 
       // Update bow charge, sway, recoil & hitmarker in real-time
       if (combat.hitMarker.timer > 0) combat.hitMarker.timer = Math.max(0, combat.hitMarker.timer - rawDt);
@@ -5609,15 +5688,18 @@ function frame(now) {
     dyn.addPyramid(sh.wx, sh.wy + 4.4 + Math.sin(nowSec * 3) * 0.22, sh.wz, 0.42, 0.90, 4, [0.32, 0.98, 0.62], 1.25);
   }
 
-  // 5 Village Sanctuary Shrines (Heal + Shield Buff) — Glowing carved stone pedestal + spinning cyan-gold crystal!
+  // 5 Village Sanctuary Shrines — Myma Waystone Obelisk Art (Tall Dark Slate Obelisk + Blazing Cyan Band + 10 Orbiting Cyan/White Shards!)
   for (const sr of VILLAGE_SHRINES) {
-    if (Math.hypot(camX - sr.wx, camZ - sr.wz) > 190) continue;
-    dyn.addDisc(sr.wx, sr.wy + 0.08, sr.wz, 2.2, 2.2, 12, [0.24, 0.88, 1.0], 0.55);
-    dyn.addBox(sr.wx, sr.wy + 0.45, sr.wz, 1.8, 0.9, 1.8, [0.68, 0.72, 0.78], 0.15);
-    dyn.addBox(sr.wx, sr.wy + 1.35, sr.wz, 1.1, 1.0, 1.1, [0.76, 0.80, 0.86], 0.2);
-    const cy = sr.wy + 2.85 + Math.sin(nowSec * 2.8 + sr.wx) * 0.24;
-    dyn.addPyramid(sr.wx, cy, sr.wz, 0.52, 1.05, 6, [0.34, 0.95, 1.0], 1.65);
-    dyn.addPyramid(sr.wx, cy, sr.wz, 0.52, -0.85, 6, [1.0, 0.88, 0.44], 1.5);
+    if (Math.hypot(camX - sr.wx, camZ - sr.wz) > 220) continue;
+    dyn.addBox(sr.wx, sr.wy + 2.4, sr.wz, 1.6, 4.8, 1.6, [0.34, 0.36, 0.44], 0.08);
+    dyn.addBox(sr.wx, sr.wy + 2.9, sr.wz, 1.76, 0.96, 1.76, [0.24, 0.94, 1.0], 1.65);
+    for (const o of sr.orbs) {
+      const a = o.ang0 + nowSec * o.speed;
+      const ox = sr.wx + Math.cos(a) * o.r;
+      const oz = sr.wz + Math.sin(a) * o.r;
+      const oy = o.yBase + Math.sin(nowSec * 1.9 + o.phase) * 0.45;
+      dyn.addPyramid(ox, oy, oz, o.size, o.size * 1.9, 4, o.col, 1.7);
+    }
   }
 
   // Center Crater Great Conduit Ethereal Portal (0, 0) — Towering glowing cosmic rift arch & swirling vortex!
@@ -5658,6 +5740,14 @@ function frame(now) {
         dyn.addPyramid(npc.wx, npc.wy + 3.25, npc.wz, 0.28, 0.60, 4, [1.0, 0.22, 0.22], 1.3);
       } else if (npc.isShop) {
         dyn.addPyramid(npc.wx, npc.wy + 3.4 + Math.sin(nowSec * 3) * 0.2, npc.wz, 0.34, 0.72, 4, [0.32, 0.98, 0.62], 1.1);
+      } else {
+        // Huge glowing golden diamond beacon above any Named NPC you have a ready turn-in with!
+        const hasReadyTurnIn = state.readyMissions.some((mid) => getMissionById(mid)?.giver === npc.id);
+        if (hasReadyTurnIn) {
+          const by = npc.wy + 3.6 + Math.sin(nowSec * 4.2) * 0.35;
+          dyn.addPyramid(npc.wx, by, npc.wz, 0.52, 1.05, 4, [1.0, 0.86, 0.22], 1.85);
+          dyn.addPyramid(npc.wx, by, npc.wz, 0.52, -0.75, 4, [1.0, 0.72, 0.14], 1.75);
+        }
       }
     }
   }
@@ -5673,6 +5763,11 @@ function frame(now) {
       if (isFighting && Math.hypot(player.x - bg.wx, player.z - bg.wz) < 55) {
         addNpcWeaponMesh(dyn, bg, nowSec);
         dyn.addPyramid(bg.wx, bg.wy + 3.15, bg.wz, 0.26, 0.55, 4, [1.0, 0.22, 0.22], 1.25);
+      } else if (state.dynamicMission && state.dynamicMission.giverId === bg.id) {
+        // Big golden 3D diamond beacon above the EXACT villager who gave you your active side-job!
+        const by = bg.wy + 3.55 + Math.sin(nowSec * 4.2) * 0.35;
+        dyn.addPyramid(bg.wx, by, bg.wz, 0.52, 1.05, 4, [1.0, 0.86, 0.22], 1.85);
+        dyn.addPyramid(bg.wx, by, bg.wz, 0.52, -0.75, 4, [1.0, 0.72, 0.14], 1.75);
       }
     }
   }
@@ -5912,7 +6007,30 @@ function frame(now) {
     projectObjectiveTag(sh.id, sh.wx, sh.wy + 5.4, sh.wz, `🏹 ${sh.name} [Click / E]`, "enemy-tag shop", 85);
   }
   for (const sr of VILLAGE_SHRINES) {
-    projectObjectiveTag(sr.id, sr.wx, sr.wy + 4.4, sr.wz, `✦ ${sr.name} (Heal + Shield)`, "enemy-tag protectee", 85);
+    projectObjectiveTag(sr.id, sr.wx, sr.wy + 6.0, sr.wz, `✦ ${sr.name} (Heal + Shield)`, "enemy-tag protectee", 95);
+  }
+  // BIG unmistakable golden ★ icon above ANY Named NPC or Background Villager you need to turn a mission in to!
+  for (const npc of NPC_WORLD) {
+    if (state.deadNpcs.includes(npc.id) || npc.knockedOutTimer > 0) continue;
+    const readyForNpc = state.readyMissions.some((mid) => getMissionById(mid)?.giver === npc.id);
+    if (readyForNpc) {
+      projectObjectiveTag(
+        `turnin_npc_${npc.id}`, npc.wx, npc.wy + 4.9, npc.wz,
+        `<div class="turnin-star-orb">★</div><div class="turnin-star-lbl">TURN IN TO ${npc.name.toUpperCase()}</div>`,
+        "turnin-beacon-tag", 150
+      );
+    }
+  }
+  if (state.dynamicMission) {
+    const dmBg = BACKGROUND_NPCS.find((b) => b.id === state.dynamicMission.giverId && !b.dead);
+    if (dmBg) {
+      const dmLbl = state.dynamicMission.ready ? `TURN IN TO ${dmBg.name.toUpperCase()}` : `CLIENT: ${dmBg.name.toUpperCase()}`;
+      projectObjectiveTag(
+        `turnin_bg_${dmBg.id}`, dmBg.wx, dmBg.wy + 4.8, dmBg.wz,
+        `<div class="turnin-star-orb">★</div><div class="turnin-star-lbl">${dmLbl}</div>`,
+        "turnin-beacon-tag", 150
+      );
+    }
   }
   if (!state.activeMissions.some((id) => id === "fin_good_4" || id === "fin_evil_4")) {
     const doneW = state.conduit?.highestWaveCleared || 0;

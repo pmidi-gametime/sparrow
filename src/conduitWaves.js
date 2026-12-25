@@ -60,12 +60,12 @@ export const ETHEREAL_REALMS = {
 export const CONDUIT_WAVES = [
   // REALM I — Starlight Dawn Void (Waves 1–5)
   {
-    wave: 1, realm: 1, isTrain: true, trainSpeed: 22,
-    title: "TRAIN RIDE I: The Starlight Express",
-    duration: 40, totalTargets: 10, passQuota: 7, coinReward: 25,
+    wave: 1, realm: 1, isMoving: false,
+    title: "Awakening of the Bow",
+    duration: 38, totalTargets: 10, passQuota: 7, coinReward: 25,
     requiredUpgrades: [],
-    twistTag: "🚂 SKY-TRAIN • STARTER BOW",
-    desc: "Ride the open Starlight Express flatcar across a glowing cosmic viaduct! Hit floating golden rings and 2 giant slow holographic Sparrows pacing beside the rails.",
+    twistTag: "✦ POP-UP TARGETS • STARTER BOW",
+    desc: "Stand on the floating Starlight Platform as 10 bright golden targets pop up steadily in front of you—simple, clear, and fun with your starting Willow Bow!",
   },
   {
     wave: 2, realm: 1, isTrain: false,
@@ -134,12 +134,12 @@ export const CONDUIT_WAVES = [
     desc: "Faceted 2-HP Crystal Orbs require 2 shots—OR shatter in 1 arrow if you nail their glowing center bullseye! 4 Aurora Falcons swoop between them.",
   },
   {
-    wave: 10, realm: 2, isTrain: true, trainSpeed: 34,
-    title: "TRAIN RIDE II: Aurora Canyon Run",
+    wave: 10, realm: 2, isMoving: true, glideSpeed: 28,
+    title: "ASTRAL DRIFT I: Aurora Crossing",
     duration: 45, totalTargets: 14, passQuota: 10, coinReward: 75,
     requiredUpgrades: ["bow_ash", "flight_goose", "acc_bracer", "pow_iron", "focus_breath"],
-    twistTag: "🚂 CANYON TRAIN • SLOW-MO I",
-    desc: "Hurtling between glowing jade canyon spires and prism arches! Draw your bow for Slow-Mo I to shatter armored pylons, dodge red mines, and drop diving Aurora Falcons.",
+    twistTag: "✦ MOVING PLATFORM • SLOW-MO I",
+    desc: "Your floating platform glides smoothly through emerald aurora monoliths & cosmic arches! Use Slow-Mo I to shatter armored pylons, avoid red orbs, and drop soaring Aurora Falcons.",
   },
 
   // REALM III — Solar Prism Sanctum (Waves 11–15)
@@ -218,12 +218,12 @@ export const CONDUIT_WAVES = [
     desc: "Four colossal 3-HP Holographic Glass Cranes glide across the dome with glowing chest cores (crit = double damage!) plus 4 orbiting orbs.",
   },
   {
-    wave: 20, realm: 4, isTrain: true, trainSpeed: 46,
-    title: "TRAIN RIDE III: The Nebula Viaduct",
+    wave: 20, realm: 4, isMoving: true, glideSpeed: 40,
+    title: "ASTRAL DRIFT II: The Nebula Passage",
     duration: 45, totalTargets: 16, passQuota: 12, coinReward: 115,
     requiredUpgrades: TIER2_ALL,
-    twistTag: "🚂 HIGH-SPEED VIADUCT • EAGLES",
-    desc: "Blast through luminous crystal tunnels and over nebula bridges! Shatter mirror prisms, bypass red switches, and drop twin giant diving Golden Eagles.",
+    twistTag: "✦ HIGH-SPEED PLATFORM • EAGLES",
+    desc: "Glide swiftly on your floating astral platform through luminous nebula arches! Shatter mirror prisms, bypass red blockers, and drop twin giant diving Golden Eagles.",
   },
 
   // REALM V — Storm-Crown Vortex (Waves 21–25)
@@ -302,12 +302,12 @@ export const CONDUIT_WAVES = [
     desc: "Every mechanic combined in three 15-second movements: Rune Chains, Shatter Prisms, Orbiting Cores, crimson decoys, and Singularity Eagles.",
   },
   {
-    wave: 30, realm: 6, isTrain: true, trainSpeed: 58,
-    title: "TRAIN RIDE IV: THE SINGULARITY EXPRESS",
+    wave: 30, realm: 6, isMoving: true, glideSpeed: 52,
+    title: "ASTRAL DRIFT III: THE SINGULARITY VOYAGE",
     duration: 45, totalTargets: 18, passQuota: 14, coinReward: 200,
     requiredUpgrades: ALL_15_UPGRADES,
-    twistTag: "🚂 GRAND FINALE • THUNDERBIRD BOSS",
-    desc: "Full-throttle cosmic locomotive through collapsing prism arches! Blast speed-gates & prisms, then fell the Colossal 6-Part Holographic Thunderbird soaring over the train to shatter the Conduit Seal!",
+    twistTag: "✦ GRAND FINALE • THUNDERBIRD BOSS",
+    desc: "Soar at full speed on a floating cosmic platform through collapsing prism arches! Blast speed-gates & prisms, then fell the Colossal 6-Part Holographic Thunderbird soaring overhead to shatter the Conduit Seal!",
   },
 ];
 
@@ -378,25 +378,18 @@ function buildWaveSchedule(def) {
   };
 
   if (w === 1) {
-    // Wave 1: TRAIN RIDE I — Starlight Express (8 large rings + 2 giant slow holographic Sparrows)
-    for (let i = 0; i < 8; i++) {
-      const side = i % 2 === 0 ? -1 : 1;
+    // Wave 1: Awakening of the Bow — Simple, super fun stationary pop-up golden targets!
+    const spots = [
+      [0, 5.2, -22], [-10, 5.8, -24], [10, 5.5, -24],
+      [-6, 7.6, -27], [7, 7.2, -26], [0, 8.8, -29],
+      [-13, 6.2, -28], [13, 6.6, -28], [-4, 6.5, -25], [4, 8.4, -30],
+    ];
+    spots.forEach(([x, y, z], i) => {
       push({
-        kind: "ring", move: "train_pass",
-        spawnAt: 1.0 + i * 4.2, life: 7.0,
-        bx: side * (11 + (i % 3) * 2.5), by: 4.5 + (i % 3) * 2.2, bz: -58,
-        vz: 13.5, radius: 2.35, label: "STARLIGHT RING",
+        kind: "ring", move: "bob",
+        spawnAt: 0.7 + i * 3.1, life: 6.5,
+        bx: x, by: y, bz: z, ampY: 0.35, radius: 2.35, label: "STARLIGHT TARGET",
       });
-    }
-    push({
-      kind: "bird", birdSpecies: "sparrow", birdScale: 2.6, move: "train_pace",
-      spawnAt: 7.5, life: 11.0, bx: -14, by: 9.5, bz: -34, ampX: 3.5, ampY: 2.0, freq: 0.7,
-      radius: 2.7, label: "STARLIGHT SPARROW",
-    });
-    push({
-      kind: "bird", birdSpecies: "sparrow", birdScale: 2.8, move: "train_pace",
-      spawnAt: 22.0, life: 12.0, bx: 15, by: 10.5, bz: -36, ampX: 3.8, ampY: 2.2, freq: 0.8,
-      radius: 2.8, label: "STARLIGHT SPARROW",
     });
   } else if (w === 2) {
     // Stepping Stones of Light: 9 stationary staggered distance/height discs
@@ -987,6 +980,48 @@ export function createConduitSession(waveNum, { testMode = false, autoUpgrades =
   };
 }
 
+// Swept line-segment vs sphere collision so fast arrows NEVER tunnel through targets or birds!
+function segHitsSphere(ax, ay, az, bx, by, bz, cx, cy, cz, r) {
+  const dx = bx - ax, dy = by - ay, dz = bz - az;
+  const len2 = dx * dx + dy * dy + dz * dz;
+  let t = 0;
+  if (len2 > 1e-8) {
+    t = Math.max(0, Math.min(1, ((cx - ax) * dx + (cy - ay) * dy + (cz - az) * dz) / len2));
+  }
+  const px = ax + dx * t - cx, py = ay + dy * t - cy, pz = az + dz * t - cz;
+  return px * px + py * py + pz * pz <= r * r;
+}
+
+// Multi-sphere swept hitbox covering a holographic bird's entire body, head, tail & flapping wings!
+function arrowHitsBird(ax, ay, az, bx, by, bz, tg) {
+  const sc = Math.max(0.4, tg.birdScale || 2.0);
+  const flap = Math.sin(tg.wingPhase) * 0.95 * sc;
+  const flapTip = Math.sin(tg.wingPhase - 0.55) * 1.45 * sc;
+  const c = Math.cos(tg.yaw), s = Math.sin(tg.yaw);
+  const toW = (lx, ly, lz) => [tg.x + lx * c + lz * s, tg.y + ly, tg.z - lx * s + lz * c];
+
+  // 1. Torso center (also counts as bullseye!)
+  const torso = toW(0, 0, 0.25 * sc);
+  if (segHitsSphere(ax, ay, az, bx, by, bz, torso[0], torso[1], torso[2], Math.max(tg.radius, sc * 1.15) + 0.5)) {
+    return { hit: true, bullseye: true };
+  }
+  // 2. Head, Tail & Both Inner/Outer Flapping Wings!
+  const extras = [
+    [toW(0, 0.22 * sc, 1.1 * sc), sc * 0.85],
+    [toW(0, 0.08 * sc, -1.2 * sc), sc * 0.95],
+    [toW(-1.15 * sc, flap * 0.55, 0.0), sc * 1.15],
+    [toW(1.15 * sc, flap * 0.55, 0.0), sc * 1.15],
+    [toW(-2.25 * sc, flapTip, -0.25 * sc), sc * 1.15],
+    [toW(2.25 * sc, flapTip, -0.25 * sc), sc * 1.15],
+  ];
+  for (const [pt, rad] of extras) {
+    if (segHitsSphere(ax, ay, az, bx, by, bz, pt[0], pt[1], pt[2], rad + 0.45)) {
+      return { hit: true, bullseye: false };
+    }
+  }
+  return { hit: false, bullseye: false };
+}
+
 // ---------------------------------------------------------------------------
 // Update Ethereal Wave Simulation + Arrow Hit Detection
 // ---------------------------------------------------------------------------
@@ -994,13 +1029,8 @@ export function updateConduitSession(session, rawDt, worldDt, nowSec, player, bo
   if (!session || session.finished || session.pausedBetweenWaves) return;
 
   session.t += worldDt;
-  if (session.def.isTrain) {
-    session.trainDist += session.def.trainSpeed * worldDt;
-    session.chugAcc += worldDt * (session.def.trainSpeed / 22);
-    if (session.chugAcc >= 0.42) {
-      session.chugAcc = 0;
-      if (hooks.onTrainClack) hooks.onTrainClack();
-    }
+  if (session.def.isMoving) {
+    session.trainDist += (session.def.glideSpeed || 32) * worldDt;
   }
 
   // Spawn & update targets
@@ -1081,7 +1111,7 @@ export function updateConduitSession(session, rawDt, worldDt, nowSec, player, bo
   if (boss && !boss.defeated) {
     if (!boss.spawned && session.t >= boss.spawnAt) {
       boss.spawned = true;
-      if (hooks.onToast) hooks.onToast("⚡ THE COLOSSAL HOLOGRAPHIC THUNDERBIRD DESCENDS OVER THE TRAIN!");
+      if (hooks.onToast) hooks.onToast("⚡ THE COLOSSAL HOLOGRAPHIC THUNDERBIRD DESCENDS OVER YOUR PLATFORM!");
     }
     if (boss.spawned) {
       const bt = session.t - boss.spawnAt;
@@ -1093,17 +1123,18 @@ export function updateConduitSession(session, rawDt, worldDt, nowSec, player, bo
     }
   }
 
-  // Update Ethereal Arrows & Collision
+  // Update Ethereal Arrows & Swept-Segment Collision
   for (let i = session.arrows.length - 1; i >= 0; i--) {
     const a = session.arrows[i];
     const sub = 3, sdt = worldDt / sub;
     let consumed = false;
     for (let s = 0; s < sub && !consumed; s++) {
+      const prevX = a.x, prevY = a.y, prevZ = a.z;
       a.vy -= a.gravity * sdt;
       a.x += a.vx * sdt; a.y += a.vy * sdt; a.z += a.vz * sdt;
       a.age += sdt;
 
-      // 1. Check Wave 30 Thunderbird Boss weak-points
+      // 1. Check Wave 30 Thunderbird Boss weak-points (swept segment!)
       if (boss && boss.spawned && !boss.defeated) {
         const flapY = Math.sin(boss.wingPhase) * 2.2;
         for (const p of boss.parts) {
@@ -1111,7 +1142,7 @@ export function updateConduitSession(session, rawDt, worldDt, nowSec, player, bo
           const px = boss.x + p.ox;
           const py = boss.y + p.oy + (p.id.startsWith("wing") ? flapY : 0);
           const pz = boss.z + p.oz;
-          if (Math.hypot(a.x - px, a.y - py, a.z - pz) <= p.r + 0.45) {
+          if (segHitsSphere(prevX, prevY, prevZ, a.x, a.y, a.z, px, py, pz, p.r + 0.7)) {
             p.alive = false;
             boss.hitFlash = 1.0;
             session.score++;
@@ -1133,7 +1164,7 @@ export function updateConduitSession(session, rawDt, worldDt, nowSec, player, bo
         if (consumed) break;
       }
 
-      // 2. Check all active targets
+      // 2. Check all active targets (swept segment + full multi-sphere wingspan for birds!)
       for (const tg of session.targets) {
         if (!tg.spawned || tg.dead) continue;
 
@@ -1144,7 +1175,7 @@ export function updateConduitSession(session, rawDt, worldDt, nowSec, player, bo
             const oa = tg.age * tg.orbitSpeed + (k / tg.orbitCount) * Math.PI * 2;
             const ox = tg.x + Math.cos(oa) * tg.orbitR;
             const oy = tg.y + Math.sin(oa) * tg.orbitR;
-            if (Math.hypot(a.x - ox, a.y - oy, a.z - tg.z) <= 0.95) {
+            if (segHitsSphere(prevX, prevY, prevZ, a.x, a.y, a.z, ox, oy, tg.z, 1.0)) {
               hitBlocker = true;
               session.score = Math.max(0, session.score - 1);
               session.decoyPenalties++;
@@ -1158,8 +1189,18 @@ export function updateConduitSession(session, rawDt, worldDt, nowSec, player, bo
           if (hitBlocker) break;
         }
 
-        const d = Math.hypot(a.x - tg.x, a.y - tg.y, a.z - tg.z);
-        if (d <= tg.radius + 0.35) {
+        let didHit = false;
+        let isBullseye = false;
+        if (tg.kind === "bird") {
+          const res = arrowHitsBird(prevX, prevY, prevZ, a.x, a.y, a.z, tg);
+          didHit = res.hit;
+          isBullseye = res.bullseye;
+        } else {
+          didHit = segHitsSphere(prevX, prevY, prevZ, a.x, a.y, a.z, tg.x, tg.y, tg.z, tg.radius + 0.55);
+          if (didHit) isBullseye = segHitsSphere(prevX, prevY, prevZ, a.x, a.y, a.z, tg.x, tg.y, tg.z, tg.radius * 0.52 + 0.2);
+        }
+
+        if (didHit) {
           // Decoy check
           if (tg.isDecoy) {
             tg.dead = true;
@@ -1191,8 +1232,7 @@ export function updateConduitSession(session, rawDt, worldDt, nowSec, player, bo
             break;
           }
 
-          // Valid Hit! Check bullseye crit (center 42% of radius)
-          const isBullseye = d <= tg.radius * 0.48;
+          // Valid Hit!
           const dmgSteps = isBullseye ? 2 : 1;
           tg.hp -= dmgSteps;
           tg.hitFlash = 1.0;
@@ -1226,11 +1266,11 @@ export function updateConduitSession(session, rawDt, worldDt, nowSec, player, bo
                   id: `${tg.id}_sh_${sh}`,
                   spawnAt: session.t,
                   life: 4.3, age: 0, spawned: true, dead: false, hitFlash: 0,
-                  kind: "ring", move: "shard", radius: 1.55, hp: 1, maxHp: 1,
+                  kind: "ring", move: "shard", radius: 1.65, hp: 1, maxHp: 1,
                   isDecoy: false, orbitCount: 0, shatterCount: 0,
                   col: [0.40, 0.98, 1.0],
                   bx: tg.x, by: tg.y, bz: tg.z, x: tg.x, y: tg.y, z: tg.z,
-                  vx: dir * 6.8, vy: 5.5 + sh * 1.4, vz: session.def.isTrain ? 10 : 0,
+                  vx: dir * 6.8, vy: 5.5 + sh * 1.4, vz: session.def.isMoving ? 10 : 0,
                   phase: sh, wingPhase: 0, label: "PRISM SHARD",
                 });
               }
@@ -1323,81 +1363,50 @@ function addTargetRing(dyn, x, y, z, r, outerCol, innerCol, flash = 0) {
 
 export function buildConduitSceneMeshes(dyn, session, nowSec) {
   const realm = session.realm;
-  const isTrain = session.def.isTrain;
+  const isMoving = Boolean(session.def.isMoving);
   const pCol = realm.primary;
   const sCol = realm.secondary;
 
-  // 1. STANDING PLATFORM OR MOVING ETHEREAL TRAIN!
-  if (isTrain) {
+  // 1. FLOATING ASTRAL PLATFORM (Stationary OR Smoothly Gliding Through Open Space on Waves 10, 20, 30!)
+  const hover = isMoving ? Math.sin(nowSec * 3.2) * 0.08 : 0;
+  dyn.addDisc(0, hover, 0, 5.8, 5.8, 8, realm.platformCol, 0.25);
+  dyn.addDisc(0, hover + 0.04, 0, 6.0, 6.0, 8, realm.trimCol, 0.85);
+  dyn.addDisc(0, hover + 0.08, 0, 5.2, 5.2, 8, realm.platformCol, 0.16);
+  // Subtle luminous halo hovering beneath the platform deck
+  dyn.addDisc(0, hover - 0.55, 0, 4.4, 4.4, 8, sCol, 0.95);
+  // 4 Low Corner Energy Pylons (never blocking sightlines!)
+  for (let c = 0; c < 4; c++) {
+    const ca = (c / 4) * Math.PI * 2 + Math.PI * 0.25;
+    const bx = Math.cos(ca) * 5.0, bz = Math.sin(ca) * 5.0;
+    dyn.addBox(bx, hover + 0.45, bz, 0.45, 0.9, 0.45, [0.20, 0.24, 0.34], 0.25);
+    dyn.addPyramid(bx, hover + 0.95 + Math.sin(nowSec * 3.5 + c) * 0.12, bz, 0.24, 0.55, 4, pCol, 1.5);
+  }
+
+  // On Moving Platform Waves (10, 20, 30): giant cosmic prism arches, floating monoliths & star-streaks glide smoothly past!
+  if (isMoving) {
     const td = session.trainDist;
-    const rattle = Math.sin(nowSec * 36) * 0.035;
-    // Open Wooden-and-Gold Ethereal Flatcar (player stands at 0, 2.4, 0)
-    dyn.addBox(0, -0.25 + rattle, 0, 4.6, 0.5, 9.6, [0.26, 0.18, 0.12], 0.12);
-    dyn.addBox(0, 0.03 + rattle, 0, 4.75, 0.08, 9.8, realm.trimCol, 0.85);
-    // Low side railings so player has 360° clear sightlines!
-    for (const sx of [-2.22, 2.22]) {
-      dyn.addBox(sx, 0.78 + rattle, 0, 0.12, 0.12, 9.4, realm.trimCol, 0.7);
-      for (const rz of [-4.2, -1.4, 1.4, 4.2]) {
-        dyn.addBox(sx, 0.42 + rattle, rz, 0.12, 0.75, 0.12, [0.22, 0.18, 0.24], 0.2);
-      }
-    }
-    // Iron coupling & roaring Ethereal Locomotive ahead (low-profile cab for crystal-clear forward sightlines!)
-    dyn.addBox(0, 0.1 + rattle, -5.8, 0.6, 0.35, 2.6, [0.20, 0.22, 0.26], 0.1);
-    dyn.addBox(0, 0.85 + rattle, -11.2, 3.8, 1.7, 4.0, [0.14, 0.16, 0.24], 0.25); // Low cab
-    dyn.addBox(0, 1.82 + rattle, -11.2, 4.2, 0.22, 4.3, realm.trimCol, 0.9);      // Cab trim
-    dyn.addBox(0, 1.15 + rattle, -15.6, 2.6, 1.75, 5.2, [0.16, 0.18, 0.28], 0.3); // Boiler
-    dyn.addBox(0, 2.55 + rattle, -17.0, 0.78, 1.4, 0.78, [0.12, 0.12, 0.18], 0.2); // Smokestack
-    dyn.addSphere(0, 1.55 + rattle, -18.4, 0.58, 0.58, 0.42, [1.0, 0.96, 0.68], 2.0); // Headlight!
-    // Cowcatcher wedge
-    dyn.addPyramid(0, 0.0 + rattle, -19.2, 1.8, 1.2, 4, realm.trimCol, 0.75);
-    // Rising glowing golden/cosmic locomotive smoke embers trailing back overhead!
-    for (let e = 0; e < 12; e++) {
-      const p = ((nowSec * 2.2 + e * 0.28) % 1);
-      const ex = Math.sin(nowSec * 3 + e * 2.1) * (0.4 + p * 2.2);
-      const ey = 4.2 + p * 7.5;
-      const ez = -17.0 + p * 32.0;
-      dyn.addSphere(ex, ey, ez, 0.22 + p * 0.45, 0.22 + p * 0.45, 0.22 + p * 0.45, p < 0.35 ? [1.0, 0.82, 0.35] : sCol, 1.2 - p * 0.7);
-    }
-
-    // Streaming Luminous Starlight Railway Tracks & Ties underneath!
-    for (const rx of [-2.0, 2.0]) {
-      dyn.addBox(rx, -0.58, -55, 0.18, 0.16, 155, realm.trimCol, 1.15);
-    }
-    const tieSpacing = 4.5;
-    const tieOff = td % tieSpacing;
-    for (let k = -4; k < 28; k++) {
-      const tz = 16 - k * tieSpacing + tieOff;
-      dyn.addBox(0, -0.68, tz, 5.4, 0.14, 0.55, [0.22, 0.22, 0.34], 0.45);
-    }
-
-    // Passing Canyon Spires, Glowing Prism Arches & Crystal Tunnels!
-    const archSpacing = 38;
+    // Passing Floating Monolith Spires & Luminous Cosmic Prism Arches (NO tracks, NO locomotive, NO steam!)
+    const archSpacing = 40;
     const archOff = td % archSpacing;
     for (let a = 0; a < 5; a++) {
       const az = 24 - a * archSpacing + archOff;
       const archIdx = Math.floor((td - az) / archSpacing);
-      // Tall flanking monoliths / canyon walls
       for (const side of [-1, 1]) {
-        const sx = side * (22 + (Math.abs(archIdx) % 3) * 4);
-        dyn.addBox(sx, 8, az, 4.5, 28, 4.5, realm.platformCol, 0.25);
-        dyn.addBox(sx - side * 2.3, 10, az, 0.35, 22, 0.8, pCol, 1.2);
+        const sx = side * (22 + (Math.abs(archIdx) % 3) * 4.5);
+        dyn.addBox(sx, 7, az, 4.0, 26, 4.0, realm.platformCol, 0.28);
+        dyn.addBox(sx - side * 2.1, 9, az, 0.35, 21, 0.75, pCol, 1.25);
       }
-      // Overhead glowing prism archway (every 2nd span!)
       if (Math.abs(archIdx) % 2 === 0) {
-        dyn.addBox(0, 21, az, 46, 1.2, 1.6, sCol, 1.35);
+        dyn.addBox(0, 21, az, 46, 0.9, 1.3, sCol, 1.35);
       }
     }
-  } else {
-    // Floating Glowing Octagonal Stone Archery Platform (Waves 2–9, 11–19, 21–29)
-    dyn.addDisc(0, 0, 0, 5.8, 5.8, 8, realm.platformCol, 0.22);
-    dyn.addDisc(0, 0.04, 0, 5.95, 5.95, 8, realm.trimCol, 0.72);
-    dyn.addDisc(0, 0.08, 0, 5.2, 5.2, 8, realm.platformCol, 0.15);
-    // 4 Corner Floating Ethereal Braziers
-    for (let c = 0; c < 4; c++) {
-      const ca = (c / 4) * Math.PI * 2 + Math.PI * 0.25;
-      const bx = Math.cos(ca) * 5.0, bz = Math.sin(ca) * 5.0;
-      dyn.addBox(bx, 0.65, bz, 0.55, 1.3, 0.55, [0.22, 0.24, 0.34], 0.2);
-      dyn.addPyramid(bx, 1.35 + Math.sin(nowSec * 3.5 + c) * 0.15, bz, 0.28, 0.65, 4, pCol, 1.5);
+    // Gentle outer cosmic speed-beacons drifting cleanly along the far left/right flanks for crisp sense of motion
+    for (let s = 0; s < 18; s++) {
+      const side = s % 2 === 0 ? -1 : 1;
+      const sz = 20 - (((s * 11 + td * 1.15) % 160 + 160) % 160);
+      const sx = side * (12 + (s % 4) * 7.5);
+      const sy = -3 + (s % 5) * 4.5;
+      dyn.addBox(sx, sy, sz, 0.16, 0.16, 3.6, s % 3 === 0 ? pCol : sCol, 1.45);
     }
   }
 
