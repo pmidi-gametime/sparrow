@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SPARROW — Open-World 3D Archery RPG</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Crimson+Pro:ital,wght@0,500;0,600;0,700;1,500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css?v=2" />
+</head>
+<body>
+  <canvas id="glCanvas"></canvas>
+  <div id="npcLabelLayer" class="npc-label-layer"></div>
+  <div id="worldPopupLayer" class="npc-label-layer"></div>
+  <div id="fadeOverlay" class="fade-overlay"></div>
+  <div id="damageVignette" class="screen-vignette damage-vignette"></div>
+  <div id="cloakVignette" class="screen-vignette cloak-vignette"></div>
+  <div id="slowMoVignette" class="screen-vignette slowmo-vignette"></div>
+  <div id="telescopeOverlay" class="telescope-overlay hidden"></div>
+
+  <!-- Title Screen with Sparrow Portrait, 3 Save Slots & Test Bench -->
+  <div id="startOverlay" class="start-overlay">
+    <div class="title-backdrop"></div>
+    <div class="start-card title-card">
+      <div class="title-hero">
+        <div class="sparrow-portrait-frame">
+          <img src="assets/sparrow_portrait.jpg" alt="Sparrow — Bow for Hire" />
+        </div>
+        <div class="title-hero-text">
+          <div class="eyebrow">BOW FOR HIRE &bull; 3D OPEN-WORLD ARCHERY RPG</div>
+          <h1>SPARROW</h1>
+          <p>Start with a bent homemade bow. Take contracts across five biomes, upgrade your archery craft, and choose whether the Ring remembers you as a <strong>Folk Hero</strong> or a <strong>Notorious Shadow</strong>.</p>
+        </div>
+      </div>
+
+      <div id="saveSlotsContainer" class="save-slots"></div>
+
+      <div class="title-footer">
+        <button id="titleSettingsBtn" class="hud-btn">&#9881; Settings &amp; Controls</button>
+        <button id="openTestBenchBtn" class="hud-btn test-btn">&#127993; Sparrow Test Bench</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Title Test Bench Modal -->
+  <div id="testBenchModal" class="modal-backdrop hidden">
+    <div class="pause-card test-card">
+      <div class="pause-header">
+        <div class="side-title">&#127993; SPARROW TEST BENCH (JUMP TO ANY STAGE, SHOP OR PATH)</div>
+        <button id="closeTestBenchBtn" class="hud-btn">&times; Back</button>
+      </div>
+      <p class="side-note">Jump straight into the opening Boar Hunt, Archery Shop with coin, Good Path + Sunfeather Greatbow, Evil Path + Shadow Cloak + Hostile Towns, or any mission type.</p>
+      <div id="testBenchGrid" class="test-bench-grid"></div>
+    </div>
+  </div>
+
+  <!-- In-World HUD -->
+  <div id="hud" class="hud hidden">
+    <div class="hud-top-left">
+      <div class="panel compass-panel">
+        <div class="compass-header">
+          <span class="compass-label">ARCHER'S COMPASS</span>
+          <span id="headingReadout" class="heading-pill">N 0&deg;</span>
+        </div>
+        <div id="compassTarget" class="compass-target">Hunt the Wild Boar</div>
+      </div>
+
+      <!-- Health, Healing & Active Ability Bar -->
+      <div class="panel vitals-panel">
+        <div class="hp-row">
+          <span class="hp-label">HP</span>
+          <div class="hp-track"><div id="hpFill" class="hp-fill" style="width:100%"></div></div>
+          <span id="hpText" class="hp-text">100/100</span>
+        </div>
+        <div class="vitals-sub">
+          <button id="healBtn" class="mini-pill-btn" title="Eat Meat or Drink Tonic [H]">
+            <span class="keycap">H</span> Heal (<span id="healStock">1 Tonic • 0 Meat</span>)
+          </button>
+          <span id="cloakPill" class="cloak-pill hidden"><span class="keycap">Q</span> <span id="cloakText">CLOAK READY</span></span>
+        </div>
+      </div>
+
+      <!-- Live Mission Objective Status (PI Stealth, Escort HP, Targets Left) -->
+      <div id="missionStatusBox" class="panel mission-status-box hidden"></div>
+    </div>
+
+    <div class="hud-top-right">
+      <div class="panel status-panel">
+        <div id="regionName" class="region-name">OAKHAVEN PLAINS</div>
+        <div class="status-sub">
+          <span id="timePhasePill">&#9728;&#65039; DAY</span>
+          <span id="altitudeReadout">Elev 5m</span>
+          <span id="coinReadout" class="silver-pill">&#129689; 0 Coin</span>
+          <span id="alignBadge" class="align-pill">&#9672; NEUTRAL</span>
+        </div>
+      </div>
+      <div id="pirateCompass" class="pirate-compass" title="Brass Compass (Gold: Tracked Mission, Cyan: ♠ Waypoint)">
+        <svg viewBox="0 0 100 100" class="pirate-svg">
+          <circle cx="50" cy="50" r="46" fill="rgba(12,18,28,0.86)" stroke="#c9a45c" stroke-width="2.5"/>
+          <circle cx="50" cy="50" r="39" fill="none" stroke="rgba(201,164,92,0.35)" stroke-width="1"/>
+          <g id="pirateDial">
+            <polygon points="50,9 54,22 50,19 46,22" fill="#ff7666"/>
+            <text x="50" y="21" text-anchor="middle" font-size="9" font-family="Cinzel,serif" font-weight="700" fill="#ff8f80">N</text>
+            <text x="82" y="53" text-anchor="middle" font-size="8" font-family="Cinzel,serif" fill="#d9c698">E</text>
+            <text x="50" y="87" text-anchor="middle" font-size="8" font-family="Cinzel,serif" fill="#d9c698">S</text>
+            <text x="18" y="53" text-anchor="middle" font-size="8" font-family="Cinzel,serif" fill="#d9c698">W</text>
+            <line x1="50" y1="24" x2="50" y2="76" stroke="rgba(201,164,92,0.22)" stroke-width="1"/>
+            <line x1="24" y1="50" x2="76" y2="50" stroke="rgba(201,164,92,0.22)" stroke-width="1"/>
+          </g>
+          <g id="pirateWaypointNeedle" class="hidden">
+            <polygon points="50,16 53.5,50 50,56 46.5,50" fill="#7ae6ff" opacity="0.9"/>
+          </g>
+          <g id="pirateMissionNeedle">
+            <polygon points="50,13 54,50 50,58 46,50" fill="#f7d57e"/>
+          </g>
+          <circle cx="50" cy="50" r="4.5" fill="#c9a45c" stroke="#16120c" stroke-width="1.5"/>
+        </svg>
+      </div>
+    </div>
+
+    <!-- Dynamic Archery Crosshair & Hit Marker -->
+    <div id="bowReticle" class="bow-reticle">
+      <div class="ret-dot"></div>
+      <div class="ret-prong ret-top"></div>
+      <div class="ret-prong ret-bot"></div>
+      <div class="ret-prong ret-left"></div>
+      <div class="ret-prong ret-right"></div>
+      <div id="dropTicks" class="drop-ticks hidden">
+        <span class="drop-tick" style="top:14px"></span>
+        <span class="drop-tick" style="top:28px"></span>
+        <span class="drop-tick" style="top:44px"></span>
+      </div>
+      <div id="hitMarkerEl" class="hit-marker hidden"></div>
+      <div id="hitLabelEl" class="hit-label hidden">CRIT!</div>
+    </div>
+    <div id="crosshairDist" class="crosshair-dist">&mdash;</div>
+
+    <!-- On-Rails Tutorial Live Step Banner (Large & Readable) -->
+    <div id="railBanner" class="rail-banner hidden">
+      <div id="railStepTag" class="rail-step-tag">STEP 1 OF 3</div>
+      <div id="railMainText" class="rail-main-text">Move your mouse to look around and spot the Wild Boar!</div>
+      <div id="railSubText" class="rail-sub-text">Aim at the golden beacon in the woods</div>
+    </div>
+
+    <!-- Bow Draw Meter & Equipped Bow Pill -->
+    <div id="bowDrawBar" class="bow-draw-wrap">
+      <div class="bow-draw-track"><div id="bowDrawFill" class="bow-draw-fill"></div></div>
+      <div id="bowNameTag" class="bow-name-tag">Homemade Willow Bow &bull; &infin; Arrows</div>
+    </div>
+
+    <div id="interactPrompt" class="interact-prompt hidden">[E] Interact</div>
+
+    <div class="hud-bottom-center">
+      <div id="compassFocusLabel" class="compass-focus-label"></div>
+      <div id="compassBar" class="panel compass-bar">
+        <div class="compass-center-tick">&#9662;</div>
+        <div id="compassTrack" class="compass-track"></div>
+      </div>
+    </div>
+
+    <div class="hud-bottom-left">
+      <button id="lanternBtn" class="panel pill-btn"><span class="keycap" id="hudKeyLantern">L</span> Lantern: <strong id="lanternState">OFF</strong></button>
+      <button id="timeBtn" class="panel pill-btn"><span class="keycap" id="hudKeyTime">T</span> <strong id="timeState">DAY</strong></button>
+      <button id="menuBtn" class="panel pill-btn"><span class="keycap" id="hudKeyMenu">Esc</span> Menu / Map / Missions</button>
+    </div>
+
+    <div class="hud-bottom-right">
+      <div id="controlsLegend" class="panel controls-legend"></div>
+    </div>
+
+    <div id="toastContainer" class="toast-container"></div>
+  </div>
+
+  <!-- Big Tutorial Pause Popups (Boar Hunt Start) -->
+  <div id="tutorialModal" class="modal-backdrop hidden">
+    <div class="pause-card tutorial-card">
+      <div id="tutEyebrow" class="eyebrow">SPARROW &bull; OPENING HUNT</div>
+      <h2 id="tutTitle" class="tut-title">WELCOME TO SPARROW</h2>
+      <div id="tutBody" class="tut-body"></div>
+      <div id="tutActions" class="tut-actions"></div>
+    </div>
+  </div>
+
+  <!-- Visual Archery Shop Modal -->
+  <div id="shopModal" class="modal-backdrop hidden">
+    <div id="shopContainer" class="pause-card shop-card"></div>
+  </div>
+
+  <!-- Lower-Third Dialogue Overlay -->
+  <div id="dialogueOverlay" class="dialogue-overlay hidden">
+    <div class="dialogue-frame">
+      <div id="dlgNameplate" class="nameplate">NPC</div>
+      <div id="dlgText" class="dlg-text"></div>
+      <div id="dlgChoices" class="dlg-choices"></div>
+      <div id="dlgContinue" class="dlg-continue hidden">[Space / Click] Continue &blacktriangleright;</div>
+    </div>
+  </div>
+
+  <!-- Reusable Action / Crossroads / Death / Epilogue Modal -->
+  <div id="betaModal" class="modal-backdrop hidden">
+    <div class="pause-card beta-card">
+      <div class="pause-header">
+        <div id="betaTitle" class="side-title">SPARROW</div>
+        <button id="betaCloseBtn" class="hud-btn">&times; Close [Esc]</button>
+      </div>
+      <div id="betaBody" class="beta-body"></div>
+      <div id="betaActions" class="beta-actions"></div>
+    </div>
+  </div>
+
+  <!-- Unified 5-Tab Pause Menu (Map, Missions, Contacts & Morality, Bow & Pack, Settings) -->
+  <div id="pauseOverlay" class="modal-backdrop hidden">
+    <div class="pause-card">
+      <div class="pause-header">
+        <div class="pause-tabs">
+          <button class="pause-tab-btn active" data-tab="map">&#128506; Map</button>
+          <button class="pause-tab-btn" data-tab="missions">&#128220; Missions [J]</button>
+          <button class="pause-tab-btn" data-tab="contacts">&#9878; Reputation &amp; NPCs</button>
+          <button class="pause-tab-btn" data-tab="pack">&#127993; Bow &amp; Pack [I]</button>
+          <button class="pause-tab-btn" data-tab="settings">&#9881; Settings</button>
+        </div>
+        <button id="pauseCloseBtn" class="start-btn return-game-btn">&#9654; Return to Game</button>
+      </div>
+
+      <!-- Tab 1: Map & Fast Travel -->
+      <div id="pane-map" class="pause-pane map-pane">
+        <div class="diorama-map-wrap">
+          <iframe id="dioramaMapFrame" src="diorama/index.html?embed=1" title="3D Shattered Ring Map"></iframe>
+          <div class="map-legend-bar">
+            <span>Drag: Spin &bull; Scroll: Zoom &bull; Double-Click or Keys <strong>1–7</strong>: Set <span class="legend-wp">&#9824; Waypoint</span></span>
+            <button id="clearWaypointBtn" class="hud-btn" style="padding:2px 8px;font-size:11px;margin-left:8px;">Clear &#9824;</button>
+          </div>
+        </div>
+        <div class="map-sidebar">
+          <div class="side-title">FAST TRAVEL</div>
+          <p class="side-note">Every village has an Archery Shop and a Campfire for free healing.</p>
+          <div id="fastTravelList" class="ft-list"></div>
+        </div>
+      </div>
+
+      <!-- Tab 2: Missions -->
+      <div id="pane-missions" class="pause-pane hidden">
+        <div id="missionsSummary" class="side-note"></div>
+        <div id="missionsList" class="missions-list"></div>
+      </div>
+
+      <!-- Tab 3: Reputation & Contacts -->
+      <div id="pane-contacts" class="pause-pane hidden">
+        <div id="factionsPanel" class="factions-panel"></div>
+        <div id="contactsGrid" class="contacts-grid"></div>
+      </div>
+
+      <!-- Tab 4: Bow & Pack -->
+      <div id="pane-pack" class="pause-pane hidden">
+        <div id="packSummary" class="side-note"></div>
+        <div id="packList" class="contacts-grid"></div>
+      </div>
+
+      <!-- Tab 5: Settings & Controls -->
+      <div id="pane-settings" class="pause-pane settings-pane hidden">
+        <div class="settings-col">
+          <div class="side-title">CAMERA &amp; VIEW</div>
+          <label class="setting-row">
+            <span>Invert Y-Axis</span>
+            <button id="invertYBtn" class="toggle-btn">OFF</button>
+          </label>
+          <label class="setting-row">
+            <span>Head-Bob</span>
+            <button id="headBobBtn" class="toggle-btn active">ON</button>
+          </label>
+          <label class="setting-row">
+            <span>Procedural Audio</span>
+            <button id="audioBtn" class="toggle-btn active">ON</button>
+          </label>
+          <label class="setting-slider">
+            <span>Mouse Sensitivity <strong id="sensVal">1.0&times;</strong></span>
+            <input id="sensSlider" type="range" min="0.4" max="2.5" step="0.1" value="1.0" />
+          </label>
+          <label class="setting-slider">
+            <span>Field of View (FOV) <strong id="fovVal">68&deg;</strong></span>
+            <input id="fovSlider" type="range" min="55" max="95" step="1" value="68" />
+          </label>
+          <div class="setting-note">Click any keybinding below and press a keyboard key OR click Left/Right Mouse to rebind Bow &amp; Melee!</div>
+        </div>
+        <div class="settings-col">
+          <div class="side-title-row">
+            <span class="side-title">KEYBINDINGS</span>
+            <button id="resetKeysBtn" class="hud-btn">Reset Defaults</button>
+          </div>
+          <div id="keybindList" class="keybind-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="src/main.js?v=3"></script>
+</body>
+</html>

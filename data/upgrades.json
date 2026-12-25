@@ -1,0 +1,214 @@
+{
+  "categories": [
+    {
+      "id": "bow",
+      "name": "Bow Frames",
+      "icon": "🏹",
+      "desc": "Stronger limbs increase draw speed, base power, and transform your bow's look."
+    },
+    {
+      "id": "flight",
+      "name": "Arrow Flight & Range",
+      "icon": "💨",
+      "desc": "Faster arrows that fly farther with dramatically less gravity drop."
+    },
+    {
+      "id": "accuracy",
+      "name": "Accuracy & Stability",
+      "icon": "🎯",
+      "desc": "Steadier aim, tighter spread, range drop ticks, and deadlier headshots."
+    },
+    {
+      "id": "focus",
+      "name": "Archer's Focus (Slow-Mo & Zoom)",
+      "icon": "👁️",
+      "desc": "Unlimited time slowdown and eagle-eye zoom whenever you draw your bow."
+    },
+    {
+      "id": "power",
+      "name": "Arrowhead Attack Power",
+      "icon": "⚔️",
+      "desc": "Heavy broadheads and reinforced tips for devastating arrow and melee hits."
+    }
+  ],
+  "upgrades": [
+    {
+      "id": "bow_ash",
+      "category": "bow",
+      "tier": 1,
+      "name": "Hunter's Ash Bow",
+      "price": 45,
+      "svgType": "bow_ash",
+      "summary": "A straight, seasoned ash bow replacing your crooked willow stick.",
+      "statsText": "+12 Power • +14 m/s Speed • Faster Draw",
+      "effects": { "bowTier": 1, "damage": 12, "speed": 14, "drawSpeed": 0.28, "spreadMult": 0.80 }
+    },
+    {
+      "id": "bow_recurve",
+      "category": "bow",
+      "tier": 2,
+      "name": "Ranger's Recurve Bow",
+      "price": 160,
+      "svgType": "bow_recurve",
+      "summary": "Laminated walnut and horn-tipped recurve built for snap shots.",
+      "statsText": "+26 Power • +26 m/s Speed • Crisp Draw",
+      "effects": { "bowTier": 2, "damage": 26, "speed": 26, "drawSpeed": 0.50, "spreadMult": 0.65 }
+    },
+    {
+      "id": "bow_warbow",
+      "category": "bow",
+      "tier": 3,
+      "name": "Composite Warbow",
+      "price": 360,
+      "svgType": "bow_warbow",
+      "summary": "Steel-bound heavy warbow favored by veteran sharpshooters.",
+      "statsText": "+45 Power • +38 m/s Speed • Rapid Draw",
+      "effects": { "bowTier": 3, "damage": 45, "speed": 38, "drawSpeed": 0.72, "spreadMult": 0.50 }
+    },
+
+    {
+      "id": "flight_goose",
+      "category": "flight",
+      "tier": 1,
+      "name": "Goose-Feather Fletching",
+      "price": 40,
+      "svgType": "flight_1",
+      "summary": "Balanced helical feathers stabilize arrows in midair.",
+      "statsText": "+12 m/s Velocity • -28% Arrow Drop",
+      "effects": { "speed": 12, "gravityMult": 0.72 }
+    },
+    {
+      "id": "flight_bodkin",
+      "category": "flight",
+      "tier": 2,
+      "name": "Bodkin Flight Shafts",
+      "price": 140,
+      "svgType": "flight_2",
+      "summary": "Slim cedar shafts that slice through crosswinds at long range.",
+      "statsText": "+24 m/s Velocity • -50% Arrow Drop",
+      "effects": { "speed": 24, "gravityMult": 0.50 }
+    },
+    {
+      "id": "flight_windpiercer",
+      "category": "flight",
+      "tier": 3,
+      "name": "Wind-Piercer Quiver",
+      "price": 310,
+      "svgType": "flight_3",
+      "summary": "Masterwork carbon-grained shafts for flat 120m+ sniping.",
+      "statsText": "+38 m/s Velocity • -72% Arrow Drop",
+      "effects": { "speed": 38, "gravityMult": 0.28 }
+    },
+
+    {
+      "id": "acc_bracer",
+      "category": "accuracy",
+      "tier": 1,
+      "name": "Leather Bracer & Tab",
+      "price": 40,
+      "svgType": "acc_1",
+      "summary": "Clean release and wrist stability eliminate wild shots.",
+      "statsText": "-45% Bow Sway & Spread",
+      "effects": { "spreadMult": 0.55, "swayMult": 0.55 }
+    },
+    {
+      "id": "acc_sight",
+      "category": "accuracy",
+      "tier": 2,
+      "name": "Bone Sight Pin",
+      "price": 130,
+      "svgType": "acc_2",
+      "summary": "Carved aiming pin adds rangefinder drop ticks to your reticle.",
+      "statsText": "-78% Sway & Spread • Drop Guide Ticks",
+      "effects": { "spreadMult": 0.22, "swayMult": 0.22, "dropGuide": true }
+    },
+    {
+      "id": "acc_master",
+      "category": "accuracy",
+      "tier": 3,
+      "name": "Master Archer's Grip",
+      "price": 280,
+      "svgType": "acc_3",
+      "summary": "Rock-steady deadeye precision with lethal critical hits.",
+      "statsText": "Zero Sway • Pinpoint Spread • +35% Crit Bonus",
+      "effects": { "spreadMult": 0.05, "swayMult": 0.04, "critBonus": 0.35, "dropGuide": true }
+    },
+
+    {
+      "id": "focus_breath",
+      "category": "focus",
+      "tier": 1,
+      "name": "Hunter's Breath (Slow-Mo I)",
+      "price": 65,
+      "svgType": "focus_1",
+      "summary": "Steady your pulse while drawing to slow time and zoom in.",
+      "statsText": "0.62× Time Speed • 1.35× Draw Zoom (Unlimited)",
+      "effects": { "slowMo": 0.62, "drawZoom": 1.35 }
+    },
+    {
+      "id": "focus_hawkeye",
+      "category": "focus",
+      "tier": 2,
+      "name": "Hawk-Eye Focus (Slow-Mo II)",
+      "price": 180,
+      "svgType": "focus_2",
+      "summary": "Sharpened instincts freeze fast targets mid-stride.",
+      "statsText": "0.42× Time Speed • 1.75× Draw Zoom (Unlimited)",
+      "effects": { "slowMo": 0.42, "drawZoom": 1.75 }
+    },
+    {
+      "id": "focus_trance",
+      "category": "focus",
+      "tier": 3,
+      "name": "Still-World Trance (Slow-Mo III)",
+      "price": 340,
+      "svgType": "focus_3",
+      "summary": "The world crawls to a whisper while your arrow waits.",
+      "statsText": "0.24× Time Speed • 2.25× Draw Zoom (Unlimited)",
+      "effects": { "slowMo": 0.24, "drawZoom": 2.25 }
+    },
+
+    {
+      "id": "pow_iron",
+      "category": "power",
+      "tier": 1,
+      "name": "Iron Broadheads",
+      "price": 50,
+      "svgType": "pow_1",
+      "summary": "Forged iron tips bite deep into hides and leather armor.",
+      "statsText": "+16 Arrow Damage • +8 Melee Bash",
+      "effects": { "damage": 16, "meleeDamage": 8 }
+    },
+    {
+      "id": "pow_steel",
+      "category": "power",
+      "tier": 2,
+      "name": "Barbed Steel Heads",
+      "price": 155,
+      "svgType": "pow_2",
+      "summary": "Heavy steel barbs punch through brigand mail with ease.",
+      "statsText": "+34 Arrow Damage • +16 Melee Bash",
+      "effects": { "damage": 34, "meleeDamage": 16 }
+    },
+    {
+      "id": "pow_tempered",
+      "category": "power",
+      "tier": 3,
+      "name": "Serrated Tempered Heads",
+      "price": 330,
+      "svgType": "pow_3",
+      "summary": "Razor-edged masterwork heads capable of felling armored foes in one clean hit.",
+      "statsText": "+58 Arrow Damage • +26 Melee Bash",
+      "effects": { "damage": 58, "meleeDamage": 26 }
+    }
+  ],
+  "consumables": [
+    {
+      "id": "tonic",
+      "name": "Fletcher's Healing Tonic",
+      "price": 30,
+      "heal": 65,
+      "desc": "Restores 65 HP immediately when pressed [H]."
+    }
+  ]
+}

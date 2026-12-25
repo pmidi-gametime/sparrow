@@ -1,0 +1,4240 @@
+// SPARROW — Open-World 3D Archery RPG (Built on MYMA 3D WebGL Framework)
+import {
+  createDefaultState, loadSlot, saveSlot, eraseSlot, migrateSave,
+  computeBowStats, getAlignmentInfo, isTownsHostile, isGoodNpcRefusing,
+  POINT_OF_NO_RETURN_COUNT,
+} from "./state.js";
+import { loadGlbMesh } from "./glbLoader.js?v=45";
+import { renderArcheryShopModal } from "./shopUI.js";
+import {
+  createCombatState, buildBowViewmodel, addAnimalMesh, addTreeTargetMesh,
+  addArrowMesh, segmentHitsSphere, makeEnemyEntity,
+} from "./combat.js";
+
+const canvas = document.getElementById("glCanvas");
+canvas.tabIndex = 0;
+canvas.style.outline = "none";
+const gl = canvas.getContext("webgl", { antialias: true });
+if (!gl) {
+  alert("WebGL is required for SPARROW.");
+  throw new Error("WebGL unavailable");
+}
+
+// Load Sparrow Data
+const [UPGRADES, NPCS, MISSIONS] = await Promise.all([
+  fetch("./data/upgrades.json").then((r) => r.json()),
+  fetch("./data/npcs.json").then((r) => r.json()),
+  fetch("./data/missions.json").then((r) => r.json()),
+]);
+
+let state = createDefaultState(1);
+let isTestBenchMode = false;
+const combat = createCombatState();
+
+function autoSave() {
+  if (isTestBenchMode) return;
+  state.player.x = player.x;
+  state.player.z = player.z;
+  state.player.yaw = player.yaw;
+  state.timeOfDay.phase = player.isNight ? "NIGHT" : "DAY";
+  state.timeOfDay.cycleSec = player.cycleSec;
+  state.saveSlot = state.saveSlot || 1;
+  saveSlot(state);
+}
+
+// ---------------------------------------------------------------------------
+// Settings & Rebindable Controls
+// ---------------------------------------------------------------------------
+const DEFAULT_SETTINGS = {
+  invertY: false,
+  headBob: true,
+  audio: true,
+  sensitivity: 1.0,
+  fov: 68,
+  keys: {
+    forward: "w",
+    back: "s",
+    left: "a",
+    right: "d",
+    jog: "shift",
+    jump: " ",
+    bow: "mouse2",
+    melee: "mouse0",
+    zoom: "z",
+    interact: "e",
+    heal: "h",
+    cloak: "q",
+    cancel: "r",
+    lantern: "l",
+    time: "t",
+    menu: "escape",
+  },
+};
+
+function loadSettings() {
+  try {
+    const raw = localStorage.getItem("sparrow_settings_v2");
+    if (!raw) return structuredClone(DEFAULT_SETTINGS);
+    const parsed = JSON.parse(raw);
+    return { ...DEFAULT_SETTINGS, ...parsed, keys: { ...DEFAULT_SETTINGS.keys, ...(parsed.keys || {}) } };
+  } catch {
+    return structuredClone(DEFAULT_SETTINGS);
+  }
+}
+let settings = loadSettings();
+function saveSettings() {
+  try { localStorage.setItem("sparrow_settings_v2", JSON.stringify(settings)); } catch {}
+}
+
+// ---------------------------------------------------------------------------
+// UI Refs
+// ---------------------------------------------------------------------------
+const npcLabelLayer = document.getElementById("npcLabelLayer");
+const worldPopupLayer = document.getElementById("worldPopupLayer");
+const fadeOverlay = document.getElementById("fadeOverlay");
+const damageVignette = document.getElementById("damageVignette");
+const cloakVignette = document.getElementById("cloakVignette");
+const slowMoVignette = document.getElementById("slowMoVignette");
+const startOverlay = document.getElementById("startOverlay");
+const saveSlotsContainer = document.getElementById("saveSlotsContainer");
+const titleSettingsBtn = document.getElementById("titleSettingsBtn");
+const hudEl = document.getElementById("hud");
+const openTestBenchBtn = document.getElementById("openTestBenchBtn");
+const testBenchModal = document.getElementById("testBenchModal");
+const closeTestBenchBtn = document.getElementById("closeTestBenchBtn");
+const testBenchGrid = document.getElementById("testBenchGrid");
+
+const headingReadout = document.getElementById("headingReadout");
+const compassTarget = document.getElementById("compassTarget");
+const pirateDial = document.getElementById("pirateDial");
+const pirateMissionNeedle = document.getElementById("pirateMissionNeedle");
+const pirateWaypointNeedle = document.getElementById("pirateWaypointNeedle");
+const compassFocusLabel = document.getElementById("compassFocusLabel");
+const compassTrack = document.getElementById("compassTrack");
+const crosshairDist = document.getElementById("crosshairDist");
+const telescopeOverlay = document.getElementById("telescopeOverlay");
+const clearWaypointBtn = document.getElementById("clearWaypointBtn");
+const regionNameEl = document.getElementById("regionName");
+const timePhasePill = document.getElementById("timePhasePill");
+const altitudeReadout = document.getElementById("altitudeReadout");
+const coinReadout = document.getElementById("coinReadout");
+const alignBadge = document.getElementById("alignBadge");
+const hpFill = document.getElementById("hpFill");
+const hpText = document.getElementById("hpText");
+const healBtn = document.getElementById("healBtn");
+const healStock = document.getElementById("healStock");
+const cloakPill = document.getElementById("cloakPill");
+const cloakText = document.getElementById("cloakText");
+const missionStatusBox = document.getElementById("missionStatusBox");
+
+const bowReticle = document.getElementById("bowReticle");
+const dropTicks = document.getElementById("dropTicks");
+const hitMarkerEl = document.getElementById("hitMarkerEl");
+const hitLabelEl = document.getElementById("hitLabelEl");
+const bowDrawBar = document.getElementById("bowDrawBar");
+const bowDrawFill = document.getElementById("bowDrawFill");
+const bowNameTag = document.getElementById("bowNameTag");
+const railBanner = document.getElementById("railBanner");
+const railStepTag = document.getElementById("railStepTag");
+const railMainText = document.getElementById("railMainText");
+const railSubText = document.getElementById("railSubText");
+
+const interactPrompt = document.getElementById("interactPrompt");
+const lanternBtn = document.getElementById("lanternBtn");
+const lanternStateEl = document.getElementById("lanternState");
+const timeBtn = document.getElementById("timeBtn");
+const timeStateEl = document.getElementById("timeState");
+const menuBtn = document.getElementById("menuBtn");
+const controlsLegend = document.getElementById("controlsLegend");
+const hudKeyLantern = document.getElementById("hudKeyLantern");
+const hudKeyTime = document.getElementById("hudKeyTime");
+const hudKeyMenu = document.getElementById("hudKeyMenu");
+const toastContainer = document.getElementById("toastContainer");
+
+const tutorialModal = document.getElementById("tutorialModal");
+const tutEyebrow = document.getElementById("tutEyebrow");
+const tutTitle = document.getElementById("tutTitle");
+const tutBody = document.getElementById("tutBody");
+const tutActions = document.getElementById("tutActions");
+
+const shopModal = document.getElementById("shopModal");
+const shopContainer = document.getElementById("shopContainer");
+
+const dialogueOverlay = document.getElementById("dialogueOverlay");
+const dlgNameplate = document.getElementById("dlgNameplate");
+const dlgText = document.getElementById("dlgText");
+const dlgChoices = document.getElementById("dlgChoices");
+const dlgContinue = document.getElementById("dlgContinue");
+
+const betaModal = document.getElementById("betaModal");
+const betaTitle = document.getElementById("betaTitle");
+const betaBody = document.getElementById("betaBody");
+const betaActions = document.getElementById("betaActions");
+const betaCloseBtn = document.getElementById("betaCloseBtn");
+
+const pauseOverlay = document.getElementById("pauseOverlay");
+const pauseCloseBtn = document.getElementById("pauseCloseBtn");
+const pauseTabBtns = document.querySelectorAll(".pause-tab-btn");
+const dioramaMapFrame = document.getElementById("dioramaMapFrame");
+const fastTravelList = document.getElementById("fastTravelList");
+const missionsSummary = document.getElementById("missionsSummary");
+const missionsList = document.getElementById("missionsList");
+const contactsGrid = document.getElementById("contactsGrid");
+const factionsPanel = document.getElementById("factionsPanel");
+const packSummary = document.getElementById("packSummary");
+const packList = document.getElementById("packList");
+const invertYBtn = document.getElementById("invertYBtn");
+const headBobBtn = document.getElementById("headBobBtn");
+const audioBtn = document.getElementById("audioBtn");
+const sensSlider = document.getElementById("sensSlider");
+const sensVal = document.getElementById("sensVal");
+const fovSlider = document.getElementById("fovSlider");
+const fovVal = document.getElementById("fovVal");
+const keybindList = document.getElementById("keybindList");
+const resetKeysBtn = document.getElementById("resetKeysBtn");
+
+function toast(msg) {
+  const el = document.createElement("div");
+  el.className = "toast";
+  el.textContent = msg;
+  toastContainer.appendChild(el);
+  setTimeout(() => el.remove(), 3800);
+}
+
+// ---------------------------------------------------------------------------
+// World Terrain Math (Identical 700x700m 5-Biome Shattered Ring as MYMA 3D)
+// ---------------------------------------------------------------------------
+const WORLD_SIZE = 700;
+const HALF = WORLD_SIZE / 2;
+const GRID = 180;
+const DIORAMA_SCALE = 320 / WORLD_SIZE;
+const HEIGHT_SCALE = 1.45;
+const toWorld = (dx, dz) => [dx / DIORAMA_SCALE, dz / DIORAMA_SCALE];
+
+function hash2(ix, iz) {
+  const n = Math.sin(ix * 127.1 + iz * 311.7) * 43758.5453123;
+  return n - Math.floor(n);
+}
+function smoothNoise(x, z) {
+  const ix = Math.floor(x), iz = Math.floor(z);
+  const fx = x - ix, fz = z - iz;
+  const ux = fx * fx * (3 - 2 * fx), uz = fz * fz * (3 - 2 * fz);
+  const a = hash2(ix, iz), b = hash2(ix + 1, iz);
+  const c = hash2(ix, iz + 1), d = hash2(ix + 1, iz + 1);
+  return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
+}
+function fbm(x, z, octaves = 4) {
+  let v = 0, amp = 0.5, freq = 1;
+  for (let i = 0; i < octaves; i++) {
+    v += amp * (smoothNoise(x * freq, z * freq) * 2 - 1);
+    freq *= 2.03;
+    amp *= 0.5;
+  }
+  return v;
+}
+function distToPolyline(x, z, pts, closed = false) {
+  let minD = Infinity;
+  const n = closed ? pts.length : pts.length - 1;
+  for (let i = 0; i < n; i++) {
+    const [ax, az] = pts[i];
+    const [bx, bz] = pts[(i + 1) % pts.length];
+    const dx = bx - ax, dz = bz - az;
+    const len2 = dx * dx + dz * dz || 1;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / len2));
+    const d = Math.hypot(x - (ax + dx * t), z - (az + dz * t));
+    if (d < minD) minD = d;
+  }
+  return minD;
+}
+
+const RING_LOOP = [
+  [0, 78], [-32, 62], [-62, 26], [-84, -8], [-54, -36],
+  [-14, -46], [22, -46], [46, -42], [46, -12], [44, 24],
+  [54, 58], [28, 76],
+];
+
+function ringRoadDistD(dx, dz) {
+  const dRing = distToPolyline(dx, dz, RING_LOOP, true);
+  const dSouthSpoke = dz > 24 && dz < 114 ? Math.abs(dx - Math.sin(dz * 0.04) * 5) : 999;
+  const dNorthSpoke = dz < -24 && dz > -126 ? Math.abs(dx - Math.sin(dz * 0.045) * 4) : 999;
+  const dWestSpoke = dx < -76 && dx > -128 ? Math.abs(dz - (-18 + Math.sin(dx * 0.05) * 4)) : 999;
+  const dCanopySpoke = dx > 54 && dx < 120 && dz > 56 && dz < 112 ? Math.abs((dx - 54) - (dz - 56)) * 0.707 : 999;
+  return Math.min(dRing, dSouthSpoke, dNorthSpoke, dWestSpoke, dCanopySpoke);
+}
+
+function getBiomeWeightsD(dx, dz) {
+  const dCrater = Math.hypot(dx, dz);
+  const wFrostLat = Math.max(0, Math.min(1, (-42 - dz) / 42));
+  const wFrostLon = Math.max(0, 1 - Math.abs(dx) / 68);
+  const wFrost = wFrostLat * wFrostLon;
+  const wSun = Math.max(0, Math.min(1, (-42 - dx) / 44)) * (1 - wFrost * 0.85);
+  const wMire = Math.max(0, Math.min(1, (dx - 42) / 40)) * Math.max(0, Math.min(1, (36 - dz) / 42)) * (1 - wFrost * 0.85);
+  const wCanopy = Math.max(0, Math.min(1, (dx - 34) / 42)) * Math.max(0, Math.min(1, (dz - 20) / 40));
+  const wOak = Math.max(0, 1 - Math.max(wFrost, wSun, wMire, wCanopy));
+  return { dCrater, wFrost, wSun, wMire, wCanopy, wOak };
+}
+
+function getHeight(wx, wz) {
+  const x = wx * DIORAMA_SCALE, z = wz * DIORAMA_SCALE;
+  const { dCrater, wFrost, wSun, wMire, wCanopy } = getBiomeWeightsD(x, z);
+  let h = 2.8 + fbm(x * 0.018, z * 0.018, 4) * 5.2 + fbm(x * 0.055, z * 0.055, 2) * 1.1;
+
+  const dOakVillage = Math.hypot(x, z - 80);
+  if (dOakVillage < 24) { const t = 1 - dOakVillage / 24; h = h * (1 - t * 0.8) + 3.2 * (t * 0.8); }
+  const dOakRim = Math.hypot(x, z - 114);
+  if (dOakRim < 18) { const t = 1 - dOakRim / 18; h = h * (1 - t * 0.8) + 3.6 * (t * 0.8); }
+  const dOakPond = Math.hypot(x + 38, z - 92);
+  if (dOakPond < 13) { const t = 1 - dOakPond / 13; h = h * (1 - t * 0.85) + 0.2 * (t * 0.85); }
+
+  if (wFrost > 0) {
+    const ridge = 1 - Math.abs(fbm(x * 0.025 + 2.1, z * 0.025 - 1.4, 4));
+    const passCarve = Math.exp(-Math.pow(x / 18, 2));
+    h += wFrost * (11 + ridge * 32) * (1 - passCarve * 0.65);
+  }
+  const dFrostLake = Math.hypot(x + 32, z + 106);
+  if (dFrostLake < 13) { const t = 1 - dFrostLake / 13; h = h * (1 - t * 0.9) + 9.2 * (t * 0.9); }
+
+  if (wSun > 0) {
+    const mesaRaw = smoothNoise(x * 0.036 + 7, z * 0.036 + 3);
+    h += wSun * (4.0 + (Math.floor(mesaRaw * 4) / 4) * 17.5);
+  }
+  const dCistern = Math.hypot(x + 122, z - 4);
+  if (dCistern < 17) { const t = 1 - dCistern / 17; h = h * (1 - t * 0.9) + (-0.2) * (t * 0.9); }
+
+  if (wMire > 0) {
+    const islet = smoothNoise(x * 0.08 + 3, z * 0.08 - 2);
+    const basin = -0.55 + (islet > 0.65 ? (islet - 0.65) * 6 : 0);
+    h = h * (1 - wMire * 0.92) + basin * (wMire * 0.92);
+  }
+  if (wCanopy > 0) h += wCanopy * (7.5 + fbm(x * 0.03 + 5, z * 0.03 + 5, 3) * 6.5);
+
+  if (dCrater < 38) {
+    const rim = Math.exp(-Math.pow((dCrater - 27) / 5.5, 2)) * 10.5;
+    const pit = Math.max(0, 1 - dCrater / 21) * -11.5;
+    h += rim + pit;
+    if (dCrater < 14) { const flatT = 1 - dCrater / 14; h = h * (1 - flatT * 0.85) + (-7.5) * (flatT * 0.85); }
+  }
+  return h * HEIGHT_SCALE;
+}
+
+function getTerrainColor(wx, wz, hWorld, slope) {
+  const x = wx * DIORAMA_SCALE, z = wz * DIORAMA_SCALE, h = hWorld / HEIGHT_SCALE;
+  const { dCrater, wFrost, wSun, wMire, wCanopy } = getBiomeWeightsD(x, z);
+  const dRoad = ringRoadDistD(x, z);
+  if (dCrater < 18) { const g = Math.max(0, 1 - dCrater / 14); return [0.15 + g * 0.06, 0.17 + g * 0.14, 0.22 + g * 0.20]; }
+  if (dRoad < 2.8 && wMire < 0.45 && slope < 0.48) return [0.59, 0.46, 0.28];
+  if (wFrost > 0.35 || (h > 22 && z < -25)) return h > 19 && slope < 0.46 ? [0.89, 0.93, 0.98] : [0.43, 0.47, 0.54];
+  if (wSun > 0.35) return slope > 0.35 ? [0.66, 0.34, 0.20] : [0.78, 0.53, 0.31];
+  if (wMire > 0.35) return h < 0.1 ? [0.10, 0.24, 0.21] : [0.18, 0.36, 0.26];
+  if (wCanopy > 0.35) return slope > 0.42 ? [0.34, 0.36, 0.32] : [0.16, 0.38, 0.19];
+  if (slope > 0.42) return [0.42, 0.41, 0.37];
+  const n = smoothNoise(x * 0.08, z * 0.08);
+  return [0.38 + n * 0.16, 0.51 + n * 0.10, 0.24 + n * 0.05];
+}
+
+// ---------------------------------------------------------------------------
+// WebGL1 Shaders & Matrix Helpers
+// ---------------------------------------------------------------------------
+const VS_SRC = `
+  attribute vec3 aPos; attribute vec3 aNorm; attribute vec3 aColor; attribute float aEmissive;
+  uniform mat4 uProj; uniform mat4 uView; uniform mat4 uModel;
+  uniform float uWindTime; uniform float uSwayAmp;
+  varying vec3 vWorldPos; varying vec3 vNorm; varying vec3 vColor; varying float vEmissive;
+  void main() {
+    vec3 p = aPos;
+    if (uSwayAmp > 0.0) {
+      float s = sin(uWindTime * 2.1 + p.x * 0.35 + p.z * 0.28) * uSwayAmp;
+      p.x += s; p.z += s * 0.55;
+    }
+    vec4 wp = uModel * vec4(p, 1.0);
+    vWorldPos = wp.xyz;
+    vNorm = normalize((uModel * vec4(aNorm, 0.0)).xyz);
+    vColor = aColor; vEmissive = aEmissive;
+    gl_Position = uProj * uView * wp;
+  }
+`;
+const FS_SRC = `
+  precision mediump float;
+  varying vec3 vWorldPos; varying vec3 vNorm; varying vec3 vColor; varying float vEmissive;
+  uniform vec3 uCamPos; uniform vec3 uSunDir; uniform vec3 uSunColor;
+  uniform vec3 uAmbientSky; uniform vec3 uAmbientGround;
+  uniform vec3 uFogColor; uniform float uFogDensity;
+  uniform vec3 uLanternPos; uniform float uLanternStrength;
+  uniform vec3 uFirePos; uniform float uFireStrength; uniform float uAlpha;
+  uniform float uFoliageCutout;
+  uniform float uConduitY; uniform float uConduitStrength;
+  void main() {
+    if (uFoliageCutout > 0.5) {
+      vec2 cell = fract(vec2((vWorldPos.x + vWorldPos.z) * 2.4, vWorldPos.y * 2.8)) - 0.5;
+      float petal = length(vec2(cell.x * 1.15, cell.y)) + 0.08 * sin(vWorldPos.x * 9.0 + vWorldPos.z * 9.0);
+      if (petal > 0.41) discard;
+    }
+    vec3 N = normalize(vNorm);
+    float ndl = max(dot(N, normalize(uSunDir)), 0.0);
+    vec3 light = mix(uAmbientGround, uAmbientSky, N.y * 0.5 + 0.5) + uSunColor * ndl;
+    vec3 lVec = uLanternPos - vWorldPos; float lDist = length(lVec);
+    light += vec3(1.0, 0.72, 0.34) * max(dot(N, normalize(lVec)), 0.2) * (uLanternStrength / (1.0 + 0.03 * lDist + 0.008 * lDist * lDist));
+    vec3 fVec = uFirePos - vWorldPos; float fDist = length(fVec);
+    light += vec3(1.0, 0.45, 0.12) * max(dot(N, normalize(fVec)), 0.2) * (uFireStrength / (1.0 + 0.04 * fDist + 0.01 * fDist * fDist));
+    vec3 cVec = vec3(0.0, uConduitY, 0.0) - vWorldPos; float cDist = length(cVec);
+    light += vec3(0.24, 0.84, 1.0) * (uConduitStrength / (1.0 + 0.015 * cDist + 0.0022 * cDist * cDist));
+    vec3 lit = vColor * light + vColor * vEmissive;
+    float fog = 1.0 - exp(-pow(length(uCamPos - vWorldPos) * uFogDensity, 2.0));
+    gl_FragColor = vec4(mix(lit, uFogColor, clamp(fog, 0.0, 1.0)), uAlpha);
+  }
+`;
+
+function compileShader(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+const prog = gl.createProgram();
+gl.attachShader(prog, compileShader(gl.VERTEX_SHADER, VS_SRC));
+gl.attachShader(prog, compileShader(gl.FRAGMENT_SHADER, FS_SRC));
+gl.linkProgram(prog);
+gl.useProgram(prog);
+
+const loc = {
+  aPos: gl.getAttribLocation(prog, "aPos"),
+  aNorm: gl.getAttribLocation(prog, "aNorm"),
+  aColor: gl.getAttribLocation(prog, "aColor"),
+  aEmissive: gl.getAttribLocation(prog, "aEmissive"),
+  uProj: gl.getUniformLocation(prog, "uProj"),
+  uView: gl.getUniformLocation(prog, "uView"),
+  uModel: gl.getUniformLocation(prog, "uModel"),
+  uCamPos: gl.getUniformLocation(prog, "uCamPos"),
+  uSunDir: gl.getUniformLocation(prog, "uSunDir"),
+  uSunColor: gl.getUniformLocation(prog, "uSunColor"),
+  uAmbientSky: gl.getUniformLocation(prog, "uAmbientSky"),
+  uAmbientGround: gl.getUniformLocation(prog, "uAmbientGround"),
+  uFogColor: gl.getUniformLocation(prog, "uFogColor"),
+  uFogDensity: gl.getUniformLocation(prog, "uFogDensity"),
+  uLanternPos: gl.getUniformLocation(prog, "uLanternPos"),
+  uLanternStrength: gl.getUniformLocation(prog, "uLanternStrength"),
+  uFirePos: gl.getUniformLocation(prog, "uFirePos"),
+  uFireStrength: gl.getUniformLocation(prog, "uFireStrength"),
+  uAlpha: gl.getUniformLocation(prog, "uAlpha"),
+  uWindTime: gl.getUniformLocation(prog, "uWindTime"),
+  uSwayAmp: gl.getUniformLocation(prog, "uSwayAmp"),
+  uFoliageCutout: gl.getUniformLocation(prog, "uFoliageCutout"),
+  uConduitY: gl.getUniformLocation(prog, "uConduitY"),
+  uConduitStrength: gl.getUniformLocation(prog, "uConduitStrength"),
+};
+
+const MAT4_ID = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
+function mat4Character(x, y, z, yaw, sx, sy, sz, tiltZ = 0) {
+  const cy = Math.cos(yaw), syw = Math.sin(yaw);
+  const ct = Math.cos(tiltZ), st = Math.sin(tiltZ);
+  return new Float32Array([
+    cy * ct * sx, st * sx, -syw * ct * sx, 0,
+    -cy * st * sy, ct * sy, syw * st * sy, 0,
+    syw * sz, 0, cy * sz, 0,
+    x, y, z, 1,
+  ]);
+}
+
+// ---------------------------------------------------------------------------
+// 3D GLB Character & Structure Assets (Same Art Library as MYMA 3D)
+// ---------------------------------------------------------------------------
+const MODEL_FILES = {
+  wizard: "./assets/models/wizard.glb",
+  wizardus_maximus: "./assets/models/wizardus_maximus.glb",
+  farmer: "./assets/models/farmer.glb",
+  adventurer: "./assets/models/adventurer.glb",
+  viking: "./assets/models/viking.glb",
+  vapor_knight: "./assets/models/vapor_knight.glb",
+  soldier: "./assets/models/soldier.glb",
+  manaos_soldier: "./assets/models/manaos_soldier.glb",
+  witch: "./assets/models/witch.glb",
+  pm_wizard: "./assets/models/pm_wizard.glb",
+  tariq_templar: "./assets/models/tariq_templar.glb",
+  man_long_sleeves: "./assets/models/man_long_sleeves.glb",
+  mask_woman: "./assets/models/mask_woman.glb",
+  swat: "./assets/models/swat.glb",
+  evil_wizard: "./assets/models/evil_wizard.glb",
+  hooded_stranger: "./assets/models/hooded_stranger.glb",
+  scifi_char: "./assets/models/scifi_char.glb",
+  pyresorcerer: "./assets/models/pyresorcerer.glb",
+  hooded_adventurer: "./assets/models/hooded_adventurer.glb",
+  cloaked_assassin: "./assets/models/cloaked_assassin.glb",
+  tribal_man: "./assets/models/tribal_man.glb",
+  ghoul: "./assets/models/ghoul.glb",
+  rigged_robot: "./assets/models/rigged_robot.glb",
+  eye_cleric: "./assets/models/eye_cleric.glb",
+  eye_fighter: "./assets/models/eye_fighter.glb",
+  eye_summoner: "./assets/models/eye_summoner.glb",
+  hotdog_man: "./assets/models/hotdog_man.glb",
+};
+const MODEL_HEIGHT_MULT = {
+  tariq_templar: 1.24, witch: 1.12, wizardus_maximus: 1.12, wizard: 1.10,
+  eye_cleric: 1.12, eye_summoner: 1.12, hooded_stranger: 1.06,
+};
+const VILLAGER_MODELS = [
+  "man_long_sleeves", "soldier", "manaos_soldier", "pm_wizard", "scifi_char",
+  "wizard", "wizardus_maximus", "swat", "eye_fighter", "ghoul",
+  "rigged_robot", "hotdog_man",
+];
+const GLB_CACHE = {};
+
+const STRUCT_FILES = {
+  house_medieval: ["./assets/structures/house_medieval.glb", 7.8],
+  tavern:         ["./assets/structures/tavern.glb",         9.6],
+  windmill:       ["./assets/structures/windmill.glb",      13.5],
+  fort_castle:    ["./assets/structures/fort_castle.glb",   16.0],
+  watchtower:     ["./assets/structures/watchtower.glb",    13.5],
+  desert_house:   ["./assets/structures/desert_house.glb",   6.8],
+  tent_bazaar:    ["./assets/structures/tent_bazaar.glb",    4.6],
+  swamp_hut:      ["./assets/structures/swamp_hut.glb",      6.4],
+  treehouse:      ["./assets/structures/treehouse.glb",     14.5],
+  market_stall:   ["./assets/structures/market_stall.glb",   3.9],
+  wagon_cart:     ["./assets/structures/wagon_cart.glb",     3.3],
+  well:           ["./assets/structures/well.glb",           3.4],
+  crates:         ["./assets/structures/crates.glb",         1.6],
+  chest:          ["./assets/structures/chest.glb",          1.4],
+  shrine:         ["./assets/structures/shrine.glb",         6.4],
+  campfire:       ["./assets/structures/campfire.glb",       1.5],
+  anvil_forge:    ["./assets/structures/anvil_forge.glb",    1.7],
+};
+const STRUCT_CACHE = {};
+
+(async function runGlbQueue() {
+  const priorityChars = ["farmer", "man_long_sleeves", "hooded_stranger", "adventurer", "soldier", "evil_wizard", "viking"];
+  const priorityStructs = ["tavern", "windmill", "house_medieval", "market_stall", "well", "campfire", "wagon_cart"];
+  const jobs = [];
+  for (const k of priorityStructs) {
+    const [url, th] = STRUCT_FILES[k];
+    jobs.push(() => loadGlbMesh(gl, url, th, "idle", true).then((m) => { STRUCT_CACHE[k] = m; }));
+  }
+  for (const k of priorityChars) {
+    jobs.push(() => loadGlbMesh(gl, MODEL_FILES[k], 2.85 * (MODEL_HEIGHT_MULT[k] || 1.0)).then((m) => { GLB_CACHE[k] = m; }));
+  }
+  for (const [k, [url, th]] of Object.entries(STRUCT_FILES)) {
+    if (!priorityStructs.includes(k)) jobs.push(() => loadGlbMesh(gl, url, th, "idle", true).then((m) => { STRUCT_CACHE[k] = m; }));
+  }
+  for (const [k, url] of Object.entries(MODEL_FILES)) {
+    if (!priorityChars.includes(k)) jobs.push(() => loadGlbMesh(gl, url, 2.85 * (MODEL_HEIGHT_MULT[k] || 1.0)).then((m) => { GLB_CACHE[k] = m; }));
+  }
+  for (const job of jobs) {
+    try { await job(); } catch (e) { console.warn("GLB load failed:", e); }
+    await new Promise((r) => setTimeout(r, 16));
+  }
+})();
+
+const WORLD_STRUCTURES = (() => {
+  const specs = [
+    // Oakhaven (Plains) + Archery Shop Stall
+    { key: "wagon_cart",     dx: -6,   dz: 110, yaw: 0.4,  scale: 1.05, colR: 2.2 },
+    { key: "tavern",         dx: 0,    dz: 78,  yaw: 0.0,  scale: 1.0,  colR: 5.2 },
+    { key: "windmill",       dx: -16,  dz: 72,  yaw: 0.6,  scale: 1.0,  colR: 3.8 },
+    { key: "well",           dx: 6,    dz: 84,  yaw: 0.2,  scale: 1.0,  colR: 1.6 },
+    { key: "house_medieval", dx: 18,   dz: 84,  yaw: -0.9, scale: 0.95, colR: 4.2 },
+    { key: "house_medieval", dx: 22,   dz: 68,  yaw: -1.4, scale: 1.0,  colR: 4.2 },
+    { key: "house_medieval", dx: -14,  dz: 88,  yaw: 1.1,  scale: 0.92, colR: 4.2 },
+    { key: "house_medieval", dx: -24,  dz: 76,  yaw: 1.5,  scale: 1.0,  colR: 4.2 },
+    { key: "house_medieval", dx: 8,    dz: 64,  yaw: 2.9,  scale: 0.90, colR: 4.0 },
+    { key: "market_stall",   dx: 12,   dz: 77,  yaw: -0.6, scale: 1.05, colR: 2.0 }, // Oakhaven Archery Shop
+    { key: "market_stall",   dx: -8,   dz: 79,  yaw: 0.8,  scale: 1.0,  colR: 2.0 },
+    { key: "market_stall",   dx: 4,    dz: 90,  yaw: 3.1,  scale: 1.0,  colR: 2.0 },
+    { key: "wagon_cart",     dx: 15,   dz: 72,  yaw: 1.2,  scale: 1.0,  colR: 2.2 },
+    { key: "crates",         dx: 17,   dz: 75,  yaw: 0.3,  scale: 1.0,  colR: 0 },
+    { key: "campfire",       dx: 2,    dz: 87,  yaw: 0.0,  scale: 1.0,  colR: 0, isHealFire: true, village: "Oakhaven" },
+
+    // Frostspire (Mountains)
+    { key: "fort_castle",    dx: 0,    dz: -124, yaw: 0.0, scale: 1.0,  colR: 7.5 },
+    { key: "watchtower",     dx: -18,  dz: -116, yaw: 0.4, scale: 1.0,  colR: 3.2 },
+    { key: "watchtower",     dx: 18,   dz: -114, yaw: -0.4,scale: 1.0,  colR: 3.2 },
+    { key: "watchtower",     dx: 0,    dz: -78,  yaw: 0.0, scale: 1.0,  colR: 3.2 },
+    { key: "house_medieval", dx: -14,  dz: -102, yaw: 0.9, scale: 0.92, colR: 4.0 },
+    { key: "house_medieval", dx: 14,   dz: -104, yaw: -0.8,scale: 0.92, colR: 4.0 },
+    { key: "house_medieval", dx: -26,  dz: -108, yaw: 1.2, scale: 0.88, colR: 4.0 },
+    { key: "anvil_forge",    dx: 17,   dz: -119, yaw: -0.5,scale: 1.1,  colR: 1.4 },
+    { key: "crates",         dx: 18,   dz: -120, yaw: 0.7, scale: 1.0,  colR: 0 },
+    { key: "campfire",       dx: 4,    dz: -112, yaw: 0.0, scale: 1.1,  colR: 0, isHealFire: true, village: "Frostspire" },
+
+    // Sunreach (Desert)
+    { key: "desert_house",   dx: -124, dz: -18, yaw: 0.5,  scale: 1.15, colR: 5.0 },
+    { key: "desert_house",   dx: -118, dz: -4,  yaw: 1.2,  scale: 0.95, colR: 4.2 },
+    { key: "desert_house",   dx: -106, dz: -26, yaw: -0.4, scale: 0.90, colR: 4.0 },
+    { key: "desert_house",   dx: -126, dz: 6,   yaw: 1.7,  scale: 0.95, colR: 4.2 },
+    { key: "desert_house",   dx: -96,  dz: -24, yaw: -0.9, scale: 0.88, colR: 4.0 },
+    { key: "tent_bazaar",    dx: -98,  dz: -12, yaw: 0.3,  scale: 1.05, colR: 2.4 },
+    { key: "tent_bazaar",    dx: -104, dz: -8,  yaw: 1.4,  scale: 1.0,  colR: 2.4 },
+    { key: "tent_bazaar",    dx: -94,  dz: -4,  yaw: -0.8, scale: 1.0,  colR: 2.4 },
+    { key: "tent_bazaar",    dx: -112, dz: -14, yaw: 2.1,  scale: 1.0,  colR: 2.4 },
+    { key: "market_stall",   dx: -100, dz: -16, yaw: 0.9,  scale: 1.0,  colR: 2.0 },
+    { key: "market_stall",   dx: -108, dz: -2,  yaw: -1.1, scale: 1.0,  colR: 2.0 },
+    { key: "well",           dx: -110, dz: 4,   yaw: 0.0,  scale: 1.05, colR: 1.6 },
+    { key: "wagon_cart",     dx: -92,  dz: -14, yaw: 0.5,  scale: 1.0,  colR: 2.2 },
+    { key: "campfire",       dx: -106, dz: -12, yaw: 0.0,  scale: 1.0,  colR: 0, isHealFire: true, village: "Sunreach" },
+
+    // Mirehollow (Swamp)
+    { key: "swamp_hut",      dx: 116,  dz: -24, yaw: -0.6, scale: 1.15, colR: 4.2 },
+    { key: "swamp_hut",      dx: 124,  dz: -34, yaw: -1.1, scale: 0.95, colR: 3.8 },
+    { key: "swamp_hut",      dx: 84,   dz: -16, yaw: 0.8,  scale: 0.95, colR: 3.8 },
+    { key: "swamp_hut",      dx: 98,   dz: -28, yaw: 0.2,  scale: 0.92, colR: 3.8 },
+    { key: "swamp_hut",      dx: 72,   dz: -14, yaw: 1.4,  scale: 0.88, colR: 3.6 },
+    { key: "crates",         dx: 110,  dz: -20, yaw: 0.5,  scale: 1.0,  colR: 0 },
+    { key: "campfire",       dx: 102,  dz: -22, yaw: 0.0,  scale: 1.0,  colR: 0, isHealFire: true, village: "Mirehollow" },
+    { key: "shrine",         dx: 126,  dz: -58, yaw: 0.3,  scale: 1.0,  colR: 3.2 },
+
+    // Verdant Canopy (Forest)
+    { key: "treehouse",      dx: 118,  dz: 108, yaw: -0.7, scale: 1.10, colR: 4.2 },
+    { key: "treehouse",      dx: 104,  dz: 112, yaw: 0.8,  scale: 0.95, colR: 3.8 },
+    { key: "treehouse",      dx: 126,  dz: 96,  yaw: -1.4, scale: 0.95, colR: 3.8 },
+    { key: "treehouse",      dx: 110,  dz: 88,  yaw: 0.4,  scale: 0.90, colR: 3.6 },
+    { key: "watchtower",     dx: 92,   dz: 86,  yaw: -0.5, scale: 0.95, colR: 3.0 },
+    { key: "shrine",         dx: 108,  dz: 96,  yaw: 1.1,  scale: 0.95, colR: 3.0 },
+    { key: "campfire",       dx: 114,  dz: 100, yaw: 0.0,  scale: 1.0,  colR: 0, isHealFire: true, village: "Verdant Canopy" },
+
+    // Outlaw Ridge Safe Camp (for Evil Respawn!)
+    { key: "tent_bazaar",    dx: 44,   dz: 32,  yaw: 0.7,  scale: 0.95, colR: 2.2 },
+    { key: "campfire",       dx: 46,   dz: 35,  yaw: 0.0,  scale: 1.0,  colR: 0, isHealFire: true, village: "Outlaw Ridge Camp" },
+
+    // Road Landmarks
+    { key: "shrine",         dx: 38,   dz: 52,  yaw: 0.5,  scale: 0.90, colR: 2.8 },
+    { key: "wagon_cart",     dx: -34,  dz: 66,  yaw: 0.8,  scale: 1.0,  colR: 2.2 },
+    { key: "wagon_cart",     dx: -72,  dz: 12,  yaw: -0.5, scale: 1.0,  colR: 2.2 },
+  ];
+  return specs.map((s) => {
+    const [wx, wz] = toWorld(s.dx, s.dz);
+    return { ...s, wx, wy: getHeight(wx, wz), wz };
+  });
+})();
+
+const CAMPFIRES = WORLD_STRUCTURES.filter((s) => s.isHealFire);
+
+// ---------------------------------------------------------------------------
+// Mesh Builder
+// ---------------------------------------------------------------------------
+class MeshBuilder {
+  constructor() { this.pos = []; this.norm = []; this.col = []; this.em = []; }
+  pushTri(p1, p2, p3, color, emissive = 0, customNorm = null) {
+    let nx, ny, nz;
+    if (customNorm) { [nx, ny, nz] = customNorm; }
+    else {
+      const ux = p2[0]-p1[0], uy = p2[1]-p1[1], uz = p2[2]-p1[2];
+      const vx = p3[0]-p1[0], vy = p3[1]-p1[1], vz = p3[2]-p1[2];
+      nx = uy*vz - uz*vy; ny = uz*vx - ux*vz; nz = ux*vy - uy*vx;
+      const len = Math.hypot(nx, ny, nz) || 1;
+      nx /= len; ny /= len; nz /= len;
+    }
+    for (const p of [p1, p2, p3]) {
+      this.pos.push(p[0], p[1], p[2]);
+      this.norm.push(nx, ny, nz);
+      this.col.push(color[0], color[1], color[2]);
+      this.em.push(emissive);
+    }
+  }
+  addBox(cx, cy, cz, sx, sy, sz, color, emissive = 0, rotY = 0) {
+    const hx = sx/2, hy = sy/2, hz = sz/2, c = Math.cos(rotY), s = Math.sin(rotY);
+    const pt = (lx, ly, lz) => [cx + lx*c - lz*s, cy + ly, cz + lx*s + lz*c];
+    const v = [pt(-hx,-hy,hz), pt(hx,-hy,hz), pt(hx,hy,hz), pt(-hx,hy,hz), pt(-hx,-hy,-hz), pt(hx,-hy,-hz), pt(hx,hy,-hz), pt(-hx,hy,-hz)];
+    for (const [a,b,d,e] of [[0,1,2,3],[5,4,7,6],[4,0,3,7],[1,5,6,2],[3,2,6,7],[4,5,1,0]]) {
+      this.pushTri(v[a], v[b], v[d], color, emissive);
+      this.pushTri(v[a], v[d], v[e], color, emissive);
+    }
+  }
+  addPyramid(cx, baseY, cz, radius, height, sides, color, emissive = 0) {
+    const tip = [cx, baseY + height, cz];
+    for (let i = 0; i < sides; i++) {
+      const a0 = (i/sides)*Math.PI*2, a1 = ((i+1)/sides)*Math.PI*2;
+      this.pushTri([cx+Math.cos(a0)*radius, baseY, cz+Math.sin(a0)*radius], tip, [cx+Math.cos(a1)*radius, baseY, cz+Math.sin(a1)*radius], color, emissive);
+    }
+  }
+  addDisc(cx, y, cz, rx, rz, segs, color, emissive = 0) {
+    const center = [cx, y, cz];
+    for (let i = 0; i < segs; i++) {
+      const a0 = (i/segs)*Math.PI*2, a1 = ((i+1)/segs)*Math.PI*2;
+      this.pushTri(center, [cx+Math.cos(a1)*rx, y, cz+Math.sin(a1)*rz], [cx+Math.cos(a0)*rx, y, cz+Math.sin(a0)*rz], color, emissive, [0,1,0]);
+    }
+  }
+  addSphere(cx, cy, cz, rx, ry, rz, color, emissive = 0) {
+    const segs = 10, rings = 6;
+    for (let ir = 0; ir < rings; ir++) {
+      const p0 = -Math.PI * 0.5 + (ir / rings) * Math.PI;
+      const p1 = -Math.PI * 0.5 + ((ir + 1) / rings) * Math.PI;
+      const cp0 = Math.cos(p0), sp0 = Math.sin(p0), cp1 = Math.cos(p1), sp1 = Math.sin(p1);
+      for (let i = 0; i < segs; i++) {
+        const a0 = (i / segs) * Math.PI * 2, a1 = ((i + 1) / segs) * Math.PI * 2;
+        const v00 = [cx + Math.cos(a0)*cp0*rx, cy + sp0*ry, cz + Math.sin(a0)*cp0*rz];
+        const v10 = [cx + Math.cos(a1)*cp0*rx, cy + sp0*ry, cz + Math.sin(a1)*cp0*rz];
+        const v01 = [cx + Math.cos(a0)*cp1*rx, cy + sp1*ry, cz + Math.sin(a0)*cp1*rz];
+        const v11 = [cx + Math.cos(a1)*cp1*rx, cy + sp1*ry, cz + Math.sin(a1)*cp1*rz];
+        if (ir < rings - 1) this.pushTri(v00, v01, v11, color, emissive);
+        if (ir > 0) this.pushTri(v00, v11, v10, color, emissive);
+      }
+    }
+  }
+  upload() {
+    const make = (arr) => {
+      const b = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, b);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW);
+      return b;
+    };
+    return { count: this.pos.length / 3, pos: make(this.pos), norm: make(this.norm), col: make(this.col), em: make(this.em) };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// World Static Meshes (Terrain, Groves, Water, Stars, Foliage)
+// ---------------------------------------------------------------------------
+function addMangroveTree(mb, x, y, z, s) {
+  const bark = [0.24, 0.17, 0.12];
+  for (let r = 0; r < 4; r++) {
+    const a = (r / 4) * Math.PI * 2 + x * 0.1;
+    mb.addBox(x + Math.cos(a) * 1.4 * s, y + 1.4 * s, z + Math.sin(a) * 1.4 * s, 0.4 * s, 3.0 * s, 0.4 * s, bark, 0, a);
+  }
+  mb.addBox(x, y + 3.4 * s, z, 0.85 * s, 2.8 * s, 0.85 * s, bark);
+  mb.addPyramid(x, y + 4.2 * s, z, 3.4 * s, 3.2 * s, 7, [0.14, 0.34, 0.20]);
+  mb.addBox(x + 0.8 * s, y + 1.2 * s, z + 0.5 * s, 0.35 * s, 0.35 * s, 0.35 * s, [0.25, 0.92, 0.88], 0.85);
+}
+
+function buildWorldMesh() {
+  const mb = new MeshBuilder();
+  const step = WORLD_SIZE / GRID;
+  const heights = Array.from({ length: GRID + 1 }, (_, iz) =>
+    Array.from({ length: GRID + 1 }, (_, ix) => getHeight(-HALF + ix * step, -HALF + iz * step))
+  );
+  const normals = Array.from({ length: GRID + 1 }, (_, iz) =>
+    Array.from({ length: GRID + 1 }, (_, ix) => {
+      const hl = heights[iz][Math.max(0, ix - 1)], hr = heights[iz][Math.min(GRID, ix + 1)];
+      const hd = heights[Math.max(0, iz - 1)][ix], hu = heights[Math.min(GRID, iz + 1)][ix];
+      const nx = hl - hr, ny = 2 * step, nz = hd - hu;
+      const len = Math.hypot(nx, ny, nz) || 1;
+      return [nx / len, ny / len, nz / len];
+    })
+  );
+
+  for (let iz = 0; iz < GRID; iz++) {
+    for (let ix = 0; ix < GRID; ix++) {
+      const x0 = -HALF + ix * step, z0 = -HALF + iz * step, x1 = x0 + step, z1 = z0 + step;
+      const h00 = heights[iz][ix], h10 = heights[iz][ix + 1], h01 = heights[iz + 1][ix], h11 = heights[iz + 1][ix + 1];
+      const slope = 1 - normals[iz][ix][1];
+      const col = getTerrainColor(x0 + step * 0.5, z0 + step * 0.5, (h00 + h11) * 0.5, slope);
+      const em = Math.hypot(x0 * DIORAMA_SCALE, z0 * DIORAMA_SCALE) < 13 ? 0.08 : 0;
+      mb.pushTri([x0, h00, z0], [x0, h01, z1], [x1, h11, z1], col, em, normals[iz][ix]);
+      mb.pushTri([x0, h00, z0], [x1, h11, z1], [x1, h10, z0], col, em, normals[iz][ix]);
+    }
+  }
+
+  // Archery Shop Target Boards near Oakhaven Fletcher so the shop looks unmistakable!
+  const [stX, stZ] = toWorld(14, 78);
+  const stY = getHeight(stX, stZ);
+  mb.addBox(stX, stY + 1.1, stZ, 0.25, 2.2, 0.25, [0.42, 0.28, 0.16]);
+  mb.addBox(stX, stY + 1.8, stZ - 0.15, 1.5, 1.5, 0.22, [0.88, 0.80, 0.56]);
+  mb.addBox(stX, stY + 1.8, stZ - 0.27, 0.9, 0.9, 0.05, [0.85, 0.22, 0.18], 0.1);
+  mb.addBox(stX, stY + 1.8, stZ - 0.30, 0.35, 0.35, 0.05, [0.98, 0.84, 0.22], 0.25);
+
+  // Mirehollow Boardwalk & Monolith
+  for (let bx = 64; bx <= 116; bx += 3) {
+    const bz = -20 + Math.sin(bx * 0.12) * 6;
+    const [wx, wz] = toWorld(bx, bz);
+    const bY = getHeight(wx, wz) + 0.18;
+    mb.addBox(wx, bY, wz, 7.2, 0.32, 4.4, [0.45, 0.31, 0.19]);
+  }
+  const [monX, monZ] = toWorld(126, -58);
+  const monY = getHeight(monX, monZ);
+  mb.addBox(monX, monY + 4.0, monZ, 2.4, 8.0, 2.4, [0.28, 0.88, 0.84], 0.85);
+
+  for (let i = 0; i < 64; i++) {
+    const mx = 56 + hash2(i, 71) * 92, mz = -142 + hash2(i, 83) * 168;
+    if (Math.hypot(mx - 116, mz + 24) < 14) continue;
+    if (Math.abs(mz - (-20 + Math.sin(mx * 0.12) * 6)) < 5 && mx >= 62 && mx <= 120) continue;
+    if (mx < 70 && mz < -46) continue;
+    const [wx, wz] = toWorld(mx, mz);
+    addMangroveTree(mb, wx, getHeight(wx, wz) - 0.15, wz, 1.1 + hash2(i, 91) * 0.7);
+  }
+
+  // Great Conduit Stonehenge Crater
+  const craterFloorY = getHeight(0, 0), hengeR = 23;
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2, sx = Math.cos(a) * hengeR, sz = Math.sin(a) * hengeR, sy = getHeight(sx, sz);
+    const hStone = i === 3 ? 6.2 : 8.5;
+    mb.addBox(sx, sy + hStone * 0.5 - 0.3, sz, 2.8, hStone, 1.8, [0.26, 0.28, 0.33], 0, a + (i === 3 ? 0.22 : 0));
+    mb.addBox(sx * 0.93, sy + hStone * 0.52, sz * 0.93, 0.8, 2.0, 0.8, [0.28, 0.88, 1.0], 0.85, a);
+    if (i === 0 || i === 4 || i === 8) {
+      const aN = ((i + 1) / 10) * Math.PI * 2;
+      mb.addBox((sx + Math.cos(aN) * hengeR) * 0.5, sy + 8.6, (sz + Math.sin(aN) * hengeR) * 0.5, 2.2, 1.4, 15.5, [0.31, 0.33, 0.38], 0, (a + aN) * 0.5);
+    }
+  }
+  mb.addBox(0, craterFloorY + 0.9, 0, 4.5, 1.8, 4.5, [0.26, 0.28, 0.33], 0, 0.3);
+  mb.addBox(0, craterFloorY + 2.1, 0, 1.8, 1.0, 1.8, [0.42, 0.82, 1.0], 0.95, 0.3);
+
+  const [canX, canZ] = toWorld(118, 108);
+  const canY = getHeight(canX, canZ);
+  mb.addBox(canX, canY + 7, canZ, 5.5, 14, 5.5, [0.34, 0.20, 0.12]);
+  mb.addPyramid(canX, canY + 12, canZ, 12, 11, 7, [0.16, 0.44, 0.22]);
+
+  // Groves across all biomes + dense Deep Woods ring around Sparrow's starting glade (58, 100)
+  const canopyGroves = [[60, 44], [84, 52], [112, 42], [136, 56], [70, 82], [96, 74], [122, 82], [140, 106], [78, 118], [104, 128], [132, 134], [54, 102]];
+  for (let i = 0; i < 700; i++) {
+    const g = canopyGroves[i % canopyGroves.length];
+    const ang = hash2(i, 19) * Math.PI * 2;
+    const rad = Math.pow(hash2(i, 23), 0.72) * 28;
+    const dx = g[0] + Math.cos(ang) * rad, dz = g[1] + Math.sin(ang) * rad;
+    if (dx < 34 || dz < 18 || Math.hypot(dx - 118, dz - 108) < 12 || Math.hypot(dx - 60, dz - 96) < 8.5 || ringRoadDistD(dx, dz) < 5.0) continue;
+    const [wx, wz] = toWorld(dx, dz);
+    const wy = getHeight(wx, wz);
+    const s = 0.60 + Math.pow(hash2(i, 41), 1.35) * 2.0;
+    const tint = (hash2(i, 61) - 0.5) * 0.08;
+    mb.addBox(wx, wy + 1.45 * s, wz, 0.68 * s, 2.9 * s, 0.68 * s, [0.27 + tint * 0.3, 0.17, 0.10]);
+    mb.addPyramid(wx, wy + 2.5 * s, wz, 2.6 * s, 4.9 * s, 6, [0.13 + tint * 0.5, 0.37 + tint, 0.18 + tint * 0.3]);
+  }
+  // Extra lush forest ring encircling the Deep Woods Boar Glade (58, 100)
+  for (let i = 0; i < 42; i++) {
+    const a = (i / 42) * Math.PI * 2 + hash2(i, 311) * 0.18;
+    const r = 10.5 + hash2(i, 317) * 14.0;
+    const dx = 60 + Math.cos(a) * r, dz = 96 + Math.sin(a) * r;
+    const [wx, wz] = toWorld(dx, dz);
+    const wy = getHeight(wx, wz);
+    const s = 1.15 + hash2(i, 331) * 1.35;
+    mb.addBox(wx, wy + 1.5 * s, wz, 0.72 * s, 3.0 * s, 0.72 * s, [0.26, 0.16, 0.09]);
+    mb.addPyramid(wx, wy + 2.6 * s, wz, 2.7 * s, 5.2 * s, 6, [0.13, 0.36, 0.17]);
+  }
+  const plainsCopses = [[-16, 62], [22, 68], [-28, 108], [26, 106], [42, 34], [-48, 72], [44, 96], [-18, 42], [-66, 98], [-58, 48], [32, 132], [-24, 134], [48, 12], [-44, 124]];
+  for (let i = 0; i < 520; i++) {
+    const c = plainsCopses[i % plainsCopses.length];
+    const ang = hash2(i, 13) * Math.PI * 2;
+    const rad = Math.pow(hash2(i, 37), 0.7) * 26;
+    const dx = c[0] + Math.cos(ang) * rad, dz = c[1] + Math.sin(ang) * rad;
+    if ((dx > 34 && dz > 16) || (dx > 38 && dz < 32) || dx < -68) continue;
+    if (Math.hypot(dx, dz) < 33 || Math.hypot(dx + 38, dz - 92) < 14 || Math.hypot(dx, dz - 108) < 14 || ringRoadDistD(dx, dz) < 5.4) continue;
+    const [wx, wz] = toWorld(dx, dz);
+    const wy = getHeight(wx, wz);
+    if (wy > 28) continue;
+    const s = 0.55 + Math.pow(hash2(i, 53), 1.3) * 1.75;
+    const tint = (hash2(i, 67) - 0.5) * 0.08;
+    mb.addBox(wx, wy + 1.3 * s, wz, 0.62 * s, 2.6 * s, 0.62 * s, [0.30, 0.19, 0.11]);
+    mb.addPyramid(wx, wy + 2.3 * s, wz, 2.3 * s, 4.5 * s, 6, [0.16 + tint * 0.4, 0.39 + tint, 0.18]);
+  }
+  for (let i = 0; i < 240; i++) {
+    const dx = -52 + hash2(i, 131) * 104, dz = -140 + hash2(i, 137) * 86;
+    if (Math.hypot(dx, dz + 118) < 18 || Math.hypot(dx + 32, dz + 106) < 14 || ringRoadDistD(dx, dz) < 5.2) continue;
+    const [wx, wz] = toWorld(dx, dz);
+    const wy = getHeight(wx, wz);
+    if (wy < 9 || wy > 38) continue;
+    const s = 0.65 + hash2(i, 149) * 1.5;
+    mb.addBox(wx, wy + 1.3 * s, wz, 0.58 * s, 2.6 * s, 0.58 * s, [0.24, 0.18, 0.14]);
+    mb.addPyramid(wx, wy + 2.2 * s, wz, 2.1 * s, 4.0 * s, 6, [0.14, 0.30, 0.24]);
+    mb.addPyramid(wx, wy + 3.8 * s, wz, 1.4 * s, 2.8 * s, 6, [0.76, 0.84, 0.90]);
+  }
+  for (let i = 0; i < 80; i++) {
+    const a = (i / 80) * Math.PI * 2 + 0.2;
+    const r = 13 + (i % 5) * 4.2 + (i > 36 ? 12 : 0);
+    const dx = -122 + Math.cos(a) * r, dz = 4 + Math.sin(a) * r;
+    if (Math.hypot(dx + 122, dz - 4) < 13 || ringRoadDistD(dx, dz) < 5.0) continue;
+    const [wx, wz] = toWorld(dx, dz);
+    const wy = getHeight(wx, wz);
+    if (wy < 0.8 || wy > 24) continue;
+    const s = 0.85 + hash2(i, 163) * 1.05;
+    mb.addBox(wx, wy + 2.6 * s, wz, 0.45 * s, 5.2 * s, 0.45 * s, [0.48, 0.34, 0.20]);
+    mb.addPyramid(wx, wy + 4.8 * s, wz, 2.8 * s, 1.6 * s, 7, [0.24, 0.48, 0.20]);
+  }
+  return mb.upload();
+}
+
+function buildWaterMesh() {
+  const mb = new MeshBuilder();
+  const wy = -0.35 * HEIGHT_SCALE;
+  const [x0, z0] = toWorld(50, -148), [x1, z1] = toWorld(154, 28);
+  const sc = [0.09, 0.38, 0.36];
+  mb.pushTri([x0, wy, z0], [x0, wy, z1], [x1, wy, z1], sc, 0.10, [0, 1, 0]);
+  mb.pushTri([x0, wy, z0], [x1, wy, z1], [x1, wy, z0], sc, 0.10, [0, 1, 0]);
+  const [ox, oz] = toWorld(-122, 4); mb.addDisc(ox, 1.2 * HEIGHT_SCALE, oz, 32, 32, 24, [0.16, 0.68, 0.74], 0.12);
+  const [fx, fz] = toWorld(-32, -106); mb.addDisc(fx, 11.0 * HEIGHT_SCALE, fz, 26, 26, 24, [0.22, 0.60, 0.84], 0.08);
+  const [px, pz] = toWorld(-38, 92); mb.addDisc(px, 1.6 * HEIGHT_SCALE, pz, 23, 23, 20, [0.18, 0.54, 0.72], 0.08);
+  return mb.upload();
+}
+
+function buildStarMesh() {
+  const mb = new MeshBuilder();
+  const starCols = [[1.0, 0.98, 0.92], [0.82, 0.90, 1.0], [1.0, 0.90, 0.72]];
+  for (let i = 0; i < 260; i++) {
+    const theta = hash2(i, 101) * Math.PI * 2;
+    const phi = 0.14 + hash2(i, 203) * 1.32;
+    const r = 320;
+    const x = Math.cos(theta) * Math.cos(phi) * r;
+    const y = Math.sin(phi) * r;
+    const z = Math.sin(theta) * Math.cos(phi) * r;
+    const s = 0.55 + hash2(i, 307) * 0.85;
+    const col = starCols[i % starCols.length];
+    mb.pushTri([x - s, y, z], [x, y + s, z], [x + s, y, z], col, 1.8, [0, 1, 0]);
+    mb.pushTri([x - s, y, z], [x + s, y, z], [x, y - s, z], col, 1.8, [0, 1, 0]);
+  }
+  return mb.upload();
+}
+
+function addXCard(mb, x, y, z, w, h, col, em = 0) {
+  const hw = w * 0.5;
+  for (const ang of [Math.PI * 0.25, -Math.PI * 0.25]) {
+    const dx = Math.cos(ang) * hw, dz = Math.sin(ang) * hw;
+    mb.pushTri([x - dx, y, z - dz], [x + dx, y, z + dz], [x + dx * 0.65, y + h, z + dz * 0.65], col, em, [0, 1, 0]);
+    mb.pushTri([x - dx, y, z - dz], [x + dx * 0.65, y + h, z + dz * 0.65], [x - dx * 0.65, y + h, z - dz * 0.65], col, em, [0, 1, 0]);
+    mb.pushTri([x - dx * 0.55, y + h * 0.45, z - dz * 0.55], [x + dx * 0.55, y + h * 0.45, z + dz * 0.55], [x, y + h * 1.25, z], col, em, [0, 1, 0]);
+  }
+}
+
+function buildFoliageMesh() {
+  const mb = new MeshBuilder();
+  const VARIETIES = [
+    { w: 1.8, h: 1.3, col: [0.22, 0.48, 0.20], em: 0 },
+    { w: 1.3, h: 1.0, col: [0.58, 0.52, 0.18], em: 0 },
+    { w: 1.2, h: 1.0, col: [0.64, 0.48, 0.12], em: 0 },
+    { w: 2.2, h: 2.6, col: [0.16, 0.38, 0.22], em: 0 },
+    { w: 2.4, h: 1.7, col: [0.12, 0.34, 0.16], em: 0 },
+    { w: 1.7, h: 1.4, col: [0.24, 0.52, 0.28], em: 0 },
+    { w: 1.5, h: 2.2, col: [0.20, 0.44, 0.36], em: 0 },
+    { w: 1.3, h: 1.1, col: [0.18, 0.78, 0.72], em: 0.45 },
+    { w: 1.4, h: 1.1, col: [0.58, 0.48, 0.26], em: 0 },
+    { w: 1.0, h: 1.8, col: [0.26, 0.44, 0.20], em: 0 },
+    { w: 1.6, h: 1.5, col: [0.24, 0.38, 0.34], em: 0 },
+    { w: 1.4, h: 1.2, col: [0.64, 0.74, 0.80], em: 0 },
+  ];
+  for (let i = 0; i < 8500; i++) {
+    const dx = (hash2(i, 401) * 2 - 1) * 145;
+    const dz = (hash2(i, 503) * 2 - 1) * 145;
+    if (Math.hypot(dx, dz) < 27 || ringRoadDistD(dx, dz) < 4.2 || Math.hypot(dx - 60, dz - 96) < 9.5) continue;
+    if (Math.hypot(dx + 122, dz - 4) < 15 || Math.hypot(dx + 32, dz + 106) < 12 || Math.hypot(dx + 38, dz - 92) < 11) continue;
+    const [wx, wz] = toWorld(dx, dz);
+    const wy = getHeight(wx, wz);
+    if (wy < -0.2 || wy > 39) continue;
+    const { wFrost, wSun, wMire, wCanopy } = getBiomeWeightsD(dx, dz);
+    let vIdx = i % 4;
+    if (wFrost > 0.35) vIdx = 10 + (i % 2);
+    else if (wSun > 0.35) vIdx = 8 + (i % 2);
+    else if (wMire > 0.35) vIdx = 6 + (i % 2);
+    else if (wCanopy > 0.35) vIdx = 3 + (i % 3);
+    const v = VARIETIES[vIdx];
+    const scale = 0.45 + Math.pow(hash2(i, 607), 1.2) * 1.55;
+    addXCard(mb, wx, wy, wz, v.w * scale, v.h * scale, v.col, v.em);
+  }
+  return mb.upload();
+}
+
+const worldMesh = buildWorldMesh();
+const waterMesh = buildWaterMesh();
+const starMesh = buildStarMesh();
+const foliageMesh = buildFoliageMesh();
+
+// ---------------------------------------------------------------------------
+// Procedural Web Audio (Archery Twang, Hit Thud, Crit Chime, Cloak, Melee)
+// ---------------------------------------------------------------------------
+const SoundFX = (() => {
+  let ctx = null, windFilter = null, windGain = null;
+  function ensure() {
+    if (!settings.audio) return null;
+    if (!ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      ctx = new AC();
+      const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+      const ch = buf.getChannelData(0);
+      for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1;
+      const src = ctx.createBufferSource();
+      src.buffer = buf; src.loop = true;
+      windFilter = ctx.createBiquadFilter();
+      windFilter.type = "lowpass"; windFilter.frequency.value = 320;
+      windGain = ctx.createGain();
+      windGain.gain.value = 0.0;
+      src.connect(windFilter).connect(windGain).connect(ctx.destination);
+      src.start();
+    }
+    if (ctx.state === "suspended") ctx.resume().catch(() => {});
+    return ctx;
+  }
+  return {
+    wake() { ensure(); },
+    footstep(jog, inSwamp = false) {
+      const c = ensure(); if (!c) return;
+      const now = c.currentTime;
+      const osc = c.createOscillator(), g = c.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(inSwamp ? 72 : (jog ? 105 : 88), now);
+      osc.frequency.exponentialRampToValueAtTime(inSwamp ? 28 : 38, now + 0.09);
+      g.gain.setValueAtTime(jog ? 0.055 : 0.038, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.10);
+      osc.connect(g).connect(c.destination);
+      osc.start(now); osc.stop(now + 0.11);
+    },
+    bowDraw() {
+      const c = ensure(); if (!c) return;
+      const now = c.currentTime;
+      const osc = c.createOscillator(), g = c.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(110, now);
+      osc.frequency.linearRampToValueAtTime(175, now + 0.22);
+      const lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 360;
+      g.gain.setValueAtTime(0.024, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      osc.connect(lp).connect(g).connect(c.destination);
+      osc.start(now); osc.stop(now + 0.25);
+    },
+    bowShoot(charge = 1, legendary = false) {
+      const c = ensure(); if (!c) return;
+      const now = c.currentTime;
+      // Bowstring twang
+      const osc = c.createOscillator(), g = c.createGain();
+      osc.type = "triangle";
+      const base = legendary ? 280 : 140 + charge * 90;
+      osc.frequency.setValueAtTime(base, now);
+      osc.frequency.exponentialRampToValueAtTime(62, now + 0.16);
+      g.gain.setValueAtTime(0.11, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+      osc.connect(g).connect(c.destination);
+      osc.start(now); osc.stop(now + 0.18);
+      // Arrow whoosh
+      const nb = c.createBuffer(1, Math.floor(c.sampleRate * 0.14), c.sampleRate);
+      const d = nb.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+      const src = c.createBufferSource(); src.buffer = nb;
+      const bp = c.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = legendary ? 1800 : 1200; bp.Q.value = 1.4;
+      const wg = c.createGain(); wg.gain.setValueAtTime(0.08, now); wg.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      src.connect(bp).connect(wg).connect(c.destination);
+      src.start(now);
+    },
+    hit(crit = false) {
+      const c = ensure(); if (!c) return;
+      const now = c.currentTime;
+      const osc = c.createOscillator(), g = c.createGain();
+      osc.type = crit ? "sine" : "triangle";
+      osc.frequency.setValueAtTime(crit ? 880 : 210, now);
+      osc.frequency.exponentialRampToValueAtTime(crit ? 1320 : 95, now + (crit ? 0.18 : 0.09));
+      g.gain.setValueAtTime(crit ? 0.12 : 0.09, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + (crit ? 0.20 : 0.10));
+      osc.connect(g).connect(c.destination);
+      osc.start(now); osc.stop(now + 0.21);
+    },
+    melee() {
+      const c = ensure(); if (!c) return;
+      const now = c.currentTime;
+      const osc = c.createOscillator(), g = c.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(180, now);
+      osc.frequency.exponentialRampToValueAtTime(55, now + 0.14);
+      g.gain.setValueAtTime(0.09, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+      osc.connect(g).connect(c.destination);
+      osc.start(now); osc.stop(now + 0.16);
+    },
+    hurt() {
+      const c = ensure(); if (!c) return;
+      const now = c.currentTime;
+      const osc = c.createOscillator(), g = c.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(150, now);
+      osc.frequency.exponentialRampToValueAtTime(48, now + 0.22);
+      g.gain.setValueAtTime(0.11, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.23);
+      osc.connect(g).connect(c.destination);
+      osc.start(now); osc.stop(now + 0.24);
+    },
+    cloak() {
+      const c = ensure(); if (!c) return;
+      const now = c.currentTime;
+      const osc = c.createOscillator(), g = c.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(620, now);
+      osc.frequency.exponentialRampToValueAtTime(180, now + 0.45);
+      g.gain.setValueAtTime(0.08, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+      osc.connect(g).connect(c.destination);
+      osc.start(now); osc.stop(now + 0.5);
+    },
+    chime(freq = 560, dur = 0.22) {
+      const c = ensure(); if (!c) return;
+      const now = c.currentTime;
+      const osc = c.createOscillator(), g = c.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, now);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.35, now + dur);
+      g.gain.setValueAtTime(0.055, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      osc.connect(g).connect(c.destination);
+      osc.start(now); osc.stop(now + dur + 0.02);
+    },
+    tick(freq = 420) {
+      const c = ensure(); if (!c) return;
+      const now = c.currentTime;
+      const osc = c.createOscillator(), g = c.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, now);
+      g.gain.setValueAtTime(0.035, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+      osc.connect(g).connect(c.destination);
+      osc.start(now); osc.stop(now + 0.055);
+    },
+    updateAmbient(active, wFrost, wCanopy) {
+      if (!ctx || !windGain || !windFilter) return;
+      const t = ctx.currentTime;
+      if (!settings.audio || !active) { windGain.gain.setTargetAtTime(0, t, 0.15); return; }
+      windGain.gain.setTargetAtTime(0.016 + wFrost * 0.03 + wCanopy * 0.01, t, 0.35);
+      windFilter.frequency.setTargetAtTime(280 + wFrost * 420 + wCanopy * 110, t, 0.35);
+    },
+  };
+})();
+window.addEventListener("pointerdown", () => SoundFX.wake(), { passive: true });
+window.addEventListener("keydown", () => SoundFX.wake(), { passive: true });
+
+// ---------------------------------------------------------------------------
+// Named NPCs, Background Villagers & Wild Animals
+// ---------------------------------------------------------------------------
+const NPC_WORLD = NPCS.map((n, idx) => {
+  const [wx, wz] = toWorld(n.dx, n.dz);
+  return {
+    ...n,
+    wx, wy: getHeight(wx, wz), wz,
+    homeX: wx, homeZ: wz,
+    wanderR: n.isShop ? 0 : 6.0,
+    yaw: hash2(idx, 5) * Math.PI * 2,
+    targetX: wx, targetZ: wz,
+    wait: 1.2 + hash2(idx, 7) * 2.5,
+    walkPhase: 0,
+    speed: 2.1,
+    hp: 65, maxHp: 65,
+    attackCooldown: 0.8,
+    hitFlash: 0,
+    hostileActive: false,
+  };
+});
+
+// Background villagers (ALL of them can also offer quick side-contracts for coin, AND attack if Evil!)
+const BACKGROUND_NPCS = (() => {
+  const list = [];
+  let seq = 0;
+  const addCluster = (count, cxD, czD, spreadD, villageName) => {
+    for (let i = 0; i < count; i++) {
+      const a = hash2(seq, 11) * Math.PI * 2;
+      const r = (0.25 + hash2(seq, 29) * 0.75) * spreadD;
+      const [wx, wz] = toWorld(cxD + Math.cos(a) * r, czD + Math.sin(a) * r);
+      list.push({
+        id: `villager_${seq}`,
+        name: `${villageName} Villager`,
+        village: villageName,
+        model: VILLAGER_MODELS[seq % VILLAGER_MODELS.length],
+        wx, wy: getHeight(wx, wz), wz,
+        homeX: wx, homeZ: wz,
+        wanderR: 18,
+        yaw: hash2(seq, 43) * Math.PI * 2,
+        targetX: wx, targetZ: wz,
+        wait: hash2(seq, 61) * 3.0,
+        walkPhase: 0,
+        speed: 2.2,
+        hp: 45, maxHp: 45,
+        attackCooldown: 0.9,
+        hitFlash: 0,
+        dead: false,
+      });
+      seq++;
+    }
+  };
+  addCluster(8, 0, 80, 14, "Oakhaven");
+  addCluster(6, 0, -112, 12, "Frostspire");
+  addCluster(6, -110, -14, 13, "Sunreach");
+  addCluster(5, 98, -20, 10, "Mirehollow");
+  addCluster(6, 110, 100, 13, "Canopy");
+  return list;
+})();
+
+const VILLAGES = [
+  { id: "oakhaven", name: "Oakhaven Village", dx: 0, dz: 84, safeForEvil: false },
+  { id: "frostspire", name: "Frostspire Keep", dx: 0, dz: -116, safeForEvil: false },
+  { id: "sunreach", name: "Sunreach Cisterns", dx: -112, dz: -14, safeForEvil: false },
+  { id: "mirehollow", name: "Mirehollow Bog", dx: 98, dz: -20, safeForEvil: false },
+  { id: "canopy", name: "Verdant Canopy", dx: 114, dz: 102, safeForEvil: false },
+  { id: "outlaw_camp", name: "Outlaw Ridge Camp", dx: 46, dz: 36, safeForEvil: true },
+].map((v) => { const [wx, wz] = toWorld(v.dx, v.dz); return { ...v, wx, wz }; });
+
+const FAST_TRAVEL = [
+  { label: "Deep Woods — Opening Boar Glade", dx: 58, dz: 100, yaw: 0.35 },
+  { label: "Oakhaven — Village & Garrick's Archery Shop", dx: 6, dz: 82, yaw: 0 },
+  { label: "Frostspire — Keep & Orin's Archery Shop", dx: 8, dz: -110, yaw: 0 },
+  { label: "Sunreach — Oasis & Tariq's Archery Shop", dx: -102, dz: -14, yaw: 1.4 },
+  { label: "Mirehollow — Boardwalk & Gideon's Archery Shop", dx: 98, dz: -20, yaw: -1.5 },
+  { label: "Verdant Canopy — Grove & Rowan's Archery Shop", dx: 102, dz: 98, yaw: -0.9 },
+  { label: "Great Conduit — Stonehenge Crater", dx: 0, dz: 24, yaw: 0 },
+];
+
+// Ambient peaceful butterflies & fireflies
+const AMBIENT_CRITTERS = (() => {
+  const list = [];
+  const bCols = [[0.98, 0.88, 0.24], [0.45, 0.88, 1.0], [1.0, 0.56, 0.24]];
+  for (let i = 0; i < 120; i++) {
+    const zone = i % 3;
+    const cx = zone === 0 ? 0 : zone === 1 ? 95 : -24, cz = zone === 0 ? 82 : zone === 1 ? 95 : 58;
+    const [wx, wz] = toWorld(cx + (hash2(i, 701) * 2 - 1) * 44, cz + (hash2(i, 709) * 2 - 1) * 44);
+    list.push({ type: "butterfly", wx, wy: getHeight(wx, wz), wz, phase: hash2(i, 719) * 6.28, col: bCols[i % bCols.length] });
+  }
+  for (let i = 0; i < 50; i++) {
+    const c = i % 2 ? [92, -20] : [0, 82];
+    const [wx, wz] = toWorld(c[0] + (hash2(i, 761) * 2 - 1) * 44, c[1] + (hash2(i, 769) * 2 - 1) * 44);
+    list.push({ type: "firefly", wx, wy: Math.max(0.5, getHeight(wx, wz)), wz, phase: hash2(i, 773) * 6.28, col: [0.72, 1.0, 0.48] });
+  }
+  return list;
+})();
+
+function seedWildAnimals() {
+  combat.entities = combat.entities.filter((e) => !e.isWild);
+  const wildSpecs = [
+    ["boar", "Wild Boar", -26, 98, 42, 7.0, 10, true],
+    ["boar", "Wild Boar", 30, 104, 42, 7.0, 10, true],
+    ["boar", "Desert Boar", -78, 4, 48, 7.4, 12, true],
+    ["boar", "Desert Boar", -86, -28, 48, 7.4, 12, true],
+    ["wolf", "Timber Wolf", 36, 76, 46, 8.6, 12, true],
+    ["wolf", "Timber Wolf", -42, 54, 46, 8.6, 12, true],
+    ["wolf", "Frost Wolf", -18, -76, 56, 9.0, 14, true],
+    ["deer", "Forest Stag", 82, 68, 40, 11.0, 0, false],
+    ["deer", "Meadow Deer", -18, 44, 36, 10.5, 0, false],
+    ["deer", "Canopy Stag", 122, 74, 45, 11.2, 0, false],
+    ["gator", "Marsh Gator", 82, -36, 62, 5.2, 15, true],
+    ["gator", "Marsh Gator", 108, -46, 62, 5.2, 15, true],
+  ];
+  wildSpecs.forEach(([kind, name, dx, dz, hp, speed, dmg, aggro], i) => {
+    const [wx, wz] = toWorld(dx, dz);
+    combat.entities.push(makeEnemyEntity(`wild_${i}`, {
+      kind, name, wx, wy: getHeight(wx, wz), wz,
+      hp, speed, damage: dmg,
+      isAnimal: true, aggroRange: aggro ? 20 : 0, fleeWhenHit: !aggro,
+      height: kind === "deer" ? 2.2 : 1.35, hitRadius: 1.25, headY: kind === "deer" ? 1.9 : 0.95, headRadius: 0.52,
+      meatDrop: 1, coinDrop: 6,
+    }));
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Player & World UI State (Spawns deep in the woods far from any village!)
+// ---------------------------------------------------------------------------
+const [tutStartX, tutStartZ] = toWorld(58, 100);
+const player = {
+  x: tutStartX, z: tutStartZ, y: getHeight(tutStartX, tutStartZ) + 2.4,
+  vy: 0, onGround: true, yaw: 0.35, pitch: -0.02, bob: 0,
+  isNight: false, dayLight: 1.0, cycleSec: 90,
+  respawnInvuln: 0,
+};
+let boarSpotTimer = 0;
+let missedTutShot = false;
+let listenStartedAt = 0;
+
+function isOnRailsTutorial() {
+  return state.tutorialStep >= 1 && state.tutorialStep <= 3;
+}
+
+let dialogueOpen = false;
+let pauseOpen = false;
+let betaModalOpen = false;
+let tutorialOpen = false;
+let shopOpen = false;
+let currentShopNpc = null;
+let activeDialogNpc = null;
+let dlgContinueShownAt = 0;
+
+function isUiBlocking() {
+  return dialogueOpen || pauseOpen || betaModalOpen || tutorialOpen || shopOpen || !startOverlay.classList.contains("hidden");
+}
+
+function relockPointer() {
+  if (isUiBlocking()) return;
+  if (document.pointerLockElement !== canvas && canvas.requestPointerLock) {
+    try { Promise.resolve(canvas.requestPointerLock()).catch(() => {}); } catch {}
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Mission Spawning, Tracking, Morality & Act IV Progression
+// ---------------------------------------------------------------------------
+function getMissionById(id) {
+  return MISSIONS.find((m) => m.id === id) || null;
+}
+
+function getAvailableMissionsForNpc(npc) {
+  const list = [];
+  // Primary mission
+  if (npc.missionId) {
+    const m = getMissionById(npc.missionId);
+    if (m && !state.completedMissions.includes(m.id)) list.push(m);
+  }
+  // Act IV path missions offered by this NPC once Point of No Return is chosen
+  if (state.chosenPath) {
+    for (const m of MISSIONS) {
+      if (m.act4Path === state.chosenPath && m.giver === npc.id && !state.completedMissions.includes(m.id)) {
+        if (!list.includes(m)) list.push(m);
+      }
+    }
+  }
+  return list;
+}
+
+function clearMissionSpawns(missionId) {
+  combat.entities = combat.entities.filter((e) => e.missionId !== missionId);
+  combat.treeTargets = combat.treeTargets.filter((t) => t.missionId !== missionId);
+  combat.escorts = combat.escorts.filter((e) => e.missionId !== missionId);
+  combat.piTails = combat.piTails.filter((p) => p.missionId !== missionId);
+  combat.scoutPoints = combat.scoutPoints.filter((s) => s.missionId !== missionId);
+  combat.deliverPoints = combat.deliverPoints.filter((d) => d.missionId !== missionId);
+}
+
+function hasLiveSpawnsForMission(missionId) {
+  return (
+    combat.entities.some((e) => e.missionId === missionId && e.state !== "dead") ||
+    combat.treeTargets.some((t) => t.missionId === missionId && !t.hit) ||
+    combat.escorts.some((e) => e.missionId === missionId) ||
+    combat.piTails.some((p) => p.missionId === missionId) ||
+    combat.scoutPoints.some((s) => s.missionId === missionId && !s.scanned) ||
+    combat.deliverPoints.some((d) => d.missionId === missionId)
+  );
+}
+
+function ensureMissionSpawned(m) {
+  if (!m || state.readyMissions.includes(m.id) || state.completedMissions.includes(m.id)) return;
+  if (!hasLiveSpawnsForMission(m.id)) {
+    spawnMissionWorldObjects(m);
+  }
+}
+
+function spawnDynamicMissionObjects(dm) {
+  if (!dm || dm.ready) return;
+  clearMissionSpawns(dm.id);
+  if (dm.kind === "tree_shoot") {
+    for (let i = 0; i < (dm.count || 2); i++) {
+      const px = dm.tx + (i === 0 ? -6 : 6), pz = dm.tz + (i === 0 ? 4 : -4);
+      const ground = getHeight(px, pz);
+      combat.treeTargets.push({
+        id: `${dm.id}_t_${i}`, missionId: dm.id, propKind: "pouch",
+        label: "Shoot Stolen Pouch",
+        wx: px, groundY: ground, wy: ground + 6.5, wz: pz,
+        radius: 1.15, swayAmp: 0.3, swayFreq: 1.1, phase: i, hit: false,
+      });
+    }
+  } else if (dm.kind === "hunt") {
+    combat.entities.push(makeEnemyEntity(`${dm.id}_e_0`, {
+      kind: "wolf", name: "Prowling Wolf", wx: dm.tx, wy: getHeight(dm.tx, dm.tz), wz: dm.tz,
+      hp: 46, speed: 8.6, damage: 11, isAnimal: true, aggroRange: 28,
+      height: 1.3, hitRadius: 1.25, headY: 1.0, headRadius: 0.5, meatDrop: 1, missionId: dm.id,
+    }));
+  } else {
+    combat.deliverPoints.push({
+      missionId: dm.id, kind: "deliver", label: dm.deliverLabel || "Parcel Drop",
+      wx: dm.tx, wy: getHeight(dm.tx, dm.tz), wz: dm.tz,
+    });
+  }
+}
+
+function spawnMissionWorldObjects(m) {
+  clearMissionSpawns(m.id);
+  const [tx, tz] = toWorld(m.targetDx, m.targetDz);
+
+  if (m.type === "hunt" || m.type === "protect" || m.type === "assassinate" || m.type === "sniper_targets" || m.type === "moving_hunt" || m.type === "boss_finale") {
+    const count = m.count || 1;
+    for (let i = 0; i < count; i++) {
+      const ang = (i / Math.max(1, count)) * Math.PI * 2 + 0.4;
+      const spread = count === 1 ? 0 : (m.type === "sniper_targets" ? 26 : m.type === "boss_finale" ? 16 : 9);
+      const wx = tx + Math.cos(ang) * spread;
+      const wz = tz + Math.sin(ang) * spread;
+      const wy = getHeight(wx, wz);
+
+      let cfg = {
+        kind: m.enemyKind || "bandit",
+        name: m.targetName || m.title,
+        wx, wy, wz, missionId: m.id,
+        hp: 55, speed: 6.0, damage: 12, aggroRange: 34,
+        model: "soldier", coinDrop: 8, meatDrop: 0,
+      };
+
+      if (m.enemyKind === "boar") {
+        const isTut = m.id === "tut_boar";
+        cfg = {
+          ...cfg,
+          name: isTut ? "Wild Forest Boar" : "Wild Boar",
+          isAnimal: true,
+          hp: isTut ? 10 : 52,
+          speed: isTut ? 0.0 : 7.8,
+          damage: isTut ? 0 : 14,
+          aggroRange: isTut ? 0 : 28,
+          height: 1.35, hitRadius: isTut ? 1.55 : 1.35, headY: 0.95, headRadius: 0.62, meatDrop: 1,
+        };
+      } else if (m.enemyKind === "wolf") {
+        cfg = { ...cfg, name: "Timber Wolf", isAnimal: true, hp: 48, speed: 9.2, damage: 13, aggroRange: 34, height: 1.3, hitRadius: 1.25, headY: 1.0, headRadius: 0.5, meatDrop: 1 };
+      } else if (m.enemyKind === "stag") {
+        cfg = { ...cfg, name: "Frostspire White Stag", isAnimal: true, hp: 72, speed: 15.5, damage: 0, aggroRange: 0, fleeWhenHit: true, height: 2.35, hitRadius: 1.35, headY: 2.0, headRadius: 0.56, meatDrop: 2 };
+      } else if (m.enemyKind === "gator") {
+        cfg = { ...cfg, name: "Bog Gator", isAnimal: true, hp: 68, speed: 5.8, damage: 16, aggroRange: 28, height: 0.9, hitRadius: 1.45, headY: 0.55, headRadius: 0.55, meatDrop: 1 };
+      } else if (m.enemyKind === "bandit" || m.enemyKind === "bandit_mixed") {
+        const archer = m.enemyKind === "bandit_mixed" && i % 2 === 1;
+        cfg = { ...cfg, name: archer ? "Bandit Archer" : "Highway Robber", hp: archer ? 60 : 72, speed: archer ? 4.8 : 7.4, damage: archer ? 13 : 14, isArcher: archer, attackRange: archer ? 48 : 2.8, aggroRange: archer ? 54 : 34, model: archer ? "cloaked_assassin" : "manaos_soldier" };
+      } else if (m.enemyKind === "innocent_target") {
+        cfg = { ...cfg, name: m.targetName || "Innocent Target", hp: 46, speed: 7.2, damage: 6, fleeWhenHit: true, aggroRange: 0, model: "farmer" };
+      } else if (m.enemyKind === "guard_target") {
+        cfg = { ...cfg, name: m.targetName || "Watch Guard", hp: 92, speed: 7.4, damage: 16, isArcher: i === 1, attackRange: i === 1 ? 45 : 2.8, aggroRange: 38, model: "viking" };
+      } else if (m.enemyKind === "elite_archer") {
+        cfg = { ...cfg, name: m.act4Path === "evil" ? "Elite Frost Warden" : "Elite Cliff Sniper", hp: 110, speed: 5.4, damage: 18, isArcher: true, attackRange: 85, aggroRange: 90, model: m.act4Path === "evil" ? "vapor_knight" : "swat" };
+      } else if (m.enemyKind === "sprinter_raider") {
+        const loop = [
+          [wx - 42, wz - 18], [wx + 42, wz - 24], [wx + 36, wz + 28], [wx - 34, wz + 22],
+        ];
+        cfg = { ...cfg, name: m.act4Path === "evil" ? "Valley Envoy (Fast!)" : "Warlord Outrider (Fast!)", hp: 95, speed: 15.2, damage: 12, isSprinter: true, sprintLoop: loop, aggroRange: 60, model: "hooded_adventurer" };
+      } else if (m.enemyKind === "boss_warlord" || m.enemyKind === "boss_warden") {
+        const isBoss = i === 0;
+        const bossName = m.enemyKind === "boss_warlord" ? "WARLORD VANE ★" : "HIGH WARDEN THORNE ★";
+        cfg = {
+          ...cfg,
+          name: isBoss ? bossName : (i % 2 ? "Elite Bowman" : "Elite Vanguard"),
+          hp: isBoss ? 360 : 110,
+          speed: isBoss ? 8.2 : 6.8,
+          damage: isBoss ? 22 : 16,
+          isArcher: isBoss || i % 2 === 1,
+          attackRange: isBoss ? 68 : (i % 2 === 1 ? 62 : 3.0),
+          aggroRange: 75,
+          model: isBoss ? (m.enemyKind === "boss_warlord" ? "evil_wizard" : "vapor_knight") : "viking",
+          isBoss,
+          hitRadius: isBoss ? 1.35 : 1.05,
+        };
+      }
+      combat.entities.push(makeEnemyEntity(`${m.id}_e_${i}`, cfg));
+    }
+  } else if (m.type === "tree_shoot") {
+    const count = m.count || 4;
+    const propLabels = {
+      pouch: "Shoot Stolen Pouch",
+      nest: "Shoot Spore Nest",
+      lantern: "Shoot Poacher Lantern",
+      moving_beacon: "Shoot Swaying Beacon",
+    };
+    for (let i = 0; i < count; i++) {
+      const ang = (i / count) * Math.PI * 2 + 0.3;
+      const dist = 10 + (i % 2) * 12;
+      const wx = tx + Math.cos(ang) * dist;
+      const wz = tz + Math.sin(ang) * dist;
+      const ground = getHeight(wx, wz);
+      const isMoving = m.propKind === "moving_beacon";
+      combat.treeTargets.push({
+        id: `${m.id}_t_${i}`,
+        missionId: m.id,
+        propKind: m.propKind || "pouch",
+        label: propLabels[m.propKind || "pouch"] || "Shoot Hanging Target",
+        wx, groundY: ground, wy: ground + 6.4 + (i % 3) * 1.6, wz,
+        radius: isMoving ? 0.90 : 1.15,
+        swayAmp: isMoving ? 2.4 : 0.32,
+        swayFreq: isMoving ? 2.2 + i * 0.3 : 1.1,
+        phase: i * 1.4,
+        hit: false,
+      });
+    }
+    if (m.tier >= 4) {
+      for (let g = 0; g < 2; g++) {
+        const gx = tx + (g === 0 ? -16 : 16), gz = tz + 12;
+        combat.entities.push(makeEnemyEntity(`${m.id}_guard_${g}`, {
+          kind: "elite_archer", name: "Watch Archer", wx: gx, wy: getHeight(gx, gz), wz: gz,
+          hp: 95, speed: 5.5, damage: 15, isArcher: true, attackRange: 65, aggroRange: 68,
+          model: "soldier", missionId: null,
+        }));
+      }
+    }
+  } else if (m.type === "escort") {
+    const giver = NPC_WORLD.find((n) => n.id === m.giver);
+    const sx = giver ? giver.wx + 3 : player.x + 3;
+    const sz = giver ? giver.wz + 3 : player.z + 3;
+    combat.escorts.push({
+      missionId: m.id,
+      name: giver ? giver.name : "Traveler",
+      model: giver ? giver.model : "adventurer",
+      wx: sx, wy: getHeight(sx, sz), wz: sz,
+      destX: tx, destZ: tz,
+      yaw: 0, walkPhase: 0,
+      hp: 120, maxHp: 120,
+      wavesSpawned: 0,
+      totalWaves: m.escortWaves || 2,
+    });
+  } else if (m.type === "tail") {
+    const [sx, sz] = toWorld(m.startDx, m.startDz);
+    combat.piTails.push({
+      missionId: m.id,
+      name: m.id === "pi_taxman" ? "Corrupt Scribe Hamil" : "Smuggler Suspect",
+      model: "hooded_stranger",
+      wx: sx, wy: getHeight(sx, sz), wz: sz,
+      startX: sx, startZ: sz,
+      destX: tx, destZ: tz,
+      yaw: 0, walkPhase: 0,
+      started: false, // Waits until Sparrow approaches within 44m so he never runs off early!
+      suspicion: 0,
+    });
+  } else if (m.type === "scout") {
+    const campOffsets = [[-16, -4], [4, -12], [24, -6]];
+    const count = m.count || 3;
+    for (let i = 0; i < count; i++) {
+      const off = campOffsets[i % campOffsets.length];
+      const [bx, bz] = toWorld(m.targetDx + off[0], m.targetDz + off[1]);
+      const ground = getHeight(bx, bz);
+      combat.scoutPoints.push({
+        id: `${m.id}_sc_${i}`,
+        missionId: m.id,
+        label: `Raider Camp #${i + 1}`,
+        wx: bx, groundY: ground, wy: ground + 4.8, wz: bz,
+        scanProg: 0,
+        scanned: false,
+      });
+    }
+  } else if (m.type === "deliver" || m.type === "find") {
+    combat.deliverPoints.push({
+      missionId: m.id,
+      kind: m.type,
+      label: m.deliverLabel || m.findName || "Destination",
+      wx: tx, wy: getHeight(tx, tz), wz: tz,
+      model: m.type === "find" ? "adventurer" : null,
+    });
+  }
+}
+
+function acceptMission(m) {
+  if (state.activeMissions.includes(m.id) || state.completedMissions.includes(m.id)) return;
+  state.activeMissions.push(m.id);
+  state.trackedMission = m.id;
+  spawnMissionWorldObjects(m);
+  toast(`Mission Started: ${m.title}`);
+  SoundFX.chime(540, 0.2);
+  autoSave();
+}
+
+function markMissionObjectiveReady(missionId) {
+  if (!state.activeMissions.includes(missionId) || state.readyMissions.includes(missionId)) return;
+  state.readyMissions.push(missionId);
+  clearMissionSpawns(missionId);
+  const m = getMissionById(missionId);
+  SoundFX.chime(720, 0.32);
+
+  if (missionId === "tut_boar") {
+    // Immediately trigger Tanner Hal stepping into the woodland glade saying "Nice shot!"
+    state.tutorialStep = 4;
+    railBanner.classList.add("hidden");
+    const hal = NPC_WORLD.find((n) => n.id === "hal");
+    if (hal) {
+      hal.wx = player.x - Math.sin(player.yaw) * 6 + 2;
+      hal.wz = player.z - Math.cos(player.yaw) * 6 + 2;
+      hal.wy = getHeight(hal.wx, hal.wz);
+      hal.yaw = Math.atan2(player.x - hal.wx, player.z - hal.wz);
+      setTimeout(() => openHalTutorialRewardDialogue(hal), 550);
+    }
+    autoSave();
+    return;
+  }
+
+  if (m?.isGrandFinale) {
+    // Complete Grand Finale immediately on boss victory!
+    completeMissionTurnIn(m);
+    showEndingEpilogue(state.chosenPath);
+    return;
+  }
+
+  const giver = NPC_WORLD.find((n) => n.id === m?.giver);
+  toast(`Objective Complete! Return to ${giver ? giver.name : "Client"} for ${m?.reward || 0} Coin.`);
+  autoSave();
+}
+
+function completeMissionTurnIn(m) {
+  state.activeMissions = state.activeMissions.filter((id) => id !== m.id);
+  state.readyMissions = state.readyMissions.filter((id) => id !== m.id);
+  if (!state.completedMissions.includes(m.id)) state.completedMissions.push(m.id);
+  clearMissionSpawns(m.id);
+
+  state.player.coins += m.reward;
+  state.stats.coinsEarned += m.reward;
+  const prevHostile = isTownsHostile(state);
+  if (m.alignDelta) {
+    state.alignment = Math.max(-100, Math.min(100, state.alignment + m.alignDelta));
+  }
+  if (state.trackedMission === m.id) {
+    state.trackedMission = state.activeMissions[0] || null;
+  }
+
+  SoundFX.chime(660, 0.28);
+  toast(`Mission Complete: ${m.title} (+${m.reward} Coin)`);
+  if (m.alignDelta < 0) toast(`Reputation shifted EVIL (${m.alignDelta}) — people are hearing whispers...`);
+  if (m.alignDelta > 0) toast(`Reputation shifted GOOD (+${m.alignDelta})`);
+
+  if (!prevHostile && isTownsHostile(state)) {
+    toast("⚠ NOTORIOUS VILLAIN! Friendly villagers will now ATTACK ON SIGHT! Archery Shops remain open.");
+  }
+
+  autoSave();
+
+  // Check 3/4 Point of No Return trigger!
+  const nonAct4Completed = state.completedMissions.filter((id) => !id.startsWith("fin_")).length;
+  if (!state.chosenPath && nonAct4Completed >= POINT_OF_NO_RETURN_COUNT) {
+    setTimeout(() => openCrossroadsModal(), 600);
+  }
+}
+
+function openCrossroadsModal() {
+  const canGoGood = state.alignment > -45;
+  const alignInfo = getAlignmentInfo(state.alignment);
+  openBetaModal(
+    "⚖ POINT OF NO RETURN — THE 3/4 CROSSROADS",
+    `<p>Word of your deeds with a bow has reached every hearth across the Shattered Ring. You stand at the <strong>Point of No Return</strong>—the final quarter of your journey begins now, demanding peak archery skill across the hardest contracts in the realm.</p>
+     <p style="margin-top:10px;">Current Standing: <strong style="color:${alignInfo.color}">${alignInfo.label} (${state.alignment >= 0 ? "+" : ""}${state.alignment})</strong></p>
+     <div class="tut-grid">
+       <div class="tut-box" style="border-color:#ffe07d;">
+         <strong style="color:#ffe07d;">☀ GOOD PATH — PROTECTOR OF THE RING</strong>
+         Unlocks the legendary <strong>Sunfeather Greatbow ★</strong> (most powerful bow in the game—blazing speed, laser-flat range, devastating power) and the 4 Heroic Climax Missions.${!canGoGood ? "<br><em style='color:#ff8080;'>Locked: Your reputation is too Evil for the villages to trust you.</em>" : ""}
+       </div>
+       <div class="tut-box" style="border-color:#c79cff;">
+         <strong style="color:#c79cff;">☠ EVIL PATH — SHADOW OF THE RING</strong>
+         Unlocks the <strong>Shadow Cloak [Q]</strong> (turn completely unseen for 10 full seconds—even while firing arrows!) and the 4 Syndicate Climax Missions. Friendly townsfolk will hunt you!
+       </div>
+     </div>`,
+    [
+      ...(canGoGood ? [{
+        label: "☀ Pledge to the GOOD PATH (Unlock Sunfeather Greatbow ★)",
+        className: "choice-btn",
+        onClick: () => {
+          state.chosenPath = "good";
+          state.hasSunfeatherBow = true;
+          state.alignment = Math.max(state.alignment, 45);
+          closeBetaModal();
+          SoundFX.chime(880, 0.45);
+          toast("★ SUNFEATHER GREATBOW UNLOCKED! Final 4 Heroic Missions are now open!");
+          const first = getMissionById("fin_good_1");
+          if (first) acceptMission(first);
+          autoSave();
+        },
+      }] : []),
+      {
+        label: "☠ Pledge to the EVIL PATH (Unlock 10s Shadow Cloak [Q])",
+        className: "choice-btn",
+        onClick: () => {
+          state.chosenPath = "evil";
+          state.hasCloak = true;
+          state.alignment = Math.min(state.alignment, -68);
+          closeBetaModal();
+          SoundFX.cloak();
+          toast("👁 SHADOW CLOAK [Q] UNLOCKED! Towns are hostile—Final 4 Shadow Missions are open!");
+          const first = getMissionById("fin_evil_1");
+          if (first) acceptMission(first);
+          autoSave();
+        },
+      },
+    ]
+  );
+}
+
+function showEndingEpilogue(path) {
+  state.endingReached = path;
+  autoSave();
+  const acc = state.stats.shotsFired > 0 ? Math.round((state.stats.shotsHit / state.stats.shotsFired) * 100) : 0;
+  const isGood = path === "good";
+  openBetaModal(
+    isGood ? "☀ VICTORY — LEGEND OF SPARROW (GOOD ENDING)" : "☠ VICTORY — SHADOW OVER THE RING (EVIL ENDING)",
+    `<p>${isGood
+      ? "With the <strong>Sunfeather Greatbow</strong> blazing in your hands, Warlord Vane's army shattered inside the Great Conduit Crater. Every village from Oakhaven to Frostspire rings its bells for <strong>Sparrow</strong>—once a boy with a crooked willow bow, now the greatest archer in the realm."
+      : "Cloaked in shadow and silent as an owl, you struck down High Warden Thorne at the heart of the Great Conduit. The five villages bow in hushed terror whenever an arrow whistles through the dark. The Ring belongs to <strong>Sparrow</strong>."
+    }</p>
+    <div class="beta-note">
+      <div><strong>Missions Completed:</strong> ${state.completedMissions.length} (+${state.dynamicCompleted} Villager Contracts)</div>
+      <div><strong>Total Coin Earned:</strong> ${state.stats.coinsEarned} Coin</div>
+      <div><strong>Archery Accuracy:</strong> ${acc}% (${state.stats.shotsHit}/${state.stats.shotsFired} hits • ${state.stats.headshots} Headshots)</div>
+      <div><strong>Final Bow:</strong> ${computeBowStats(state, UPGRADES).bowName}</div>
+    </div>`,
+    [
+      { label: "Keep Exploring & Free-Roaming", className: "choice-btn", onClick: closeBetaModal },
+      { label: "Return to Title Screen", className: "hud-btn", onClick: () => { closeBetaModal(); renderTitleSlots(); startOverlay.classList.remove("hidden"); } },
+    ]
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Opening Boar Hunt Tutorial Popups & Tanner Hal "Nice Shot!" Sequence
+// ---------------------------------------------------------------------------
+function openTutorialPopup(eyebrow, title, bodyHtml, btnLabel, onNext) {
+  tutorialOpen = true;
+  if (document.pointerLockElement === canvas) document.exitPointerLock();
+  tutEyebrow.textContent = eyebrow;
+  tutTitle.textContent = title;
+  tutBody.innerHTML = bodyHtml;
+  tutActions.innerHTML = "";
+  const btn = document.createElement("button");
+  btn.className = "start-btn";
+  btn.textContent = btnLabel;
+  btn.addEventListener("click", () => {
+    tutorialOpen = false;
+    tutorialModal.classList.add("hidden");
+    onNext();
+  });
+  tutActions.appendChild(btn);
+  tutorialModal.classList.remove("hidden");
+}
+
+function runBoarHuntTutorial() {
+  const mBoar = getMissionById("tut_boar");
+  if (mBoar && !state.activeMissions.includes("tut_boar") && !state.completedMissions.includes("tut_boar")) {
+    state.activeMissions.push("tut_boar");
+    state.trackedMission = "tut_boar";
+    spawnMissionWorldObjects(mBoar);
+  }
+  boarSpotTimer = 0;
+  missedTutShot = false;
+  state.tutorialStep = 0;
+  railBanner.classList.add("hidden");
+
+  openTutorialPopup(
+    "SPARROW • DEEP IN THE WOODS",
+    "THE BOAR HUNT",
+    `<p>You are <strong>Sparrow</strong>—a young archer out in the deep forest with only a homemade willow bow.</p>
+     <p>There is a <strong>Wild Boar</strong> nearby in the trees. Take your time:</p>
+     <div class="tut-box">
+       <strong>STEP 1 — SPOT THE BOAR</strong>
+       Move your <strong>Mouse</strong> to look around the woods until your crosshair finds the Wild Boar!
+     </div>`,
+    "Look Around the Woods ▸",
+    () => {
+      state.tutorialStep = 1; // On-rails Step A: Look around to spot boar
+      autoSave();
+      relockPointer();
+    }
+  );
+}
+
+function advanceTutorialToChargeStep() {
+  state.tutorialStep = 2;
+  SoundFX.chime(760, 0.30);
+  const bowKey = formatKey(settings.keys.bow);
+  openTutorialPopup(
+    "BOAR SPOTTED! • STEP 2 & 3",
+    "CHARGE & SHOOT YOUR BOW",
+    `<p><strong>Nice eyes!</strong> The boar hasn't noticed you yet—take your time.</p>
+     <div class="tut-box" style="margin-bottom:12px;">
+       <strong>STEP 2 — CHARGE YOUR BOW</strong>
+       <strong>HOLD ${bowKey}</strong> to pull back the bowstring until the bar fills up.
+     </div>
+     <div class="tut-box">
+       <strong>STEP 3 — RELEASE TO SHOOT</strong>
+       Keep your crosshair on the boar (aim a tiny bit high) and <strong>RELEASE ${bowKey}</strong>! One clean shot brings it down.
+     </div>`,
+    "Ready — Take Aim! ▸",
+    () => {
+      autoSave();
+      relockPointer();
+    }
+  );
+}
+
+function openHalTutorialRewardDialogue(halNpc) {
+  dialogueOpen = true;
+  if (document.pointerLockElement === canvas) document.exitPointerLock();
+  activeDialogNpc = halNpc;
+  dlgNameplate.textContent = "TANNER HAL — WOODLAND HUNTER";
+  dlgText.textContent = "Nice shot! One clean arrow right through the woods—and with a homemade bow! Tell you what: I'll buy that boar meat off you right now for 45 Coin.";
+  dlgChoices.innerHTML = "";
+  dlgContinue.classList.add("hidden");
+
+  // Requirement 10: ONLY option is to take the money!
+  const takeBtn = document.createElement("button");
+  takeBtn.className = "choice-btn";
+  takeBtn.innerHTML = `<span class="keycap">1</span> <span class="lever-tag lever-PRAGMATIC">[TAKE 45 COIN]</span> "Deal! Here's the boar meat."`;
+  takeBtn.addEventListener("click", () => {
+    const m = getMissionById("tut_boar");
+    if (m) completeMissionTurnIn(m);
+    state.tutorialStep = 5; // Tutorial fully finished -> full freeplay unlocked!
+    const oakShop = NPC_WORLD.find((n) => n.id === "shop_oakhaven");
+    if (oakShop) state.waypoint = { wx: oakShop.wx, wz: oakShop.wz };
+    autoSave();
+
+    dlgText.textContent = `Good doing business with you, Sparrow! Follow the compass northwest out of these woods to Oakhaven—check out Garrick's Archery Shop for stronger bows, faster arrows, and slow-mo focus. Walk with W A S D, swing your bow in melee with ${formatKey(settings.keys.melee)}, and talk to folks everywhere for paid work!`;
+    dlgChoices.innerHTML = "";
+    const goBtn = document.createElement("button");
+    goBtn.className = "choice-btn";
+    goBtn.innerHTML = `<span class="keycap">1</span> "Thanks, Hal—I'm heading to the Archery Shop!"`;
+    goBtn.addEventListener("click", () => {
+      closeDialogue();
+      toast("Freeplay unlocked! Follow ♠ on your Compass out of the woods to Oakhaven's Archery Shop!");
+    });
+    dlgChoices.appendChild(goBtn);
+  });
+  dlgChoices.appendChild(takeBtn);
+  dialogueOverlay.classList.remove("hidden");
+}
+
+// ---------------------------------------------------------------------------
+// Visual Archery Shop Open / Close
+// ---------------------------------------------------------------------------
+function openArcheryShop(npc) {
+  shopOpen = true;
+  currentShopNpc = npc;
+  if (document.pointerLockElement === canvas) document.exitPointerLock();
+  const refresh = () => {
+    renderArcheryShopModal({
+      npc,
+      state,
+      upgradesData: UPGRADES,
+      container: shopContainer,
+      onBuyUpgrade: (u) => {
+        if (state.upgrades.includes(u.id) || state.player.coins < u.price) return;
+        state.player.coins -= u.price;
+        state.upgrades.push(u.id);
+        SoundFX.chime(740, 0.28);
+        toast(`Upgraded: ${u.name}!`);
+        if (state.waypoint && npc.id === "shop_oakhaven") state.waypoint = null;
+        autoSave();
+        refresh();
+      },
+      onBuyTonic: (tonic) => {
+        if (state.player.coins < tonic.price) return;
+        state.player.coins -= tonic.price;
+        state.player.tonics += 1;
+        SoundFX.tick(620);
+        toast(`Bought ${tonic.name}! Press [H] to heal.`);
+        autoSave();
+        refresh();
+      },
+      onSellMeat: () => {
+        if (state.player.meat <= 0) return;
+        const earned = state.player.meat * 18;
+        state.player.meat = 0;
+        state.player.coins += earned;
+        state.stats.coinsEarned += earned;
+        SoundFX.chime(600, 0.2);
+        toast(`Sold wild game meat for +${earned} Coin!`);
+        autoSave();
+        refresh();
+      },
+      onClose: closeArcheryShop,
+    });
+  };
+  refresh();
+  shopModal.classList.remove("hidden");
+}
+
+function closeArcheryShop() {
+  shopOpen = false;
+  currentShopNpc = null;
+  shopModal.classList.add("hidden");
+  relockPointer();
+}
+
+// ---------------------------------------------------------------------------
+// NPC Dialogue, Villager Dynamic Contracts, Campfire Healing & Modals
+// ---------------------------------------------------------------------------
+function openBetaModal(title, htmlBody, buttons) {
+  betaModalOpen = true;
+  if (document.pointerLockElement === canvas) document.exitPointerLock();
+  betaTitle.textContent = title;
+  betaBody.innerHTML = htmlBody;
+  betaActions.innerHTML = "";
+  for (const b of buttons) {
+    const btn = document.createElement("button");
+    btn.className = b.className || "choice-btn";
+    btn.innerHTML = b.label;
+    btn.addEventListener("click", b.onClick);
+    betaActions.appendChild(btn);
+  }
+  betaModal.classList.remove("hidden");
+}
+function closeBetaModal() {
+  betaModalOpen = false;
+  betaModal.classList.add("hidden");
+  relockPointer();
+}
+betaCloseBtn.addEventListener("click", closeBetaModal);
+
+function closeDialogue() {
+  dialogueOpen = false;
+  activeDialogNpc = null;
+  dialogueOverlay.classList.add("hidden");
+  autoSave();
+  relockPointer();
+}
+dlgContinue.addEventListener("click", (e) => { e.stopPropagation(); closeDialogue(); });
+
+function startDynamicVillagerMission(bgNpc) {
+  const templates = [
+    { kind: "tree_shoot", title: `${bgNpc.village}: Cut Down Bandit Pouches`, desc: "Look up & shoot down 2 stolen pouches hung in nearby trees.", reward: 40, propKind: "pouch", count: 2 },
+    { kind: "hunt", title: `${bgNpc.village}: Clear Wild Beast`, desc: "Hunt a prowling timber wolf outside town.", reward: 50, enemyKind: "wolf", count: 1 },
+    { kind: "deliver", title: `${bgNpc.village}: Errand Delivery`, desc: "Deliver a sealed parcel to the village campfire.", reward: 30 },
+  ];
+  const tpl = templates[Math.floor(Math.random() * templates.length)];
+  let tx, tz, deliverLabel = `${bgNpc.village} Parcel Drop`;
+  if (tpl.kind === "deliver") {
+    const cf = CAMPFIRES.find((c) => c.village.toLowerCase().includes(bgNpc.village.toLowerCase())) || CAMPFIRES[0];
+    tx = cf.wx + 3.0;
+    tz = cf.wz + 2.5;
+    deliverLabel = `${cf.village} Campfire Drop`;
+  } else {
+    const offAng = Math.random() * Math.PI * 2;
+    tx = Math.max(-HALF + 32, Math.min(HALF - 32, bgNpc.wx + Math.cos(offAng) * 40));
+    tz = Math.max(-HALF + 32, Math.min(HALF - 32, bgNpc.wz + Math.sin(offAng) * 40));
+  }
+  const dm = {
+    id: `dyn_${Date.now()}`,
+    giverId: bgNpc.id,
+    giverName: bgNpc.name,
+    giverWx: bgNpc.wx,
+    giverWz: bgNpc.wz,
+    title: tpl.title,
+    desc: tpl.desc,
+    kind: tpl.kind,
+    count: tpl.count || 1,
+    deliverLabel,
+    reward: tpl.reward,
+    tx, tz,
+    ready: false,
+  };
+  state.dynamicMission = dm;
+  spawnDynamicMissionObjects(dm);
+  if (!state.trackedMission) state.trackedMission = null;
+  toast(`Side Contract Accepted: ${dm.title} (+${dm.reward} Coin)`);
+  SoundFX.chime(520, 0.18);
+  autoSave();
+}
+
+function openNpcDialogue(target) {
+  SoundFX.chime(500, 0.15);
+
+  // Campfire resting
+  if (target.kind === "campfire") {
+    state.player.hp = state.player.maxHp;
+    SoundFX.chime(660, 0.25);
+    toast(`Rested at ${target.village} Campfire — Health fully restored (${state.player.hp}/${state.player.maxHp})!`);
+    autoSave();
+    return;
+  }
+
+  // Deliver / Find objective interaction
+  if (target.kind === "deliver_obj") {
+    const mid = target.missionId;
+    combat.deliverPoints = combat.deliverPoints.filter((d) => d.missionId !== mid);
+    if (state.dynamicMission?.id === mid) {
+      state.dynamicMission.ready = true;
+      toast(`Parcel delivered! Return to ${state.dynamicMission.giverName} for ${state.dynamicMission.reward} Coin.`);
+      SoundFX.chime(640, 0.22);
+      autoSave();
+    } else {
+      markMissionObjectiveReady(mid);
+    }
+    return;
+  }
+
+  // Background Villager -> Dynamic Side-Contract!
+  if (target.kind === "villager") {
+    if (isTownsHostile(state)) {
+      toast("The townsfolk are hostile—fight or use Shadow Cloak [Q]!");
+      return;
+    }
+    dialogueOpen = true;
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
+    dlgNameplate.textContent = `${target.name.toUpperCase()} — ${target.village.toUpperCase()}`;
+    dlgChoices.innerHTML = "";
+    dlgContinue.classList.add("hidden");
+
+    if (state.dynamicMission && state.dynamicMission.giverId === target.id && state.dynamicMission.ready) {
+      const reward = state.dynamicMission.reward;
+      dlgText.textContent = `Fine work, Sparrow! Here's your ${reward} Coin as promised.`;
+      const btn = document.createElement("button");
+      btn.className = "choice-btn";
+      btn.innerHTML = `<span class="keycap">1</span> Collect ${reward} Coin`;
+      btn.addEventListener("click", () => {
+        state.player.coins += reward;
+        state.stats.coinsEarned += reward;
+        state.dynamicCompleted += 1;
+        state.dynamicMission = null;
+        SoundFX.chime(680, 0.25);
+        toast(`Side Contract Complete! (+${reward} Coin)`);
+        closeDialogue();
+      });
+      dlgChoices.appendChild(btn);
+    } else if (state.dynamicMission) {
+      dlgText.textContent = `Looks like you already have a villager side-job active (${state.dynamicMission.title}). Finish that one first and come see me for more coin!`;
+      const btn = document.createElement("button");
+      btn.className = "choice-btn";
+      btn.innerHTML = `<span class="keycap">1</span> Will do.`;
+      btn.addEventListener("click", closeDialogue);
+      dlgChoices.appendChild(btn);
+    } else {
+      dlgText.textContent = "Hey, you're Sparrow the archer for hire! I've got a quick job nearby if you want some extra coin for bow upgrades.";
+      const acc = document.createElement("button");
+      acc.className = "choice-btn";
+      acc.innerHTML = `<span class="keycap">1</span> <span class="lever-tag lever-PRAGMATIC">[ACCEPT JOB]</span> Sure, tell me what needs doing.`;
+      acc.addEventListener("click", () => { startDynamicVillagerMission(target); closeDialogue(); });
+      const dec = document.createElement("button");
+      dec.className = "choice-btn";
+      dec.innerHTML = `<span class="keycap">2</span> Maybe later.`;
+      dec.addEventListener("click", closeDialogue);
+      dlgChoices.appendChild(acc);
+      dlgChoices.appendChild(dec);
+    }
+    dialogueOverlay.classList.remove("hidden");
+    return;
+  }
+
+  // Named NPC
+  const npc = target;
+  if (!state.metNpcs.includes(npc.id)) state.metNpcs.push(npc.id);
+
+  // Archery Shopkeepers (Always friendly even if Evil!)
+  if (npc.isShop) {
+    openArcheryShop(npc);
+    return;
+  }
+
+  // Tutorial Hal completion
+  if (npc.id === "hal" && state.readyMissions.includes("tut_boar")) {
+    openHalTutorialRewardDialogue(npc);
+    return;
+  }
+
+  // Good NPC refusal when reputation is too Evil!
+  if (isGoodNpcRefusing(state, npc)) {
+    dialogueOpen = true;
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
+    dlgNameplate.textContent = `${npc.name.toUpperCase()} — ${npc.village.toUpperCase()}`;
+    dlgText.textContent = `"Stay back, Sparrow. Everyone's heard about the blood you've spilled for coin. Honest folk won't hire a cutthroat like you!"`;
+    dlgChoices.innerHTML = "";
+    const b = document.createElement("button");
+    b.className = "choice-btn";
+    b.innerHTML = `<span class="keycap">1</span> Leave.`;
+    b.addEventListener("click", closeDialogue);
+    dlgChoices.appendChild(b);
+    dialogueOverlay.classList.remove("hidden");
+    return;
+  }
+
+  // Named NPC Mission Dialogue
+  dialogueOpen = true;
+  activeDialogNpc = npc;
+  if (document.pointerLockElement === canvas) document.exitPointerLock();
+  dlgNameplate.textContent = `${npc.name.toUpperCase()} — ${npc.role.toUpperCase()}`;
+  dlgChoices.innerHTML = "";
+  dlgContinue.classList.add("hidden");
+
+  const available = getAvailableMissionsForNpc(npc);
+  const readyM = available.find((m) => state.readyMissions.includes(m.id));
+  const activeM = available.find((m) => state.activeMissions.includes(m.id));
+  const offerM = available.find((m) => !state.activeMissions.includes(m.id));
+
+  if (readyM) {
+    dlgText.textContent = readyM.completeLine;
+    const btn = document.createElement("button");
+    btn.className = "choice-btn";
+    btn.innerHTML = `<span class="keycap">1</span> <span class="lever-tag lever-LEVERAGE">[COLLECT ${readyM.reward} COIN]</span> Pleased to help.`;
+    btn.addEventListener("click", () => {
+      completeMissionTurnIn(readyM);
+      closeDialogue();
+    });
+    dlgChoices.appendChild(btn);
+  } else if (activeM) {
+    dlgText.textContent = `"Still working on '${activeM.title}'? ${activeM.desc} Check your compass—${activeM.reward} Coin waiting when it's done."`;
+    const trackBtn = document.createElement("button");
+    trackBtn.className = "choice-btn";
+    trackBtn.innerHTML = `<span class="keycap">1</span> Track "${activeM.title}" on Compass`;
+    trackBtn.addEventListener("click", () => {
+      state.trackedMission = activeM.id;
+      ensureMissionSpawned(activeM);
+      toast(`Tracking: ${activeM.title}`);
+      closeDialogue();
+    });
+    dlgChoices.appendChild(trackBtn);
+  } else if (offerM) {
+    dlgText.textContent = `"${offerM.pitch}"`;
+    const tagCls = offerM.alignment === "evil" ? "lever-HOSTILE" : offerM.alignment === "good" ? "lever-EMPATHETIC" : "lever-PRAGMATIC";
+    const tagLbl = offerM.alignment === "evil" ? "[EVIL CONTRACT]" : offerM.alignment === "good" ? "[GOOD CONTRACT]" : "[CONTRACT]";
+    const accBtn = document.createElement("button");
+    accBtn.className = "choice-btn";
+    accBtn.innerHTML = `<span class="keycap">1</span> <span class="lever-tag ${tagCls}">${tagLbl}</span> Accept "${offerM.title}" — ${offerM.reward} Coin`;
+    accBtn.addEventListener("click", () => {
+      acceptMission(offerM);
+      closeDialogue();
+    });
+    const decBtn = document.createElement("button");
+    decBtn.className = "choice-btn";
+    decBtn.innerHTML = `<span class="keycap">2</span> Not right now.`;
+    decBtn.addEventListener("click", closeDialogue);
+    dlgChoices.appendChild(accBtn);
+    dlgChoices.appendChild(decBtn);
+  } else {
+    dlgText.textContent = `"Good to see you again, Sparrow. Keep your bowstring taut—plenty of work across the other villages!"`;
+    const ok = document.createElement("button");
+    ok.className = "choice-btn";
+    ok.innerHTML = `<span class="keycap">1</span> Safe travels.`;
+    ok.addEventListener("click", closeDialogue);
+    dlgChoices.appendChild(ok);
+  }
+
+  dialogueOverlay.classList.remove("hidden");
+}
+
+// ---------------------------------------------------------------------------
+// Player Healing, Damage, Death Respawn, Cloak & Bow Firing
+// ---------------------------------------------------------------------------
+function useHealItem() {
+  if (state.player.hp >= state.player.maxHp) {
+    toast("Already at full health!");
+    return;
+  }
+  if (state.player.meat > 0) {
+    state.player.meat -= 1;
+    state.player.hp = Math.min(state.player.maxHp, state.player.hp + 35);
+    SoundFX.chime(580, 0.22);
+    toast(`Ate Hunted Meat (+35 HP → ${state.player.hp}/${state.player.maxHp})`);
+    autoSave();
+  } else if (state.player.tonics > 0) {
+    state.player.tonics -= 1;
+    state.player.hp = Math.min(state.player.maxHp, state.player.hp + 65);
+    SoundFX.chime(680, 0.25);
+    toast(`Drank Healing Tonic (+65 HP → ${state.player.hp}/${state.player.maxHp})`);
+    autoSave();
+  } else {
+    toast("No Meat or Tonics! Hunt animals, buy Tonics at an Archery Shop, or rest at a Campfire.");
+  }
+}
+healBtn.addEventListener("click", useHealItem);
+
+function activateShadowCloak() {
+  if (!state.hasCloak) return;
+  if (combat.cloak.activeTimer > 0) return;
+  if (combat.cloak.cooldownTimer > 0) {
+    toast(`Shadow Cloak recharging (${Math.ceil(combat.cloak.cooldownTimer)}s)`);
+    return;
+  }
+  combat.cloak.activeTimer = 10.0; // Full 10 seconds unseen — stays active even while firing!
+  combat.cloak.cooldownTimer = 20.0;
+  SoundFX.cloak();
+  toast("👁 SHADOW CLOAK ACTIVE (10s) — Completely unseen, even while firing!");
+}
+
+function damagePlayer(amount, sourceName = "Attacker") {
+  if (player.respawnInvuln > 0 || isUiBlocking()) return;
+  state.player.hp = Math.max(0, state.player.hp - amount);
+  combat.damageFlash = 1.0;
+  SoundFX.hurt();
+  if (state.player.hp <= 0) {
+    handlePlayerDeath(sourceName);
+  }
+}
+
+function handlePlayerDeath(sourceName) {
+  state.stats.deaths += 1;
+  combat.bow.drawing = false;
+  combat.bow.charge = 0;
+  combat.enemyArrows = [];
+
+  // Choose nearest safe village (or Outlaw Ridge Camp if villages are hostile to Evil player!)
+  const candidates = isTownsHostile(state) ? VILLAGES.filter((v) => v.safeForEvil) : VILLAGES.filter((v) => !v.safeForEvil);
+  let bestV = candidates[0];
+  let bestD = Infinity;
+  for (const v of candidates) {
+    const d = Math.hypot(player.x - v.wx, player.z - v.wz);
+    if (d < bestD) { bestD = d; bestV = v; }
+  }
+
+  fadeOverlay.classList.add("active");
+  setTimeout(() => {
+    player.x = bestV.wx + 5;
+    player.z = bestV.wz + 5;
+    player.y = getHeight(player.x, player.z) + 2.4;
+    player.vy = 0;
+    player.onGround = true;
+    player.respawnInvuln = 3.0;
+    state.player.hp = state.player.maxHp;
+    autoSave();
+    fadeOverlay.classList.remove("active");
+    openBetaModal(
+      "YOU FELL IN BATTLE",
+      `<p>Struck down by <strong>${sourceName}</strong>. You recovered at <strong>${bestV.name}</strong> with full health.</p>
+       <p class="beta-note">All of your active missions, coin, and bow upgrades remain intact. Rest at campfires or carry Meat/Tonics [H] for tough fights!</p>`,
+      [{ label: "Get Back in the Fight", className: "choice-btn", onClick: closeBetaModal }]
+    );
+  }, 420);
+}
+
+function spawnWorldPopup(wx, wy, wz, text, crit = false) {
+  const el = document.createElement("div");
+  el.className = "dmg-popup" + (crit ? " crit" : "");
+  el.textContent = text;
+  worldPopupLayer.appendChild(el);
+  combat.popups.push({ wx, wy, wz, vy: 1.6, life: 0.85, el });
+}
+
+function firePlayerArrow() {
+  const bowStats = computeBowStats(state, UPGRADES);
+  const charge = Math.max(0.22, combat.bow.charge);
+  combat.bow.drawing = false;
+  combat.bow.charge = 0;
+  combat.bow.recoil = 1.0;
+
+  const camX = player.x;
+  const camY = player.y + (settings.headBob && player.onGround ? Math.sin(player.bob) * 0.11 : 0);
+  const camZ = player.z;
+  const fx = -Math.sin(player.yaw) * Math.cos(player.pitch);
+  const fy = Math.sin(player.pitch);
+  const fz = -Math.cos(player.yaw) * Math.cos(player.pitch);
+
+  // Spread scales down with draw charge & accuracy upgrades
+  const spreadRad = ((bowStats.spreadDeg * (1.35 - 0.72 * charge)) * Math.PI) / 180;
+  const randYaw = (Math.random() - 0.5) * 2 * spreadRad + combat.bow.swayX * 0.008;
+  const randPitch = (Math.random() - 0.5) * 2 * spreadRad + combat.bow.swayY * 0.008;
+
+  const sy = Math.sin(player.yaw + randYaw), cy = Math.cos(player.yaw + randYaw);
+  const sp = Math.sin(player.pitch + randPitch), cp = Math.cos(player.pitch + randPitch);
+  const dx = -sy * cp, dy = sp, dz = -cy * cp;
+
+  const speed = bowStats.speed * (0.48 + 0.52 * charge);
+  const dmg = Math.round(bowStats.damage * (0.45 + 0.55 * charge));
+
+  // Spawn slightly forward along aim ray so shots track cleanly onto crosshair
+  const isTutActive = state.tutorialStep === 2 || state.tutorialStep === 3;
+  combat.arrows.push({
+    x: camX + fx * 0.9,
+    y: camY + fy * 0.9 - 0.08,
+    z: camZ + fz * 0.9,
+    vx: (isTutActive ? fx : dx) * speed,
+    vy: (isTutActive ? fy : dy) * speed,
+    vz: (isTutActive ? fz : dz) * speed,
+    gravity: isTutActive ? Math.min(bowStats.gravity, 9.5) : bowStats.gravity,
+    damage: isTutActive ? 99 : dmg, // One-shot kill on the initial tutorial boar!
+    critMult: bowStats.critMult,
+    legendary: bowStats.bowTier === 4,
+    life: 6.0,
+    isTutShot: isTutActive,
+  });
+
+  state.stats.shotsFired += 1;
+  SoundFX.bowShoot(charge, bowStats.bowTier === 4);
+}
+
+function performMeleeSwing() {
+  if (combat.bow.meleeTimer > 0) return;
+  const bowStats = computeBowStats(state, UPGRADES);
+  combat.bow.drawing = false;
+  combat.bow.charge = 0;
+  combat.bow.meleeTimer = 0.34;
+  combat.bow.meleeHitDone = false;
+  SoundFX.melee();
+
+  const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+  let hitAny = false;
+
+  const checkHitTarget = (ent, isNpc = false) => {
+    const dx = ent.wx - player.x, dz = ent.wz - player.z;
+    const d = Math.hypot(dx, dz);
+    if (d > 4.4) return;
+    const dot = d < 0.2 ? 1 : (dx * fx + dz * fz) / d;
+    if (dot < 0.25) return;
+    hitAny = true;
+    applyDamageToEntity(ent, bowStats.meleeDamage, false, isNpc);
+    // Knockback away from Sparrow
+    if (d > 0.1) {
+      ent.wx += (dx / d) * 2.4;
+      ent.wz += (dz / d) * 2.4;
+      ent.wy = getHeight(ent.wx, ent.wz);
+    }
+  };
+
+  for (const e of combat.entities) {
+    if (e.state !== "dead") checkHitTarget(e, false);
+  }
+  if (isTownsHostile(state)) {
+    for (const bg of BACKGROUND_NPCS) {
+      if (!bg.dead) checkHitTarget(bg, true);
+    }
+  }
+  if (hitAny) {
+    combat.hitMarker = { timer: 0.22, crit: false, label: "BASH!" };
+    SoundFX.hit(false);
+  }
+}
+
+function applyDamageToEntity(ent, dmg, isCrit, isVillager = false) {
+  ent.hp -= dmg;
+  ent.hitFlash = 0.18;
+  spawnWorldPopup(ent.wx, ent.wy + (ent.height || 2.2) + 0.4, ent.wz, isCrit ? `CRIT ${dmg}!` : `${dmg}`, isCrit);
+
+  if (isVillager) {
+    if (ent.hp <= 0 && !ent.dead) {
+      ent.dead = true;
+      state.player.coins += 12;
+      state.stats.coinsEarned += 12;
+      state.stats.kills += 1;
+      toast(`Defeated ${ent.name} (+12 Coin)`);
+    }
+    return;
+  }
+
+  if (ent.fleeWhenHit) ent.state = "flee";
+  else if (ent.state === "idle") ent.state = "chase";
+
+  if (ent.hp <= 0 && ent.state !== "dead") {
+    ent.state = "dead";
+    ent.respawnTimer = ent.isWild ? 45 : 999999;
+    state.stats.kills += 1;
+    if (ent.meatDrop > 0) {
+      state.player.meat += ent.meatDrop;
+      toast(`Hunted ${ent.name}! +${ent.meatDrop} Meat (Eat [H] or sell at Shop)`);
+    }
+    if (ent.coinDrop > 0) {
+      state.player.coins += ent.coinDrop;
+      state.stats.coinsEarned += ent.coinDrop;
+    }
+    if (ent.missionId) checkMissionCompletionAfterKill(ent.missionId);
+    autoSave();
+  }
+}
+
+function checkMissionCompletionAfterKill(missionId) {
+  const remaining = combat.entities.filter((e) => e.missionId === missionId && e.state !== "dead").length;
+  if (remaining > 0) return;
+
+  if (state.dynamicMission?.id === missionId) {
+    state.dynamicMission.ready = true;
+    toast(`Side Contract Complete! Return to ${state.dynamicMission.giverName} for ${state.dynamicMission.reward} Coin.`);
+    SoundFX.chime(660, 0.25);
+    autoSave();
+    return;
+  }
+  markMissionObjectiveReady(missionId);
+}
+
+// ---------------------------------------------------------------------------
+// Aiming & Nearby Interaction Target
+// ---------------------------------------------------------------------------
+const AIM_COS = Math.cos((12 * Math.PI) / 180);
+function isAimedAt(tx, tz, maxDist) {
+  const dx = tx - player.x, dz = tz - player.z;
+  const d = Math.hypot(dx, dz);
+  if (d > maxDist) return false;
+  if (d < 0.2) return true;
+  const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+  return (dx * fx + dz * fz) / d >= AIM_COS;
+}
+
+function getNearbyTarget() {
+  let best = null, bestD = 9.5;
+  for (const dp of combat.deliverPoints) {
+    if (isAimedAt(dp.wx, dp.wz, 10.5)) {
+      const d = Math.hypot(player.x - dp.wx, player.z - dp.wz);
+      if (d < bestD) {
+        bestD = d;
+        best = {
+          kind: "deliver_obj",
+          name: dp.kind === "find" ? `Speak to ${dp.label}` : `Deliver to ${dp.label}`,
+          missionId: dp.missionId,
+        };
+      }
+    }
+  }
+  for (const npc of NPC_WORLD) {
+    if (state.deadNpcs.includes(npc.id)) continue;
+    if (!isAimedAt(npc.wx, npc.wz, bestD)) continue;
+    const d = Math.hypot(player.x - npc.wx, player.z - npc.wz);
+    if (d < bestD) { bestD = d; best = npc; }
+  }
+  for (const cf of CAMPFIRES) {
+    if (!isAimedAt(cf.wx, cf.wz, 7.0)) continue;
+    const d = Math.hypot(player.x - cf.wx, player.z - cf.wz);
+    if (d < bestD) { bestD = d; best = { kind: "campfire", name: `Rest at ${cf.village} Campfire (Full HP)`, village: cf.village }; }
+  }
+  if (!best && !isTownsHostile(state)) {
+    let bgD = 7.0;
+    for (const bg of BACKGROUND_NPCS) {
+      if (bg.dead) continue;
+      if (!isAimedAt(bg.wx, bg.wz, bgD)) continue;
+      const d = Math.hypot(player.x - bg.wx, player.z - bg.wz);
+      if (d < bgD) { bgD = d; best = { ...bg, kind: "villager" }; }
+    }
+  }
+  return best;
+}
+
+// ---------------------------------------------------------------------------
+// Navigation, Compass Bar & 3D Diorama Map Sync
+// ---------------------------------------------------------------------------
+function nearestOf(list) {
+  let best = null, bestD = Infinity;
+  for (const item of list) {
+    const d = Math.hypot(player.x - item.wx, player.z - item.wz);
+    if (d < bestD) { bestD = d; best = item; }
+  }
+  return best;
+}
+
+function getActiveObjectiveForNav() {
+  if (state.trackedMission && state.activeMissions.includes(state.trackedMission)) {
+    const m = getMissionById(state.trackedMission);
+    if (m) {
+      if (state.readyMissions.includes(m.id)) {
+        const g = NPC_WORLD.find((n) => n.id === m.giver);
+        if (g) return { label: `Turn in to ${g.name}: ${m.title}`, wx: g.wx, wz: g.wz };
+      }
+      ensureMissionSpawned(m);
+
+      // 1. Escort: Guide to Ally if >18m away, else to Destination Pillar
+      const esc = combat.escorts.find((e) => e.missionId === m.id);
+      if (esc) {
+        const dEsc = Math.hypot(player.x - esc.wx, player.z - esc.wz);
+        if (dEsc > 18) return { label: `Meet ${esc.name} to Escort`, wx: esc.wx, wz: esc.wz };
+        return { label: `Lead ${esc.name} to Destination`, wx: esc.destX, wz: esc.destZ };
+      }
+
+      // 2. PI Tailing: Guide directly to live Suspect
+      const pi = combat.piTails.find((p) => p.missionId === m.id);
+      if (pi) {
+        return {
+          label: pi.started ? `Tail ${pi.name} (Stay 12–48m)` : `Locate ${pi.name} to Start Tail`,
+          wx: pi.wx, wz: pi.wz,
+        };
+      }
+
+      // 3. Telescope Scouting: Guide directly to nearest unscanned Raider Camp!
+      const unscanned = combat.scoutPoints.filter((s) => s.missionId === m.id && !s.scanned);
+      if (unscanned.length > 0) {
+        const sp = nearestOf(unscanned);
+        return { label: `Scout [Z] Scope: ${sp.label}`, wx: sp.wx, wz: sp.wz };
+      }
+
+      // 4. Deliver / Find: Guide directly to live glowing crate / missing person!
+      const dp = combat.deliverPoints.find((d) => d.missionId === m.id);
+      if (dp) {
+        return {
+          label: dp.kind === "find" ? `Find ${dp.label} [E]` : `Deliver to ${dp.label} [E]`,
+          wx: dp.wx, wz: dp.wz,
+        };
+      }
+
+      // 5. Shootable Tree Targets: Guide to nearest hanging target with clear LOOK UP hint!
+      const liveTrees = combat.treeTargets.filter((t) => t.missionId === m.id && !t.hit);
+      if (liveTrees.length > 0) {
+        const t = nearestOf(liveTrees);
+        return { label: `LOOK UP & ${t.label} (${liveTrees.length} left)`, wx: t.wx, wz: t.wz };
+      }
+
+      // 6. Combat / Hunt: Guide directly to nearest living enemy/animal!
+      const liveEnts = combat.entities.filter((e) => e.missionId === m.id && e.state !== "dead");
+      if (liveEnts.length > 0) {
+        const e = nearestOf(liveEnts);
+        return { label: `${m.title}: ${e.name} (${liveEnts.length} left)`, wx: e.wx, wz: e.wz };
+      }
+
+      const [wx, wz] = toWorld(m.targetDx, m.targetDz);
+      return { label: m.title, wx, wz };
+    }
+  }
+
+  // Dynamic Villager Side-Contract (only when no main mission is tracked)
+  if (state.dynamicMission) {
+    const dm = state.dynamicMission;
+    if (dm.ready) return { label: `Return to ${dm.giverName}`, wx: dm.giverWx, wz: dm.giverWz };
+    if (!hasLiveSpawnsForMission(dm.id)) spawnDynamicMissionObjects(dm);
+    const dp = combat.deliverPoints.find((d) => d.missionId === dm.id);
+    if (dp) return { label: `Deliver: ${dp.label} [E]`, wx: dp.wx, wz: dp.wz };
+    const lt = combat.treeTargets.filter((t) => t.missionId === dm.id && !t.hit);
+    if (lt.length > 0) { const t = nearestOf(lt); return { label: `LOOK UP & ${t.label}`, wx: t.wx, wz: t.wz }; }
+    const le = combat.entities.filter((e) => e.missionId === dm.id && e.state !== "dead");
+    if (le.length > 0) { const e = nearestOf(le); return { label: `${dm.title}: ${e.name}`, wx: e.wx, wz: e.wz }; }
+    return { label: dm.title, wx: dm.tx, wz: dm.tz };
+  }
+  // Never hijack custom ♠ waypoint as a ★ mission star!
+  return null;
+}
+
+function formatDist(m) {
+  return m >= 1000 ? `${(m / 1000).toFixed(2)}km` : `${Math.round(m)}m`;
+}
+
+function updateCompasses(playerDeg, objNav) {
+  for (const v of VILLAGES) {
+    if (!state.discoveredVillages.includes(v.id) && Math.hypot(player.x - v.wx, player.z - v.wz) < 55) {
+      state.discoveredVillages.push(v.id);
+    }
+  }
+  const relAngle = (tx, tz) => {
+    const tDeg = ((Math.atan2(tx - player.x, -(tz - player.z)) * 180) / Math.PI + 360) % 360;
+    return ((tDeg - playerDeg + 540) % 360) - 180;
+  };
+
+  if (pirateDial) pirateDial.setAttribute("transform", `rotate(${-playerDeg.toFixed(1)} 50 50)`);
+  if (pirateMissionNeedle) {
+    if (objNav) {
+      pirateMissionNeedle.classList.remove("hidden");
+      pirateMissionNeedle.setAttribute("transform", `rotate(${relAngle(objNav.wx, objNav.wz).toFixed(1)} 50 50)`);
+    } else pirateMissionNeedle.classList.add("hidden");
+  }
+  if (pirateWaypointNeedle) {
+    if (state.waypoint) {
+      pirateWaypointNeedle.classList.remove("hidden");
+      pirateWaypointNeedle.setAttribute("transform", `rotate(${relAngle(state.waypoint.wx, state.waypoint.wz).toFixed(1)} 50 50)`);
+    } else pirateWaypointNeedle.classList.add("hidden");
+  }
+
+  if (!compassTrack) return;
+  let html = "";
+  const halfSpan = 90;
+  const CARDINALS = [["N", 0, true], ["NE", 45, false], ["E", 90, true], ["SE", 135, false], ["S", 180, true], ["SW", 225, false], ["W", 270, true], ["NW", 315, false]];
+  for (const [lbl, deg, major] of CARDINALS) {
+    const diff = ((deg - playerDeg + 540) % 360) - 180;
+    if (Math.abs(diff) <= halfSpan) {
+      const pct = 50 + (diff / halfSpan) * 48;
+      html += `<span class="compass-cardinal${major ? " major" : ""}" style="left:${pct.toFixed(1)}%">${lbl}</span>`;
+    }
+  }
+
+  const markers = [];
+  if (objNav) markers.push({ glyph: "★", label: objNav.label, wx: objNav.wx, wz: objNav.wz, cls: "solid mission", clamp: true });
+  if (state.waypoint) markers.push({ glyph: "♠", label: "Custom Waypoint", wx: state.waypoint.wx, wz: state.waypoint.wz, cls: "solid waypoint", clamp: true });
+
+  // Nearby Archery Shops
+  for (const npc of NPC_WORLD) {
+    const d = Math.hypot(player.x - npc.wx, player.z - npc.wz);
+    if (npc.isShop && d < 180) {
+      markers.push({ glyph: "🏹", label: `${npc.village} Archery Shop`, wx: npc.wx, wz: npc.wz, cls: "solid shop", clamp: false });
+    } else if (!npc.isShop && d < 120 && !state.deadNpcs.includes(npc.id) && !isGoodNpcRefusing(state, npc)) {
+      const av = getAvailableMissionsForNpc(npc);
+      if (av.length > 0) {
+        const cls = npc.alignment === "evil" ? "solid evil" : npc.alignment === "good" ? "solid good" : "solid npc";
+        markers.push({ glyph: "!", label: `${npc.name} (${av[0].title})`, wx: npc.wx, wz: npc.wz, cls, clamp: false });
+      }
+    }
+  }
+
+  let focusBest = null, focusAbs = 14;
+  for (const m of markers) {
+    const diff = relAngle(m.wx, m.wz);
+    const dist = Math.hypot(player.x - m.wx, player.z - m.wz);
+    if (!m.clamp && Math.abs(diff) > halfSpan) continue;
+    const clampedDiff = Math.max(-halfSpan, Math.min(halfSpan, diff));
+    const norm = clampedDiff / halfSpan;
+    const pct = 50 + norm * 48;
+    const scale = 1.22 - 0.40 * Math.min(1, Math.abs(norm));
+    if (Math.abs(diff) < focusAbs) {
+      focusAbs = Math.abs(diff);
+      focusBest = `${m.label} • ${formatDist(dist)}`;
+    }
+    html += `<div class="compass-icon ${m.cls}" style="left:${pct.toFixed(1)}%;transform:translate(-50%,-50%) scale(${scale.toFixed(2)})">` +
+      `<span class="compass-glyph">${m.glyph}</span><span class="compass-dist">${formatDist(dist)}</span></div>`;
+  }
+  compassTrack.innerHTML = html;
+  if (compassFocusLabel) compassFocusLabel.textContent = focusBest || "";
+}
+
+function renderMiniMap() {
+  if (!dioramaMapFrame || !dioramaMapFrame.contentWindow) return;
+  const objNav = getActiveObjectiveForNav();
+  dioramaMapFrame.contentWindow.postMessage({
+    type: "MYMA_MAP_UPDATE",
+    player: { dx: player.x * DIORAMA_SCALE, dz: player.z * DIORAMA_SCALE },
+    objective: objNav ? { dx: objNav.wx * DIORAMA_SCALE, dz: objNav.wz * DIORAMA_SCALE, label: objNav.label } : null,
+    waypoint: state.waypoint ? { dx: state.waypoint.wx * DIORAMA_SCALE, dz: state.waypoint.wz * DIORAMA_SCALE } : null,
+  }, "*");
+}
+if (dioramaMapFrame) dioramaMapFrame.addEventListener("load", renderMiniMap);
+if (clearWaypointBtn) clearWaypointBtn.addEventListener("click", () => { state.waypoint = null; autoSave(); renderMiniMap(); toast("♠ Waypoint cleared."); });
+window.addEventListener("message", (ev) => {
+  if (!ev.data || ev.data.type !== "MYMA_WAYPOINT_SET") return;
+  const [wx, wz] = toWorld(ev.data.dx, ev.data.dz);
+  state.waypoint = { wx, wz };
+  autoSave();
+  renderMiniMap();
+  toast("♠ Waypoint set on 3D map!");
+});
+
+// ---------------------------------------------------------------------------
+// Title Screen, Save Slots, Pause Menu & Test Bench
+// ---------------------------------------------------------------------------
+function renderTitleSlots() {
+  saveSlotsContainer.innerHTML = "";
+  for (let slot = 1; slot <= 3; slot++) {
+    const data = loadSlot(slot);
+    const card = document.createElement("div");
+    card.className = "slot-card" + (data ? " occupied" : "");
+    if (!data) {
+      card.innerHTML = `
+        <div>
+          <div class="slot-title">Save Slot ${slot} &mdash; [Empty]</div>
+          <div class="slot-sub">Begin the Boar Hunt with your Homemade Willow Bow</div>
+        </div>
+        <div class="slot-actions">
+          <button class="start-btn start-slot-btn" style="padding:8px 16px;font-size:13px;">Start New Game &#9656;</button>
+        </div>
+      `;
+      card.querySelector(".start-slot-btn").addEventListener("click", () => startNewSlot(slot));
+    } else {
+      const doneCount = (data.completedMissions || []).length;
+      const alignInfo = getAlignmentInfo(data.alignment || 0);
+      card.innerHTML = `
+        <div>
+          <div class="slot-title">Save Slot ${slot} &mdash; ${doneCount} Missions &bull; ${alignInfo.label}</div>
+          <div class="slot-sub">🪙 ${data.player?.coins || 0} Coin &bull; ${(data.upgrades || []).length}/15 Upgrades &bull; HP ${data.player?.hp || 100}/100</div>
+        </div>
+        <div class="slot-actions">
+          <button class="hud-btn cont-slot-btn">Continue &#9656;</button>
+          <button class="hud-btn erase-slot-btn">Erase</button>
+        </div>
+      `;
+      card.querySelector(".cont-slot-btn").addEventListener("click", () => continueSavedSlot(slot, data));
+      card.querySelector(".erase-slot-btn").addEventListener("click", () => {
+        if (confirm(`Erase Save Slot ${slot}?`)) { eraseSlot(slot); renderTitleSlots(); }
+      });
+    }
+    saveSlotsContainer.appendChild(card);
+  }
+}
+
+function resetWorldForState() {
+  combat.arrows = [];
+  combat.enemyArrows = [];
+  combat.stuckArrows = [];
+  combat.entities = [];
+  combat.treeTargets = [];
+  combat.escorts = [];
+  combat.piTails = [];
+  combat.scoutPoints = [];
+  combat.deliverPoints = [];
+  seedWildAnimals();
+  for (const mid of state.activeMissions) {
+    if (!state.readyMissions.includes(mid)) {
+      const m = getMissionById(mid);
+      if (m) spawnMissionWorldObjects(m);
+    }
+  }
+  if (state.dynamicMission && !state.dynamicMission.ready) {
+    spawnDynamicMissionObjects(state.dynamicMission);
+  }
+}
+
+function startNewSlot(slot) {
+  isTestBenchMode = false;
+  state = createDefaultState(slot);
+  player.x = tutStartX;
+  player.z = tutStartZ;
+  player.y = getHeight(player.x, player.z) + 2.4;
+  player.yaw = 0.35;
+  player.pitch = -0.02;
+  player.isNight = false;
+  player.dayLight = 1.0;
+  player.cycleSec = 90;
+  resetWorldForState();
+  startOverlay.classList.add("hidden");
+  hudEl.classList.remove("hidden");
+  autoSave();
+  runBoarHuntTutorial();
+}
+
+function continueSavedSlot(slot, data) {
+  isTestBenchMode = false;
+  state = migrateSave(data, slot);
+  player.x = typeof state.player.x === "number" && Math.abs(state.player.x) > 1 ? state.player.x : tutStartX;
+  player.z = typeof state.player.z === "number" && Math.abs(state.player.z) > 1 ? state.player.z : tutStartZ;
+  player.y = getHeight(player.x, player.z) + 2.4;
+  player.yaw = state.player.yaw || 0.35;
+  player.isNight = (state.timeOfDay?.phase || "DAY") === "NIGHT";
+  player.dayLight = player.isNight ? 0.0 : 1.0;
+  player.cycleSec = state.timeOfDay?.cycleSec || 90;
+  resetWorldForState();
+  startOverlay.classList.add("hidden");
+  hudEl.classList.remove("hidden");
+  if (state.tutorialStep < 4) runBoarHuntTutorial();
+  else {
+    toast(`Resumed Slot ${slot} (${state.completedMissions.length} Missions • ${state.player.coins} Coin)`);
+    relockPointer();
+  }
+}
+
+renderTitleSlots();
+titleSettingsBtn.addEventListener("click", () => openPauseMenu("settings"));
+
+function buildTestBench() {
+  testBenchGrid.innerHTML = "";
+  const addCard = (title, sub, fn) => {
+    const btn = document.createElement("button");
+    btn.className = "test-item";
+    btn.innerHTML = `<div class="test-item-title">${title}</div><div class="test-item-sub">${sub}</div>`;
+    btn.addEventListener("click", () => {
+      isTestBenchMode = true;
+      testBenchModal.classList.add("hidden");
+      startOverlay.classList.add("hidden");
+      hudEl.classList.remove("hidden");
+      fn();
+    });
+    testBenchGrid.appendChild(btn);
+  };
+
+  addCard("1. Opening Boar Hunt Tutorial", "Deep Woods + On-Rails Boar Hunt + Tanner Hal", () => {
+    state = createDefaultState(1);
+    player.x = tutStartX; player.z = tutStartZ; player.y = getHeight(player.x, player.z) + 2.4; player.yaw = 0.35; player.pitch = -0.02;
+    resetWorldForState();
+    runBoarHuntTutorial();
+  });
+
+  addCard("2. Oakhaven Archery Shop (600 Coin)", "Test all visual bow upgrades & Slow-Mo Focus", () => {
+    state = createDefaultState(1);
+    state.tutorialStep = 5;
+    state.player.coins = 600;
+    state.player.meat = 3;
+    const shop = NPC_WORLD.find((n) => n.id === "shop_oakhaven");
+    player.x = shop.wx - 4; player.z = shop.wz + 4; player.y = getHeight(player.x, player.z) + 2.4;
+    resetWorldForState();
+    openArcheryShop(shop);
+  });
+
+  addCard("3. Tree Target & Bandits Test", "Recurve Bow + Slow-Mo I + Loot in the Oaks & Robbers", () => {
+    state = createDefaultState(1);
+    state.tutorialStep = 5;
+    state.upgrades = ["bow_recurve", "flight_bodkin", "acc_sight", "focus_breath", "pow_iron"];
+    state.player.coins = 200;
+    const [wx, wz] = toWorld(-16, 68);
+    player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4; player.yaw = 0;
+    resetWorldForState();
+    acceptMission(getMissionById("oak_pouches"));
+    acceptMission(getMissionById("oak_robbers"));
+    relockPointer();
+  });
+
+  addCard("4. PI Tail & Telescope Scout Test", "Follow suspect discreetly + Frostspire scouting", () => {
+    state = createDefaultState(1);
+    state.tutorialStep = 5;
+    const [wx, wz] = toWorld(14, 75);
+    player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4; player.yaw = 0;
+    resetWorldForState();
+    acceptMission(getMissionById("pi_smuggler"));
+    relockPointer();
+  });
+
+  addCard("5. 3/4 Point of No Return Crossroads", "Choose Good (Sunfeather Bow) or Evil (Shadow Cloak)", () => {
+    state = createDefaultState(1);
+    state.tutorialStep = 5;
+    state.player.coins = 500;
+    state.upgrades = ["bow_recurve", "flight_bodkin", "acc_sight", "focus_hawkeye", "pow_steel"];
+    const [wx, wz] = toWorld(0, 88);
+    player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4;
+    resetWorldForState();
+    openCrossroadsModal();
+  });
+
+  addCard("6. GOOD GRAND FINALE (Sunfeather Bow ★)", "Fully upgraded + Sunfeather Greatbow at Great Conduit", () => {
+    state = createDefaultState(1);
+    state.tutorialStep = 5;
+    state.chosenPath = "good";
+    state.hasSunfeatherBow = true;
+    state.alignment = 80;
+    state.upgrades = ["bow_warbow", "flight_windpiercer", "acc_master", "focus_trance", "pow_tempered"];
+    state.player.tonics = 4;
+    const [wx, wz] = toWorld(0, 26);
+    player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4; player.yaw = 0;
+    resetWorldForState();
+    acceptMission(getMissionById("fin_good_4"));
+    relockPointer();
+  });
+
+  addCard("7. EVIL PATH + Shadow Cloak [Q] + Hostile Town", "10s Shadow Cloak, Notorious Villain (-80), Evil Finale", () => {
+    state = createDefaultState(1);
+    state.tutorialStep = 5;
+    state.chosenPath = "evil";
+    state.hasCloak = true;
+    state.alignment = -80;
+    state.upgrades = ["bow_warbow", "flight_windpiercer", "acc_master", "focus_hawkeye", "pow_tempered"];
+    state.player.tonics = 4;
+    const [wx, wz] = toWorld(0, 92);
+    player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4; player.yaw = 0;
+    resetWorldForState();
+    acceptMission(getMissionById("fin_evil_4"));
+    toast("Villagers attack on sight! Press [Q] for 10s Shadow Cloak!");
+    relockPointer();
+  });
+}
+openTestBenchBtn.addEventListener("click", () => { buildTestBench(); testBenchModal.classList.remove("hidden"); });
+closeTestBenchBtn.addEventListener("click", () => testBenchModal.classList.add("hidden"));
+
+// Fast Travel buttons
+FAST_TRAVEL.forEach((ft) => {
+  const btn = document.createElement("button");
+  btn.className = "ft-btn";
+  btn.textContent = ft.label;
+  btn.addEventListener("click", () => {
+    const [wx, wz] = toWorld(ft.dx, ft.dz);
+    player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4; player.vy = 0; player.onGround = true; player.yaw = ft.yaw;
+    closePauseMenu();
+    toast(`Fast-traveled: ${ft.label}`);
+  });
+  fastTravelList.appendChild(btn);
+});
+
+function renderMissionsTab() {
+  const coreDone = state.completedMissions.filter((id) => !id.startsWith("fin_")).length;
+  missionsSummary.innerHTML = `Completed: <strong>${state.completedMissions.length}</strong> &bull; Point of No Return: <strong>${state.chosenPath ? `${state.chosenPath.toUpperCase()} LOCKED` : `${coreDone}/${POINT_OF_NO_RETURN_COUNT} contracts`}</strong> &bull; Side Jobs Done: <strong>${state.dynamicCompleted}</strong>`;
+  missionsList.innerHTML = "";
+
+  // Show active dynamic side-job if any
+  if (state.dynamicMission) {
+    const dm = state.dynamicMission;
+    const row = document.createElement("div");
+    row.className = "mission-row tracked";
+    row.innerHTML = `<div><div class="contact-name"><span class="mission-tag neutral">SIDE JOB</span> ${dm.title} (${dm.reward} Coin)</div><div class="contact-bio">${dm.ready ? `Return to ${dm.giverName}` : dm.desc}</div></div>`;
+    missionsList.appendChild(row);
+  }
+
+  for (const m of MISSIONS) {
+    if (m.act4Path && state.chosenPath !== m.act4Path) continue;
+    const done = state.completedMissions.includes(m.id);
+    const active = state.activeMissions.includes(m.id);
+    const ready = state.readyMissions.includes(m.id);
+    const tracked = state.trackedMission === m.id;
+    const giver = NPC_WORLD.find((n) => n.id === m.giver);
+    const refused = !done && !active && giver && isGoodNpcRefusing(state, giver);
+
+    const status = done ? "✓ COMPLETED" : ready ? "★ READY TO TURN IN" : active ? "ACTIVE" : refused ? "LOCKED (REPUTATION TOO EVIL)" : "AVAILABLE";
+    const row = document.createElement("div");
+    row.className = "mission-row" + (tracked ? " tracked" : "");
+    row.innerHTML = `<div>
+      <div class="contact-name">
+        <span class="mission-tag ${m.alignment}">${m.alignment.toUpperCase()}</span>
+        ${m.title} — 🪙 ${m.reward} Coin <span style="color:#9eb4ca;font-size:11px;">(${m.village} • ${status})</span>
+      </div>
+      <div class="contact-bio">${m.desc}</div>
+    </div>`;
+
+    if (active) {
+      const btn = document.createElement("button");
+      btn.className = "hud-btn";
+      btn.textContent = tracked ? "★ Tracked" : "Track";
+      btn.addEventListener("click", () => {
+        state.trackedMission = m.id;
+        ensureMissionSpawned(m);
+        renderMissionsTab();
+        toast(`Tracking: ${m.title}`);
+      });
+      row.appendChild(btn);
+    } else if (!done && !refused && m.id !== "tut_boar") {
+      const btn = document.createElement("button");
+      btn.className = "hud-btn";
+      btn.textContent = "Start Mission";
+      btn.addEventListener("click", () => { acceptMission(m); renderMissionsTab(); });
+      row.appendChild(btn);
+    }
+    missionsList.appendChild(row);
+  }
+}
+
+function renderContactsTab() {
+  const alignInfo = getAlignmentInfo(state.alignment);
+  const pct = ((state.alignment + 100) / 200) * 100;
+  factionsPanel.innerHTML = `
+    <div class="align-meter-box">
+      <div class="faction-top">
+        <strong style="color:${alignInfo.color};font-size:15px;">MORALITY &amp; REPUTATION: ${alignInfo.label.toUpperCase()} (${state.alignment >= 0 ? "+" : ""}${state.alignment})</strong>
+        <span style="color:#b8c7dc;font-size:13px;">${state.chosenPath ? `Committed Path: ${state.chosenPath.toUpperCase()}` : `Point of No Return at ${POINT_OF_NO_RETURN_COUNT} contracts`}</span>
+      </div>
+      <div class="align-bar-track">
+        <div class="align-marker" style="left:${pct.toFixed(1)}%;"></div>
+      </div>
+      <div style="display:flex;justify-content:space-between;font-size:12px;color:#9eb0c7;">
+        <span style="color:#ff7878;">-100 Notorious Villain (Towns Attack on Sight!)</span>
+        <span>0 Freelance</span>
+        <span style="color:#7dffb0;">+100 Folk Hero</span>
+      </div>
+    </div>`;
+
+  contactsGrid.innerHTML = "";
+  for (const npc of NPC_WORLD) {
+    const met = state.metNpcs.includes(npc.id);
+    const refused = isGoodNpcRefusing(state, npc);
+    const m = npc.missionId ? getMissionById(npc.missionId) : null;
+    const card = document.createElement("div");
+    card.className = "contact-card" + (met ? " met" : "");
+    card.innerHTML = `
+      <div class="contact-name">${npc.name} (${npc.village})</div>
+      <div class="contact-role">${npc.isShop ? "🏹 Archery Shopkeeper" : npc.role} &bull; ${refused ? "Refuses Evil" : met ? "Met" : "Unmet"}</div>
+      <div class="contact-bio">${npc.bio}${m ? `<br><strong style="color:#f7dc94;">Contract:</strong> ${m.title} (${m.reward} Coin)` : ""}</div>`;
+    contactsGrid.appendChild(card);
+  }
+}
+
+function renderPackTab() {
+  const stats = computeBowStats(state, UPGRADES);
+  const acc = state.stats.shotsFired > 0 ? Math.round((state.stats.shotsHit / state.stats.shotsFired) * 100) : 0;
+  packSummary.innerHTML = `<strong>${stats.bowName}</strong> &bull; 🪙 ${state.player.coins} Coin &bull; HP ${state.player.hp}/${state.player.maxHp} &bull; Meat: ${state.player.meat} &bull; Tonics: ${state.player.tonics} &bull; Accuracy: ${acc}% (${state.stats.headshots} Headshots)`;
+  packList.innerHTML = `
+    <div class="contact-card met">
+      <div class="contact-name">🏹 Current Bow Performance</div>
+      <div class="contact-bio">
+        Attack Power: <strong>${stats.damage} dmg</strong> (Crit ${stats.critMult.toFixed(1)}×)<br>
+        Melee Bash: <strong>${stats.meleeDamage} dmg</strong><br>
+        Arrow Speed: <strong>${stats.speed} m/s</strong> &bull; Gravity Drop: <strong>${stats.gravity.toFixed(1)}</strong><br>
+        Accuracy Spread: <strong>±${stats.spreadDeg.toFixed(2)}°</strong><br>
+        Draw Slow-Mo: <strong>${stats.slowMo < 1 ? `${Math.round(stats.slowMo * 100)}% speed (${stats.drawZoom.toFixed(2)}× zoom)` : "Not Yet Purchased"}</strong>
+      </div>
+    </div>
+    <div class="contact-card met">
+      <div class="contact-name">⚡ Special Path Unlocks</div>
+      <div class="contact-bio">
+        Sunfeather Greatbow ★ (Good Path): <strong>${state.hasSunfeatherBow ? "UNLOCKED" : "Locked"}</strong><br>
+        Shadow Cloak [Q] (Evil Path): <strong>${state.hasCloak ? "UNLOCKED (10s unseen)" : "Locked"}</strong><br>
+        Upgrades Owned: <strong>${state.upgrades.length} / ${UPGRADES.upgrades.length}</strong>
+      </div>
+    </div>
+  `;
+  for (const uId of state.upgrades) {
+    const u = UPGRADES.upgrades.find((x) => x.id === uId);
+    if (!u) continue;
+    const card = document.createElement("div");
+    card.className = "contact-card met";
+    card.innerHTML = `<div class="contact-name">✓ ${u.name}</div><div class="contact-bio">${u.statsText}</div>`;
+    packList.appendChild(card);
+  }
+}
+
+const KEY_LABELS = [
+  ["bow", "Bow (Hold Draw & Release)"], ["melee", "Melee Bow Swing"],
+  ["forward", "Move Forward"], ["back", "Move Backward"], ["left", "Strafe Left"], ["right", "Strafe Right"],
+  ["jog", "Sprint"], ["jump", "Jump"], ["interact", "Interact / Shop / Campfire"], ["heal", "Heal (Meat / Tonic)"],
+  ["cloak", "Shadow Cloak (Evil)"], ["cancel", "Cancel Bow Draw"], ["zoom", "Telescope Zoom"],
+  ["lantern", "Toggle Lantern"], ["time", "Toggle Day / Night"], ["menu", "Pause / Map / Missions"],
+];
+let listeningAction = null;
+function formatKey(k) {
+  if (k === "mouse0") return "Left-Click";
+  if (k === "mouse1") return "Middle-Click";
+  if (k === "mouse2") return "Right-Click";
+  if (k === " ") return "Space";
+  if (k === "escape") return "Esc";
+  if (k === "shift") return "Shift";
+  return k.toUpperCase();
+}
+
+function syncSettingsUI() {
+  invertYBtn.textContent = settings.invertY ? "ON" : "OFF";
+  invertYBtn.classList.toggle("active", settings.invertY);
+  headBobBtn.textContent = settings.headBob ? "ON" : "OFF";
+  headBobBtn.classList.toggle("active", settings.headBob);
+  audioBtn.textContent = settings.audio ? "ON" : "OFF";
+  audioBtn.classList.toggle("active", settings.audio);
+  sensSlider.value = settings.sensitivity; sensVal.textContent = `${settings.sensitivity.toFixed(1)}×`;
+  fovSlider.value = settings.fov; fovVal.textContent = `${settings.fov}°`;
+  hudKeyLantern.textContent = formatKey(settings.keys.lantern);
+  hudKeyTime.textContent = formatKey(settings.keys.time);
+  hudKeyMenu.textContent = formatKey(settings.keys.menu);
+  controlsLegend.innerHTML = `
+    <span><span class="keycap">Hold ${formatKey(settings.keys.bow)}</span> Bow</span>
+    <span><span class="keycap">${formatKey(settings.keys.melee)}</span> Melee</span>
+    <span><span class="keycap">${formatKey(settings.keys.interact)}</span> Talk/Shop</span>
+    <span><span class="keycap">${formatKey(settings.keys.heal)}</span> Heal</span>
+    <span><span class="keycap">${formatKey(settings.keys.zoom)}</span> Scope</span>`;
+  keybindList.innerHTML = "";
+  for (const [act, label] of KEY_LABELS) {
+    const row = document.createElement("div"); row.className = "keybind-row";
+    const btn = document.createElement("button");
+    btn.className = "keybind-btn" + (listeningAction === act ? " listening" : "");
+    btn.textContent = listeningAction === act ? "Press Key / Click..." : formatKey(settings.keys[act]);
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      listeningAction = act;
+      listenStartedAt = performance.now();
+      syncSettingsUI();
+    });
+    row.innerHTML = `<span>${label}</span>`; row.appendChild(btn); keybindList.appendChild(row);
+  }
+}
+
+invertYBtn.addEventListener("click", () => { settings.invertY = !settings.invertY; saveSettings(); syncSettingsUI(); });
+headBobBtn.addEventListener("click", () => { settings.headBob = !settings.headBob; saveSettings(); syncSettingsUI(); });
+audioBtn.addEventListener("click", () => { settings.audio = !settings.audio; saveSettings(); syncSettingsUI(); SoundFX.tick(520); });
+sensSlider.addEventListener("input", () => { settings.sensitivity = parseFloat(sensSlider.value); saveSettings(); syncSettingsUI(); });
+fovSlider.addEventListener("input", () => { settings.fov = parseInt(fovSlider.value, 10); saveSettings(); syncSettingsUI(); });
+resetKeysBtn.addEventListener("click", () => { settings = structuredClone(DEFAULT_SETTINGS); saveSettings(); syncSettingsUI(); });
+
+function openPauseMenu(tab = "map") {
+  pauseOpen = true;
+  combat.bow.drawing = false;
+  combat.bow.charge = 0;
+  if (document.pointerLockElement === canvas) document.exitPointerLock();
+  pauseOverlay.classList.remove("hidden");
+  switchPauseTab(tab);
+}
+function closePauseMenu() {
+  pauseOpen = false;
+  listeningAction = null;
+  pauseOverlay.classList.add("hidden");
+  if (!startOverlay.classList.contains("hidden")) renderTitleSlots();
+  else relockPointer();
+}
+function switchPauseTab(tab) {
+  const onTitle = !startOverlay.classList.contains("hidden");
+  pauseTabBtns.forEach((b) => {
+    b.classList.toggle("active", b.dataset.tab === tab);
+    if (onTitle) b.classList.toggle("hidden", b.dataset.tab !== "settings");
+    else b.classList.remove("hidden");
+  });
+  for (const t of ["map", "missions", "contacts", "pack", "settings"]) {
+    document.getElementById(`pane-${t}`).classList.toggle("hidden", t !== tab);
+  }
+  if (tab === "map") renderMiniMap();
+  if (tab === "missions") renderMissionsTab();
+  if (tab === "contacts") renderContactsTab();
+  if (tab === "pack") renderPackTab();
+  if (tab === "settings") syncSettingsUI();
+}
+pauseTabBtns.forEach((b) => b.addEventListener("click", () => switchPauseTab(b.dataset.tab)));
+pauseCloseBtn.addEventListener("click", closePauseMenu);
+menuBtn.addEventListener("click", () => (pauseOpen ? closePauseMenu() : openPauseMenu("map")));
+
+// ---------------------------------------------------------------------------
+// Input: Mouse Look, Bow Draw/Fire, Right-Click Melee, Keyboard
+// ---------------------------------------------------------------------------
+const keys = {};
+let lastMouseX = null, lastMouseY = null;
+let wasPointerLocked = false;
+
+document.addEventListener("pointerlockchange", () => {
+  const locked = document.pointerLockElement === canvas;
+  if (locked && isUiBlocking()) {
+    document.exitPointerLock();
+    wasPointerLocked = false;
+    return;
+  }
+  if (wasPointerLocked && !locked && !isUiBlocking()) {
+    openPauseMenu("map");
+  }
+  wasPointerLocked = locked;
+});
+
+function beginBowDrawInput() {
+  if (state.tutorialStep === 1) return; // On-rails Step 1: spot boar first!
+  if (combat.bow.meleeTimer <= 0 && !combat.bow.drawing) {
+    combat.bow.drawing = true;
+    SoundFX.bowDraw();
+  }
+}
+
+function releaseBowDrawInput() {
+  if (!combat.bow.drawing) return;
+  if (!isUiBlocking()) {
+    firePlayerArrow();
+  } else {
+    combat.bow.drawing = false;
+    combat.bow.charge = 0;
+  }
+}
+
+function triggerMeleeInput() {
+  if (isOnRailsTutorial()) return; // Focused on-rails bow tutorial!
+  performMeleeSwing();
+}
+
+// Allow rebinding mouse buttons (Left-Click / Right-Click / Middle-Click) in Settings!
+window.addEventListener("contextmenu", (e) => { if (listeningAction) e.preventDefault(); });
+window.addEventListener("mousedown", (e) => {
+  if (listeningAction && performance.now() - listenStartedAt > 120) {
+    e.preventDefault();
+    e.stopPropagation();
+    settings.keys[listeningAction] = `mouse${e.button}`;
+    listeningAction = null;
+    saveSettings();
+    syncSettingsUI();
+    return;
+  }
+}, true);
+
+canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+canvas.addEventListener("mousedown", (e) => {
+  if (isUiBlocking()) return;
+  if (document.pointerLockElement !== canvas && canvas.requestPointerLock) {
+    try { canvas.focus(); Promise.resolve(canvas.requestPointerLock()).catch(() => {}); } catch {}
+  }
+  const mKey = `mouse${e.button}`;
+  if (settings.keys.bow === mKey) {
+    beginBowDrawInput();
+  } else if (settings.keys.melee === mKey) {
+    triggerMeleeInput();
+  }
+  lastMouseX = e.clientX; lastMouseY = e.clientY;
+});
+
+window.addEventListener("mouseup", (e) => {
+  const mKey = `mouse${e.button}`;
+  if (settings.keys.bow === mKey) {
+    releaseBowDrawInput();
+  }
+});
+
+window.addEventListener("blur", () => { lastMouseX = null; lastMouseY = null; combat.bow.drawing = false; combat.bow.charge = 0; });
+document.addEventListener("mouseleave", () => { lastMouseX = null; lastMouseY = null; });
+
+window.addEventListener("mousemove", (e) => {
+  if (isUiBlocking()) { lastMouseX = null; lastMouseY = null; return; }
+  const ySign = settings.invertY ? -1 : 1, sens = settings.sensitivity;
+  const bowStats = computeBowStats(state, UPGRADES);
+  const zoomSens = combat.bow.drawing && bowStats.drawZoom > 1 ? 1 / Math.sqrt(bowStats.drawZoom) : 1;
+  const locked = document.pointerLockElement === canvas || document.pointerLockElement === document.body;
+  if (locked) {
+    player.yaw -= e.movementX * 0.0024 * sens * zoomSens;
+    player.pitch = Math.max(-1.15, Math.min(1.15, player.pitch - e.movementY * 0.0022 * sens * zoomSens * ySign));
+  } else {
+    if (lastMouseX !== null) {
+      const dx = e.clientX - lastMouseX, dy = e.clientY - lastMouseY;
+      if (Math.abs(dx) < 120 && Math.abs(dy) < 120) {
+        player.yaw -= dx * 0.0036 * sens * zoomSens;
+        player.pitch = Math.max(-1.15, Math.min(1.15, player.pitch - dy * 0.0032 * sens * zoomSens * ySign));
+      }
+    }
+    lastMouseX = e.clientX; lastMouseY = e.clientY;
+  }
+});
+
+function toggleLantern() { state.lanternLit = !state.lanternLit; lanternStateEl.textContent = state.lanternLit ? "ON" : "OFF"; SoundFX.tick(state.lanternLit ? 620 : 340); }
+function toggleDayNight() {
+  const toNight = player.dayLight >= 0.5;
+  player.isNight = toNight;
+  player.dayLight = toNight ? 0.0 : 1.0;
+  player.cycleSec = toNight ? 700 : 120;
+  timeStateEl.textContent = toNight ? "NIGHT" : "DAY";
+  timePhasePill.textContent = toNight ? "🌙 NIGHT" : "☀️ DAY";
+}
+lanternBtn.addEventListener("click", toggleLantern);
+timeBtn.addEventListener("click", toggleDayNight);
+
+window.addEventListener("keydown", (e) => {
+  const k = e.key.toLowerCase();
+  if (k === "escape") {
+    if (shopOpen) { closeArcheryShop(); return; }
+    if (betaModalOpen) { closeBetaModal(); return; }
+    if (!testBenchModal.classList.contains("hidden")) { testBenchModal.classList.add("hidden"); return; }
+  }
+  if (document.activeElement && ["TEXTAREA", "INPUT"].includes(document.activeElement.tagName)) return;
+  if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) e.preventDefault();
+  if (listeningAction) { settings.keys[listeningAction] = k; listeningAction = null; saveSettings(); syncSettingsUI(); return; }
+  keys[k] = true;
+
+  if (tutorialOpen || shopOpen || betaModalOpen) return;
+  if (dialogueOpen) {
+    if (k === "escape") { closeDialogue(); return; }
+    if (/^[1-5]$/.test(k)) { const b = dlgChoices.querySelectorAll(".choice-btn")[parseInt(k, 10) - 1]; if (b) b.click(); }
+    return;
+  }
+  if (pauseOpen && !document.getElementById("pane-map").classList.contains("hidden") && /^[1-7]$/.test(k)) {
+    const ft = FAST_TRAVEL[parseInt(k, 10) - 1];
+    if (ft) {
+      const [wx, wz] = toWorld(ft.dx, ft.dz);
+      state.waypoint = { wx, wz };
+      autoSave();
+      renderMiniMap();
+      toast(`♠ Waypoint set: ${ft.label}`);
+    }
+    return;
+  }
+  if (!startOverlay.classList.contains("hidden")) {
+    if (k === "escape" && pauseOpen) closePauseMenu();
+    return;
+  }
+  if (k === settings.keys.menu || k === "escape") { pauseOpen ? closePauseMenu() : openPauseMenu("map"); return; }
+  if (k === "m" && !pauseOpen) { openPauseMenu("map"); return; }
+  if (k === "j" && !pauseOpen) { openPauseMenu("missions"); return; }
+  if (k === "i" && !pauseOpen) { openPauseMenu("pack"); return; }
+  if (pauseOpen) return;
+
+  if (k === settings.keys.bow && !e.repeat) beginBowDrawInput();
+  if (k === settings.keys.melee && !e.repeat) triggerMeleeInput();
+  if (k === settings.keys.lantern) toggleLantern();
+  if (k === settings.keys.time) toggleDayNight();
+  if (k === settings.keys.heal) useHealItem();
+  if (k === settings.keys.cloak) activateShadowCloak();
+  if (k === settings.keys.cancel && combat.bow.drawing) {
+    combat.bow.drawing = false; combat.bow.charge = 0; SoundFX.tick(260);
+  }
+  if (k === settings.keys.jump && player.onGround && !isOnRailsTutorial()) {
+    player.vy = 11.5; player.onGround = false; SoundFX.tick(240);
+  }
+  if (k === settings.keys.interact) {
+    const near = getNearbyTarget();
+    if (near) openNpcDialogue(near);
+  }
+});
+window.addEventListener("keyup", (e) => {
+  const k = e.key.toLowerCase();
+  keys[k] = false;
+  if (k === settings.keys.bow) releaseBowDrawInput();
+});
+
+let telescopeFov = 24;
+let currentFov = settings.fov;
+window.addEventListener("wheel", (e) => {
+  if (isUiBlocking()) return;
+  if (keys[settings.keys.zoom]) {
+    telescopeFov = Math.max(10, Math.min(48, telescopeFov + (e.deltaY > 0 ? 3 : -3)));
+  }
+}, { passive: true });
+syncSettingsUI();
+
+// ---------------------------------------------------------------------------
+// Wanderer & AI Update Functions
+// ---------------------------------------------------------------------------
+function updateWanderer(p, dt, isFrozen) {
+  if (p.wanderR <= 0) return;
+  if (isFrozen) {
+    const dx = player.x - p.wx, dz = player.z - p.wz;
+    if (dx * dx + dz * dz > 0.01) p.yaw = Math.atan2(dx, dz);
+    return;
+  }
+  if (p.wait > 0) { p.wait -= dt; return; }
+  const dx = p.targetX - p.wx, dz = p.targetZ - p.wz;
+  const dist = Math.hypot(dx, dz);
+  if (dist < 0.8) {
+    p.wait = 1.6 + Math.random() * 3.5;
+    const a = Math.random() * Math.PI * 2;
+    const r = Math.random() * p.wanderR;
+    p.targetX = Math.max(-HALF + 22, Math.min(HALF - 22, p.homeX + Math.cos(a) * r));
+    p.targetZ = Math.max(-HALF + 22, Math.min(HALF - 22, p.homeZ + Math.sin(a) * r));
+    return;
+  }
+  const step = Math.min(dist, p.speed * dt);
+  const nx = p.wx + (dx / dist) * step, nz = p.wz + (dz / dist) * step;
+  const nextH = getHeight(nx, nz);
+  if (Math.abs(nextH - p.wy) > 2.4) { p.targetX = p.wx; p.targetZ = p.wz; p.wait = 0.8; return; }
+  p.wx = nx; p.wz = nz; p.wy = nextH;
+  p.yaw = Math.atan2(dx, dz);
+  p.walkPhase += dt * 7.2;
+}
+
+function updateCombatSimulation(rawDt, worldDt, nowSec) {
+  const bowStats = computeBowStats(state, UPGRADES);
+  const cloaked = combat.cloak.activeTimer > 0;
+
+  if (player.respawnInvuln > 0) player.respawnInvuln = Math.max(0, player.respawnInvuln - rawDt);
+  if (combat.damageFlash > 0) combat.damageFlash = Math.max(0, combat.damageFlash - rawDt * 2.4);
+  if (combat.hitMarker.timer > 0) combat.hitMarker.timer = Math.max(0, combat.hitMarker.timer - rawDt);
+
+  // Cloak timers (real-time)
+  if (combat.cloak.activeTimer > 0) {
+    combat.cloak.activeTimer = Math.max(0, combat.cloak.activeTimer - rawDt);
+    if (combat.cloak.activeTimer === 0) toast("Shadow Cloak faded.");
+  } else if (combat.cloak.cooldownTimer > 0) {
+    combat.cloak.cooldownTimer = Math.max(0, combat.cloak.cooldownTimer - rawDt);
+  }
+
+  // Bow Charge, Sway & Recoil (always responsive in real-time!)
+  if (combat.bow.drawing) {
+    combat.bow.charge = Math.min(1, combat.bow.charge + rawDt / bowStats.drawTime);
+  }
+  if (combat.bow.recoil > 0) combat.bow.recoil = Math.max(0, combat.bow.recoil - rawDt * 4.5);
+  if (combat.bow.meleeTimer > 0) combat.bow.meleeTimer = Math.max(0, combat.bow.meleeTimer - rawDt);
+
+  combat.bow.swayPhase += rawDt * (combat.bow.drawing ? 2.6 : 1.5);
+  const swayScale = bowStats.swayAmp * (combat.bow.drawing ? 1.15 : 0.4);
+  combat.bow.swayX = Math.sin(combat.bow.swayPhase * 1.1) * swayScale;
+  combat.bow.swayY = Math.cos(combat.bow.swayPhase * 1.7) * swayScale * 0.7;
+
+  // Player Arrows (step in real-time / slightly blended so your arrows slice through slow-mo!)
+  const arrowDt = rawDt * (combat.bow.drawing && bowStats.slowMo < 1 ? 0.85 : 1.0);
+  for (let i = combat.arrows.length - 1; i >= 0; i--) {
+    const a = combat.arrows[i];
+    const px = a.x, py = a.y, pz = a.z;
+    a.vy -= a.gravity * arrowDt;
+    a.x += a.vx * arrowDt;
+    a.y += a.vy * arrowDt;
+    a.z += a.vz * arrowDt;
+    a.life -= arrowDt;
+
+    let hitSomething = false;
+
+    // 1. Check Shootable Tree / Swaying Targets
+    for (const t of combat.treeTargets) {
+      if (t.hit) continue;
+      const sway = t.swayAmp ? Math.sin(nowSec * t.swayFreq + t.phase) * t.swayAmp : 0;
+      if (segmentHitsSphere(px, py, pz, a.x, a.y, a.z, t.wx + sway, t.wy, t.wz, t.radius + 0.35)) {
+        t.hit = true;
+        hitSomething = true;
+        state.stats.shotsHit += 1;
+        combat.hitMarker = { timer: 0.28, crit: true, label: "TARGET HIT!" };
+        SoundFX.hit(true);
+        spawnWorldPopup(t.wx + sway, t.wy + 0.6, t.wz, "BULLSEYE!", true);
+        const left = combat.treeTargets.filter((x) => x.missionId === t.missionId && !x.hit).length;
+        if (left === 0) {
+          if (state.dynamicMission?.id === t.missionId) {
+            state.dynamicMission.ready = true;
+            toast(`All targets shot! Return to ${state.dynamicMission.giverName} for ${state.dynamicMission.reward} Coin.`);
+          } else markMissionObjectiveReady(t.missionId);
+        } else {
+          toast(`Nice shot! ${left} target${left > 1 ? "s" : ""} remaining.`);
+        }
+        break;
+      }
+    }
+
+    // 2. Check Combat Entities & Wildlife (Headshot Crit + Body Capsule)
+    if (!hitSomething) {
+      for (const e of combat.entities) {
+        if (e.state === "dead") continue;
+        const headHit = segmentHitsSphere(px, py, pz, a.x, a.y, a.z, e.wx, e.wy + e.headY, e.wz, e.headRadius + 0.22);
+        const bodyHit = !headHit && segmentHitsSphere(px, py, pz, a.x, a.y, a.z, e.wx, e.wy + e.height * 0.48, e.wz, e.hitRadius + 0.25);
+        if (headHit || bodyHit) {
+          hitSomething = true;
+          state.stats.shotsHit += 1;
+          if (headHit) state.stats.headshots += 1;
+          const dmg = Math.round(a.damage * (headHit ? a.critMult : 1.0));
+          combat.hitMarker = { timer: 0.28, crit: headHit, label: headHit ? "HEADSHOT!" : "" };
+          SoundFX.hit(headHit);
+          applyDamageToEntity(e, dmg, headHit, false);
+          break;
+        }
+      }
+    }
+
+    // 3. Check Hostile Villagers when Reputation is Notorious Villain
+    if (!hitSomething && isTownsHostile(state)) {
+      for (const bg of BACKGROUND_NPCS) {
+        if (bg.dead) continue;
+        const headHit = segmentHitsSphere(px, py, pz, a.x, a.y, a.z, bg.wx, bg.wy + 2.25, bg.wz, 0.58);
+        const bodyHit = !headHit && segmentHitsSphere(px, py, pz, a.x, a.y, a.z, bg.wx, bg.wy + 1.25, bg.wz, 1.0);
+        if (headHit || bodyHit) {
+          hitSomething = true;
+          state.stats.shotsHit += 1;
+          const dmg = Math.round(a.damage * (headHit ? a.critMult : 1.0));
+          combat.hitMarker = { timer: 0.26, crit: headHit, label: headHit ? "HEADSHOT!" : "" };
+          SoundFX.hit(headHit);
+          applyDamageToEntity(bg, dmg, headHit, true);
+          break;
+        }
+      }
+    }
+
+    // 4. Terrain Stick
+    if (!hitSomething) {
+      const gh = getHeight(a.x, a.z);
+      if (a.y <= gh + 0.1 || a.life <= 0 || Math.abs(a.x) > HALF || Math.abs(a.z) > HALF) {
+        if (a.isTutShot && (state.tutorialStep === 2 || state.tutorialStep === 3)) {
+          missedTutShot = true;
+        }
+        if (a.y <= gh + 0.15) {
+          combat.stuckArrows.push({ x: a.x, y: gh + 0.12, z: a.z, vx: a.vx, vy: a.vy, vz: a.vz, legendary: a.legendary, life: 7.0 });
+          if (combat.stuckArrows.length > 35) combat.stuckArrows.shift();
+        }
+        hitSomething = true;
+      }
+    }
+    if (hitSomething) combat.arrows.splice(i, 1);
+  }
+
+  for (let i = combat.stuckArrows.length - 1; i >= 0; i--) {
+    combat.stuckArrows[i].life -= worldDt;
+    if (combat.stuckArrows[i].life <= 0) combat.stuckArrows.splice(i, 1);
+  }
+
+  // Enemy Arrows
+  for (let i = combat.enemyArrows.length - 1; i >= 0; i--) {
+    const ea = combat.enemyArrows[i];
+    const px = ea.x, py = ea.y, pz = ea.z;
+    ea.vy -= 12 * worldDt;
+    ea.x += ea.vx * worldDt;
+    ea.y += ea.vy * worldDt;
+    ea.z += ea.vz * worldDt;
+    ea.life -= worldDt;
+
+    if (!cloaked && segmentHitsSphere(px, py, pz, ea.x, ea.y, ea.z, player.x, player.y - 0.5, player.z, 1.05)) {
+      damagePlayer(ea.damage, ea.sourceName);
+      combat.enemyArrows.splice(i, 1);
+      continue;
+    }
+    if (ea.y <= getHeight(ea.x, ea.z) || ea.life <= 0) {
+      combat.enemyArrows.splice(i, 1);
+    }
+  }
+
+  // Update Enemies & Wild Animals (affected by Slow-Mo `worldDt`!)
+  for (const e of combat.entities) {
+    if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - rawDt);
+    if (e.state === "dead") {
+      if (e.isWild) {
+        e.respawnTimer -= worldDt;
+        if (e.respawnTimer <= 0) {
+          e.state = "idle";
+          e.hp = e.maxHp;
+          e.wx = e.homeX; e.wz = e.homeZ; e.wy = getHeight(e.wx, e.wz);
+        }
+      }
+      continue;
+    }
+
+    const dxP = player.x - e.wx, dzP = player.z - e.wz;
+    const distP = Math.hypot(dxP, dzP);
+
+    // Sprinters race around their fast loop!
+    if (e.isSprinter && e.sprintLoop) {
+      const wp = e.sprintLoop[e.sprintIdx % e.sprintLoop.length];
+      const dx = wp[0] - e.wx, dz = wp[1] - e.wz;
+      const d = Math.hypot(dx, dz);
+      if (d < 3.0) e.sprintIdx = (e.sprintIdx + 1) % e.sprintLoop.length;
+      else {
+        e.wx += (dx / d) * e.speed * worldDt;
+        e.wz += (dz / d) * e.speed * worldDt;
+        e.wy = getHeight(e.wx, e.wz);
+        e.yaw = Math.atan2(dx, dz);
+        e.walkPhase += worldDt * 12;
+      }
+      continue;
+    }
+
+    if (e.fleeWhenHit && (e.state === "flee" || (!cloaked && distP < 16 && e.kind === "stag"))) {
+      e.state = "flee";
+      const awayX = distP > 0.1 ? -dxP / distP : 1, awayZ = distP > 0.1 ? -dzP / distP : 0;
+      const nx = Math.max(-HALF + 25, Math.min(HALF - 25, e.wx + awayX * e.speed * worldDt));
+      const nz = Math.max(-HALF + 25, Math.min(HALF - 25, e.wz + awayZ * e.speed * worldDt));
+      e.wx = nx; e.wz = nz; e.wy = getHeight(nx, nz);
+      e.yaw = Math.atan2(awayX, awayZ);
+      e.walkPhase += worldDt * 11;
+      if (distP > 72) e.state = "idle";
+      continue;
+    }
+
+    // Aggro check (Cloak makes Sparrow completely unseen!)
+    if (!cloaked && e.aggroRange > 0 && distP < e.aggroRange) {
+      e.state = "chase";
+    } else if (cloaked && e.state === "chase") {
+      e.state = "idle";
+    }
+
+    if (e.state === "chase" && !cloaked) {
+      e.yaw = Math.atan2(dxP, dzP);
+      e.attackCooldown -= worldDt;
+
+      if (e.isArcher) {
+        // Keep comfortable archery distance & shoot glowing arrows!
+        if (distP > e.attackRange * 0.78) {
+          e.wx += (dxP / distP) * e.speed * worldDt;
+          e.wz += (dzP / distP) * e.speed * worldDt;
+          e.wy = getHeight(e.wx, e.wz);
+          e.walkPhase += worldDt * 7.5;
+        }
+        if (distP <= e.attackRange && e.attackCooldown <= 0) {
+          e.attackCooldown = e.isBoss ? 1.55 : 2.3;
+          const spd = 40;
+          const flightT = distP / spd;
+          const aimY = (player.y - 0.5) - (e.wy + 1.8) + 0.5 * 12 * flightT * flightT;
+          const len = Math.hypot(dxP, aimY, dzP) || 1;
+          combat.enemyArrows.push({
+            x: e.wx, y: e.wy + 1.85, z: e.wz,
+            vx: (dxP / len) * spd, vy: (aimY / len) * spd, vz: (dzP / len) * spd,
+            damage: e.damage, sourceName: e.name, life: 4.5,
+          });
+          SoundFX.bowShoot(0.6, false);
+        }
+      } else {
+        if (distP > e.attackRange) {
+          e.wx += (dxP / distP) * e.speed * worldDt;
+          e.wz += (dzP / distP) * e.speed * worldDt;
+          e.wy = getHeight(e.wx, e.wz);
+          e.walkPhase += worldDt * 9.5;
+        } else if (e.attackCooldown <= 0) {
+          e.attackCooldown = 1.25;
+          damagePlayer(e.damage, e.name);
+        }
+      }
+      if (distP > e.aggroRange * 2.2) e.state = "idle";
+    } else {
+      // Gentle idle patrol staying tightly near spawn home so targets never wander away!
+      if (e.speed <= 0.05) continue;
+      if (e.wait > 0) e.wait -= worldDt;
+      else {
+        const dx = e.targetX - e.wx, dz = e.targetZ - e.wz, d = Math.hypot(dx, dz);
+        if (d < 1.2) {
+          e.wait = 1.4 + Math.random() * 2.4;
+          const a = Math.random() * Math.PI * 2;
+          const roamR = e.missionId ? 7.5 : 14;
+          e.targetX = e.homeX + Math.cos(a) * roamR;
+          e.targetZ = e.homeZ + Math.sin(a) * roamR;
+        } else {
+          e.wx += (dx / d) * (e.speed * 0.35) * worldDt;
+          e.wz += (dz / d) * (e.speed * 0.35) * worldDt;
+          e.wy = getHeight(e.wx, e.wz);
+          e.yaw = Math.atan2(dx, dz);
+          e.walkPhase += worldDt * 5.0;
+        }
+      }
+    }
+  }
+
+  // Hostile Villagers when alignment <= -65!
+  if (isTownsHostile(state) && !cloaked) {
+    for (const bg of BACKGROUND_NPCS) {
+      if (bg.dead) continue;
+      if (bg.hitFlash > 0) bg.hitFlash = Math.max(0, bg.hitFlash - rawDt);
+      const dx = player.x - bg.wx, dz = player.z - bg.wz;
+      const d = Math.hypot(dx, dz);
+      if (d < 28) {
+        bg.yaw = Math.atan2(dx, dz);
+        bg.attackCooldown -= worldDt;
+        if (d > 2.5) {
+          bg.wx += (dx / d) * 6.8 * worldDt;
+          bg.wz += (dz / d) * 6.8 * worldDt;
+          bg.wy = getHeight(bg.wx, bg.wz);
+          bg.walkPhase += worldDt * 9.5;
+        } else if (bg.attackCooldown <= 0) {
+          bg.attackCooldown = 1.3;
+          damagePlayer(9, `Hostile ${bg.name}`);
+        }
+      }
+    }
+  }
+
+  // Escort Missions Update (array)
+  for (let ei = combat.escorts.length - 1; ei >= 0; ei--) {
+    const esc = combat.escorts[ei];
+    const dPlayer = Math.hypot(player.x - esc.wx, player.z - esc.wz);
+    const dx = esc.destX - esc.wx, dz = esc.destZ - esc.wz;
+    const dDest = Math.hypot(dx, dz);
+    if (dDest < 6.5) {
+      const mid = esc.missionId;
+      combat.escorts.splice(ei, 1);
+      markMissionObjectiveReady(mid);
+    } else if (dPlayer < 24) {
+      esc.wx += (dx / dDest) * 4.8 * worldDt;
+      esc.wz += (dz / dDest) * 4.8 * worldDt;
+      esc.wy = getHeight(esc.wx, esc.wz);
+      esc.yaw = Math.atan2(dx, dz);
+      esc.walkPhase += worldDt * 7.5;
+
+      if ((esc.wavesSpawned === 0 && dDest < 75) || (esc.wavesSpawned === 1 && dDest < 35)) {
+        esc.wavesSpawned += 1;
+        toast(`⚠ Ambush! Protect ${esc.name} from robbers!`);
+        for (let w = 0; w < 2; w++) {
+          const ax = esc.wx + (w === 0 ? -14 : 14), az = esc.wz - 14;
+          combat.entities.push(makeEnemyEntity(`${esc.missionId}_amb_${esc.wavesSpawned}_${w}`, {
+            kind: "bandit", name: "Ambush Robber", wx: ax, wy: getHeight(ax, az), wz: az,
+            hp: 58, speed: 6.8, damage: 11, aggroRange: 40, model: "manaos_soldier", coinDrop: 10,
+          }));
+        }
+      }
+    }
+  }
+
+  // PI Tailing Missions Update (array — waits until Sparrow approaches within 44m!)
+  for (let piIdx = combat.piTails.length - 1; piIdx >= 0; piIdx--) {
+    const pi = combat.piTails[piIdx];
+    const dx = pi.destX - pi.wx, dz = pi.destZ - pi.wz;
+    const dDest = Math.hypot(dx, dz);
+    const dP = Math.hypot(player.x - pi.wx, player.z - pi.wz);
+    if (!pi.started) {
+      if (dP <= 44) {
+        pi.started = true;
+        toast(`🕵 ${pi.name} is on the move! Stay 12–48m behind without being spotted.`);
+      }
+      continue;
+    }
+    if (dDest < 5.5) {
+      const mid = pi.missionId;
+      combat.piTails.splice(piIdx, 1);
+      markMissionObjectiveReady(mid);
+    } else {
+      pi.wx += (dx / dDest) * 3.6 * worldDt;
+      pi.wz += (dz / dDest) * 3.6 * worldDt;
+      pi.wy = getHeight(pi.wx, pi.wz);
+      pi.yaw = Math.atan2(dx, dz);
+      pi.walkPhase += worldDt * 6.5;
+
+      if (!cloaked && dP < 11) {
+        pi.suspicion = Math.min(100, pi.suspicion + worldDt * 34);
+      } else if (dP > 54) {
+        pi.suspicion = Math.min(100, pi.suspicion + worldDt * 18);
+      } else {
+        pi.suspicion = Math.max(0, pi.suspicion - worldDt * 24);
+      }
+      if (pi.suspicion >= 100) {
+        toast("Cover blown! Suspect returned to start—approach within 44m to try again.");
+        pi.wx = pi.startX; pi.wz = pi.startZ; pi.wy = getHeight(pi.wx, pi.wz);
+        pi.suspicion = 0;
+        pi.started = false;
+      }
+    }
+  }
+
+  // Telescope Scouting Mission Update (works with Telescope [Z] up to 280m OR close look <55m!)
+  if (combat.scoutPoints.length > 0) {
+    const fx = -Math.sin(player.yaw) * Math.cos(player.pitch);
+    const fy = Math.sin(player.pitch);
+    const fz = -Math.cos(player.yaw) * Math.cos(player.pitch);
+    const scoped = Boolean(keys[settings.keys.zoom]);
+    for (const sp of combat.scoutPoints) {
+      if (sp.scanned) continue;
+      const dx = sp.wx - player.x, dy = sp.wy - player.y, dz = sp.wz - player.z;
+      const d = Math.hypot(dx, dy, dz) || 1;
+      const dot = (dx * fx + dy * fy + dz * fz) / d;
+      if ((scoped && dot > 0.975 && d < 280) || (!scoped && dot > 0.985 && d < 55)) {
+        sp.scanProg = Math.min(1, sp.scanProg + rawDt * 1.45);
+        if (sp.scanProg >= 1) {
+          sp.scanned = true;
+          SoundFX.chime(760, 0.25);
+          const rem = combat.scoutPoints.filter((x) => x.missionId === sp.missionId && !x.scanned).length;
+          toast(rem === 0 ? "All raider camps scouted! Report back." : `Scouted ${sp.label}! (${rem} left)`);
+          if (rem === 0) markMissionObjectiveReady(sp.missionId);
+        }
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Matrix & Render Loop
+// ---------------------------------------------------------------------------
+function mat4Perspective(fovRad, aspect, near, far) {
+  const f = 1 / Math.tan(fovRad / 2), nf = 1 / (near - far);
+  return new Float32Array([f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) * nf, -1, 0, 0, 2 * far * near * nf, 0]);
+}
+function mat4View(px, py, pz, yaw, pitch) {
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const rx = cy, ry = 0, rz = -sy, ux = sy * sp, uy = cp, uz = cy * sp, fx = sy * cp, fy = -sp, fz = cy * cp;
+  return new Float32Array([
+    rx, ux, fx, 0, ry, uy, fy, 0, rz, uz, fz, 0,
+    -(rx * px + ry * py + rz * pz), -(ux * px + uy * py + uz * pz), -(fx * px + fy * py + fz * pz), 1,
+  ]);
+}
+function mulMat4Vec4(m, v) {
+  return [
+    m[0]*v[0] + m[4]*v[1] + m[8]*v[2] + m[12]*v[3],
+    m[1]*v[0] + m[5]*v[1] + m[9]*v[2] + m[13]*v[3],
+    m[2]*v[0] + m[6]*v[1] + m[10]*v[2] + m[14]*v[3],
+    m[3]*v[0] + m[7]*v[1] + m[11]*v[2] + m[15]*v[3],
+  ];
+}
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.floor(window.innerWidth * dpr);
+  canvas.height = Math.floor(window.innerHeight * dpr);
+  gl.viewport(0, 0, canvas.width, canvas.height);
+}
+window.addEventListener("resize", resize);
+resize();
+
+function drawBuffers(m) {
+  for (const [attr, buf, sz] of [[loc.aPos, m.pos, 3], [loc.aNorm, m.norm, 3], [loc.aColor, m.col, 3], [loc.aEmissive, m.em, 1]]) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.enableVertexAttribArray(attr);
+    gl.vertexAttribPointer(attr, sz, gl.FLOAT, false, 0, 0);
+  }
+  gl.drawArrays(gl.TRIANGLES, 0, m.count);
+}
+
+const dynBuf = { pos: gl.createBuffer(), norm: gl.createBuffer(), col: gl.createBuffer(), em: gl.createBuffer(), count: 0 };
+const bowBuf = { pos: gl.createBuffer(), norm: gl.createBuffer(), col: gl.createBuffer(), em: gl.createBuffer(), count: 0 };
+
+// Persistent DOM tag pools for NPCs & Enemies
+const npcTagPool = NPC_WORLD.map((npc) => {
+  const el = document.createElement("div");
+  el.className = "npc-tag" + (npc.isShop ? " enemy-tag shop" : npc.alignment === "evil" ? " enemy-tag evil-npc" : "");
+  el.style.display = "none";
+  npcLabelLayer.appendChild(el);
+  return { npc, el };
+});
+const enemyTagEls = new Map();
+
+let prevTime = performance.now();
+
+function frame(now) {
+  const rawDt = Math.min(0.05, (now - prevTime) / 1000);
+  prevTime = now;
+  const nowSec = now * 0.001;
+  const onTitle = !startOverlay.classList.contains("hidden");
+  const bowStats = computeBowStats(state, UPGRADES);
+
+  // Unlimited Slow-Mo while drawing bow (once Focus upgrade is bought!)
+  const slowMoActive = !isUiBlocking() && combat.bow.drawing && bowStats.slowMo < 0.99;
+  const timeScale = slowMoActive ? bowStats.slowMo : 1.0;
+  const worldDt = rawDt * timeScale;
+
+  if (!isUiBlocking()) {
+    const ySign = settings.invertY ? -1 : 1;
+    if (keys["arrowleft"]) player.yaw += 1.9 * rawDt;
+    if (keys["arrowright"]) player.yaw -= 1.9 * rawDt;
+    if (keys["arrowup"]) player.pitch = Math.max(-1.1, Math.min(1.1, player.pitch + 1.3 * rawDt * ySign));
+    if (keys["arrowdown"]) player.pitch = Math.max(-1.1, Math.min(1.1, player.pitch - 1.3 * rawDt * ySign));
+
+    let fwd = 0, strafe = 0;
+    if (!isOnRailsTutorial()) {
+      if (keys[settings.keys.forward]) fwd += 1;
+      if (keys[settings.keys.back]) fwd -= 1;
+      if (keys[settings.keys.left]) strafe -= 1;
+      if (keys[settings.keys.right]) strafe += 1;
+    }
+
+    if (fwd !== 0 || strafe !== 0) {
+      const len = Math.hypot(fwd, strafe); fwd /= len; strafe /= len;
+      const drawSlowWalk = combat.bow.drawing ? 0.62 : 1.0;
+      const speed = (keys[settings.keys.jog] && !combat.bow.drawing ? 23.0 : 13.5) * drawSlowWalk;
+      const sinY = Math.sin(player.yaw), cosY = Math.cos(player.yaw);
+      const nx = Math.max(-HALF + 16, Math.min(HALF - 16, player.x + (-sinY * fwd + cosY * strafe) * speed * rawDt));
+      const nz = Math.max(-HALF + 16, Math.min(HALF - 16, player.z + (-cosY * fwd - sinY * strafe) * speed * rawDt));
+      const maxStep = player.onGround ? 3.2 : 1.5;
+      if (getHeight(nx, nz) + 2.4 - player.y < maxStep) { player.x = nx; player.z = nz; }
+      for (const s of WORLD_STRUCTURES) {
+        if (!s.colR) continue;
+        const dx = player.x - s.wx, dz = player.z - s.wz;
+        const dist = Math.hypot(dx, dz);
+        if (dist < s.colR && dist > 0.001) {
+          player.x = s.wx + (dx / dist) * s.colR;
+          player.z = s.wz + (dz / dist) * s.colR;
+        }
+      }
+      const prevBob = player.bob;
+      player.bob += rawDt * (keys[settings.keys.jog] ? 13 : 9);
+      if (player.onGround && Math.floor(prevBob / Math.PI) !== Math.floor(player.bob / Math.PI)) {
+        const stB = getBiomeWeightsD(player.x * DIORAMA_SCALE, player.z * DIORAMA_SCALE);
+        SoundFX.footstep(Boolean(keys[settings.keys.jog]), stB.wMire > 0.35);
+      }
+    }
+
+    const groundY = getHeight(player.x, player.z);
+    if (player.onGround) {
+      player.y += (groundY + 2.4 - player.y) * Math.min(1, rawDt * 14);
+      player.vy = 0;
+    } else {
+      player.vy -= 28 * rawDt;
+      player.y += player.vy * rawDt;
+      if (player.y <= groundY + 2.4) { player.y = groundY + 2.4; player.vy = 0; player.onGround = true; }
+    }
+
+    updateCombatSimulation(rawDt, worldDt, nowSec);
+
+    // On-Rails Boar Hunt Step Detection (Spot Boar -> Hold Charge -> Release to One-Shot Kill)
+    if (isOnRailsTutorial()) {
+      const tutBoar = combat.entities.find((e) => e.missionId === "tut_boar" && e.state !== "dead");
+      const bowKey = formatKey(settings.keys.bow);
+      railBanner.classList.remove("hidden");
+      if (state.tutorialStep === 1 && tutBoar) {
+        railStepTag.textContent = "STEP 1 OF 3 • LOOK AROUND";
+        railMainText.textContent = "Move your mouse to look around and spot the Wild Boar!";
+        railSubText.textContent = "Look slightly to your right in the woodland clearing";
+        const dx = tutBoar.wx - player.x, dy = (tutBoar.wy + 0.9) - player.y, dz = tutBoar.wz - player.z;
+        const dist = Math.hypot(dx, dy, dz) || 1;
+        const fx = -Math.sin(player.yaw) * Math.cos(player.pitch);
+        const fy = Math.sin(player.pitch);
+        const fz = -Math.cos(player.yaw) * Math.cos(player.pitch);
+        const dot = (dx * fx + dy * fy + dz * fz) / dist;
+        if (dot >= Math.cos((15 * Math.PI) / 180)) {
+          boarSpotTimer += rawDt;
+          railSubText.textContent = "Target spotted — holding steady...";
+          if (boarSpotTimer >= 0.25) advanceTutorialToChargeStep();
+        } else {
+          boarSpotTimer = Math.max(0, boarSpotTimer - rawDt);
+        }
+      } else if (state.tutorialStep === 2) {
+        railStepTag.textContent = "STEP 2 OF 3 • CHARGE BOW";
+        railMainText.textContent = `HOLD [${bowKey}] to pull back your bowstring!`;
+        railSubText.textContent = missedTutShot
+          ? "Take your time—aim slightly above the boar and hold until full!"
+          : "Keep holding until the charge bar fills up";
+        if (combat.bow.drawing && combat.bow.charge >= 0.78) {
+          state.tutorialStep = 3;
+          SoundFX.chime(640, 0.18);
+        }
+      } else if (state.tutorialStep === 3) {
+        railStepTag.textContent = "STEP 3 OF 3 • FIRE!";
+        railMainText.textContent = `Aim at the Wild Boar and RELEASE [${bowKey}] to shoot!`;
+        railSubText.textContent = missedTutShot
+          ? `Missed! Hold [${bowKey}] again, aim a touch higher, and release!`
+          : "One clean arrow brings it down!";
+        if (!combat.bow.drawing && missedTutShot) {
+          state.tutorialStep = 2;
+        }
+      }
+    } else {
+      railBanner.classList.add("hidden");
+    }
+
+    // Day/Night cycle
+    player.cycleSec = (player.cycleSec + worldDt) % 900.0;
+    if (player.cycleSec < 540.0) player.dayLight = 1.0;
+    else if (player.cycleSec < 600.0) player.dayLight = 1.0 - (player.cycleSec - 540.0) / 60.0;
+    else if (player.cycleSec < 840.0) player.dayLight = 0.0;
+    else player.dayLight = (player.cycleSec - 840.0) / 60.0;
+    player.isNight = player.dayLight < 0.45;
+  }
+
+  // Ambient Audio
+  const ambB = getBiomeWeightsD(player.x * DIORAMA_SCALE, player.z * DIORAMA_SCALE);
+  SoundFX.updateAmbient(!isUiBlocking(), ambB.wFrost, ambB.wCanopy);
+
+  // Update HUD
+  if (!onTitle) {
+    const { dCrater, wFrost, wSun, wMire, wCanopy } = ambB;
+    regionNameEl.textContent = dCrater < 30 ? "GREAT CONDUIT CRATER"
+      : wFrost > 0.35 ? "FROSTSPIRE MOUNTAINS"
+      : wSun > 0.35 ? "SUNREACH DESERT"
+      : wMire > 0.35 ? "MIREHOLLOW SWAMP"
+      : wCanopy > 0.35 ? "VERDANT CANOPY" : "OAKHAVEN PLAINS";
+
+    const deg = (((-player.yaw * 180) / Math.PI) % 360 + 360) % 360;
+    headingReadout.textContent = `${["N","NE","E","SE","S","SW","W","NW"][Math.round(deg / 45) % 8]} ${Math.round(deg)}°`;
+    altitudeReadout.textContent = `Elev ${Math.round(getHeight(player.x, player.z))}m`;
+    coinReadout.textContent = `🪙 ${state.player.coins} Coin`;
+    const aInfo = getAlignmentInfo(state.alignment);
+    alignBadge.textContent = aInfo.badge;
+    alignBadge.style.color = aInfo.color;
+    alignBadge.style.borderColor = aInfo.color;
+    timeStateEl.textContent = player.isNight ? "NIGHT" : "DAY";
+    timePhasePill.textContent = player.isNight ? "🌙 NIGHT" : "☀️ DAY";
+
+    hpFill.style.width = `${Math.max(0, (state.player.hp / state.player.maxHp) * 100)}%`;
+    hpText.textContent = `${state.player.hp}/${state.player.maxHp}`;
+    healStock.textContent = `${state.player.tonics} Tonic • ${state.player.meat} Meat`;
+
+    // Shadow Cloak pill
+    if (state.hasCloak) {
+      cloakPill.classList.remove("hidden");
+      if (combat.cloak.activeTimer > 0) {
+        cloakPill.className = "cloak-pill active";
+        cloakText.textContent = `CLOAKED ${combat.cloak.activeTimer.toFixed(1)}s`;
+      } else if (combat.cloak.cooldownTimer > 0) {
+        cloakPill.className = "cloak-pill cooling";
+        cloakText.textContent = `CLOAK ${Math.ceil(combat.cloak.cooldownTimer)}s`;
+      } else {
+        cloakPill.className = "cloak-pill";
+        cloakText.textContent = "CLOAK READY";
+      }
+    } else cloakPill.classList.add("hidden");
+
+    // Vignettes
+    damageVignette.style.opacity = combat.damageFlash.toFixed(2);
+    cloakVignette.style.opacity = combat.cloak.activeTimer > 0 ? "0.9" : "0";
+    slowMoVignette.style.opacity = slowMoActive ? "0.85" : "0";
+
+    // Bow Reticle & Draw Bar
+    const retSpread = Math.max(4, (bowStats.spreadDeg * 5.2 + 8) * (1 - combat.bow.charge * 0.72));
+    bowReticle.style.setProperty("--spread", `${retSpread.toFixed(1)}px`);
+    bowReticle.classList.toggle("full", combat.bow.charge >= 0.95);
+    bowReticle.classList.toggle("legendary", bowStats.bowTier === 4);
+    dropTicks.classList.toggle("hidden", !bowStats.dropGuide || !combat.bow.drawing);
+    hitMarkerEl.classList.toggle("hidden", combat.hitMarker.timer <= 0);
+    hitMarkerEl.classList.toggle("crit", combat.hitMarker.crit);
+    hitLabelEl.classList.toggle("hidden", combat.hitMarker.timer <= 0 || !combat.hitMarker.label);
+    hitLabelEl.textContent = combat.hitMarker.label;
+
+    bowDrawBar.querySelector(".bow-draw-track").classList.toggle("visible", combat.bow.drawing);
+    bowDrawFill.style.width = `${Math.round(combat.bow.charge * 100)}%`;
+    bowNameTag.textContent = `${bowStats.bowName}${slowMoActive ? " • SLOW-MO" : ""} • ∞ Arrows`;
+
+    // Live Mission Status Widget (keyed to tracked mission!)
+    const activePi = combat.piTails.find((p) => p.missionId === state.trackedMission) || combat.piTails[0];
+    const activeEsc = combat.escorts.find((e) => e.missionId === state.trackedMission) || combat.escorts[0];
+    const activeScouts = combat.scoutPoints.filter((s) => s.missionId === state.trackedMission);
+    if (activePi && state.trackedMission === activePi.missionId) {
+      const d = Math.round(Math.hypot(player.x - activePi.wx, player.z - activePi.wz));
+      const goodBand = d >= 12 && d <= 48;
+      missionStatusBox.classList.remove("hidden");
+      missionStatusBox.innerHTML = `<div class="ms-title">🕵 PI SURVEILLANCE — ${activePi.name.toUpperCase()}</div>
+        <div>${activePi.started ? `Distance: <strong style="color:${goodBand ? "#7dffb0" : "#ff8080"}">${d}m</strong> (Keep 12–48m)` : `Approach within 44m to begin tail (${d}m)`}</div>
+        <div class="ms-bar-track"><div class="ms-bar-fill" style="width:${Math.round(activePi.suspicion)}%;background:${activePi.suspicion > 55 ? "#ff5244" : "#f3d286"};"></div></div>`;
+    } else if (activeEsc && state.trackedMission === activeEsc.missionId) {
+      const dP = Math.round(Math.hypot(player.x - activeEsc.wx, player.z - activeEsc.wz));
+      const rem = Math.round(Math.hypot(activeEsc.destX - activeEsc.wx, activeEsc.destZ - activeEsc.wz));
+      missionStatusBox.classList.remove("hidden");
+      missionStatusBox.innerHTML = `<div class="ms-title">🛡 ESCORTING ${activeEsc.name.toUpperCase()}</div>
+        <div>${dP > 20 ? `Return to ${activeEsc.name} (${dP}m) — waiting for you!` : `Destination: <strong>${rem}m</strong> — Stay close &amp; clear robbers!`}</div>`;
+    } else if (activeScouts.length > 0) {
+      const done = activeScouts.filter((s) => s.scanned).length;
+      missionStatusBox.classList.remove("hidden");
+      missionStatusBox.innerHTML = `<div class="ms-title">🔭 TELESCOPE SCOUTING [Z]</div>
+        <div>Raider Camps Marked: <strong>${done} / ${activeScouts.length}</strong> (Hold Z &amp; aim at glowing banners)</div>`;
+    } else if (state.trackedMission && state.activeMissions.includes(state.trackedMission)) {
+      const tm = getMissionById(state.trackedMission);
+      const tLeft = combat.treeTargets.filter((t) => t.missionId === state.trackedMission && !t.hit).length;
+      const eLeft = combat.entities.filter((e) => e.missionId === state.trackedMission && e.state !== "dead").length;
+      const dObj = combat.deliverPoints.find((d) => d.missionId === state.trackedMission);
+      if (tLeft > 0 || eLeft > 0 || dObj) {
+        missionStatusBox.classList.remove("hidden");
+        missionStatusBox.innerHTML = `<div class="ms-title">🏹 ${tm?.title.toUpperCase() || "MISSION"}</div>
+          <div>${tLeft > 0 ? `LOOK UP! Hanging Targets Left: <strong>${tLeft}</strong>` : dObj ? `${dObj.kind === "find" ? "Find" : "Deliver to"}: <strong>${dObj.label} [E]</strong>` : `Targets Remaining: <strong>${eLeft}</strong>`}</div>`;
+      } else missionStatusBox.classList.add("hidden");
+    } else {
+      missionStatusBox.classList.add("hidden");
+    }
+
+    // Interact Prompt
+    const near = !isUiBlocking() ? getNearbyTarget() : null;
+    if (near) {
+      interactPrompt.textContent = near.isShop
+        ? `[${formatKey(settings.keys.interact)}] Open ${near.village} Archery Shop (${near.name})`
+        : `[${formatKey(settings.keys.interact)}] ${near.name}`;
+      interactPrompt.classList.remove("hidden");
+    } else interactPrompt.classList.add("hidden");
+
+    const objNav = getActiveObjectiveForNav();
+    compassTarget.textContent = objNav ? `${objNav.label} (${Math.round(Math.hypot(player.x - objNav.wx, player.z - objNav.wz))}m)` : "Visit an Archery Shop or talk to any NPC for work!";
+    updateCompasses(deg, objNav);
+  }
+
+  // -------------------------------------------------------------------------
+  // 3D Render Pass
+  // -------------------------------------------------------------------------
+  const dl = onTitle ? 1.0 : player.dayLight;
+  const useNight = dl < 0.45;
+  const warm = Math.sin(dl * Math.PI);
+  const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  const baseFog = mix3([0.04, 0.07, 0.14], [0.58, 0.72, 0.86], dl);
+  const fogCol = mix3(baseFog, [0.76, 0.46, 0.30], warm * 0.45);
+
+  gl.clearColor(fogCol[0], fogCol[1], fogCol[2], 1.0);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE);
+
+  const zoomScope = !isUiBlocking() && keys[settings.keys.zoom];
+  if (telescopeOverlay) telescopeOverlay.classList.toggle("hidden", !zoomScope);
+  const drawZoomFov = (!isUiBlocking() && combat.bow.drawing && bowStats.drawZoom > 1)
+    ? settings.fov / (1 + (bowStats.drawZoom - 1) * combat.bow.charge)
+    : settings.fov;
+  const targetFov = zoomScope ? telescopeFov : drawZoomFov;
+  currentFov += (targetFov - currentFov) * Math.min(1, rawDt * 12);
+
+  const titleAngle = now * 0.00011;
+  const camX = onTitle ? Math.sin(titleAngle) * 215 : player.x;
+  const camY = onTitle ? 96 : player.y + (settings.headBob && player.onGround ? Math.sin(player.bob) * 0.11 : 0);
+  const camZ = onTitle ? Math.cos(titleAngle) * 215 : player.z;
+  const camYaw = onTitle ? titleAngle : player.yaw;
+  const camPitch = onTitle ? -0.32 : player.pitch;
+
+  // Crosshair Distance Raymarch
+  if (crosshairDist && !onTitle) {
+    const dx = -Math.sin(camYaw) * Math.cos(camPitch), dy = Math.sin(camPitch), dz = -Math.cos(camYaw) * Math.cos(camPitch);
+    let hit = null;
+    for (let d = 4; d <= 520; d += d < 80 ? 2.5 : 8) {
+      const rx = camX + dx * d, ry = camY + dy * d, rz = camZ + dz * d;
+      if (Math.abs(rx) > HALF || Math.abs(rz) > HALF) break;
+      if (ry <= getHeight(rx, rz)) { hit = d; break; }
+    }
+    crosshairDist.textContent = hit ? formatDist(hit) : "—";
+  }
+
+  const proj = mat4Perspective(((onTitle ? 58 : currentFov) * Math.PI) / 180, canvas.width / canvas.height, 0.25, onTitle ? 900 : 440);
+  const view = mat4View(camX, camY, camZ, camYaw, camPitch);
+  gl.uniformMatrix4fv(loc.uProj, false, proj);
+  gl.uniform1f(loc.uWindTime, nowSec);
+  gl.uniform1f(loc.uSwayAmp, 0.0);
+  gl.uniform1f(loc.uFoliageCutout, 0.0);
+  gl.uniformMatrix4fv(loc.uView, false, view);
+  gl.uniformMatrix4fv(loc.uModel, false, MAT4_ID);
+  gl.uniform3f(loc.uCamPos, camX, camY, camZ);
+
+  const sunDir = mix3([-0.4, 0.65, -0.5], [0.55, 0.78, 0.32], dl);
+  const sunCol = mix3(mix3([0.24, 0.32, 0.52], [1.05, 0.96, 0.82], dl), [1.10, 0.62, 0.34], warm * 0.5);
+  const ambSky = mix3(mix3([0.18, 0.24, 0.40], [0.42, 0.54, 0.68], dl), [0.48, 0.34, 0.34], warm * 0.35);
+  const ambGnd = mix3([0.08, 0.10, 0.14], [0.26, 0.24, 0.18], dl);
+  gl.uniform3f(loc.uSunDir, sunDir[0], sunDir[1], sunDir[2]);
+  gl.uniform3f(loc.uSunColor, sunCol[0], sunCol[1], sunCol[2]);
+  gl.uniform3f(loc.uAmbientSky, ambSky[0], ambSky[1], ambSky[2]);
+  gl.uniform3f(loc.uAmbientGround, ambGnd[0], ambGnd[1], ambGnd[2]);
+  const finalFogDensity = onTitle ? 0.0013 : (0.0052 + (0.0029 - 0.0052) * dl);
+  gl.uniform3f(loc.uFogColor, fogCol[0], fogCol[1], fogCol[2]);
+  gl.uniform1f(loc.uFogDensity, finalFogDensity);
+
+  const flicker = 1 + Math.sin(now * 0.013) * 0.1;
+  gl.uniform3f(loc.uLanternPos, player.x, player.y - 0.3, player.z);
+  gl.uniform1f(loc.uLanternStrength, !onTitle && state.lanternLit ? 3.2 * flicker : 0.0);
+  gl.uniform1f(loc.uConduitY, getHeight(0, 0) + 3.0);
+  gl.uniform1f(loc.uConduitStrength, 2.4 + Math.sin(now * 0.0024) * 1.4);
+  const cf0 = CAMPFIRES[0];
+  gl.uniform3f(loc.uFirePos, cf0.wx, cf0.wy + 1.4, cf0.wz);
+  gl.uniform1f(loc.uFireStrength, 2.4 * flicker);
+
+  if (useNight) {
+    gl.depthMask(false); gl.disable(gl.CULL_FACE);
+    gl.uniformMatrix4fv(loc.uView, false, mat4View(0, 0, 0, camYaw, camPitch));
+    gl.uniform1f(loc.uFogDensity, 0.0);
+    drawBuffers(starMesh);
+    gl.uniform1f(loc.uFogDensity, finalFogDensity);
+    gl.uniformMatrix4fv(loc.uView, false, view);
+    gl.enable(gl.CULL_FACE); gl.depthMask(true);
+  }
+
+  gl.disable(gl.BLEND); gl.uniform1f(loc.uAlpha, 1.0);
+  drawBuffers(worldMesh);
+
+  gl.disable(gl.CULL_FACE);
+  gl.uniform1f(loc.uSwayAmp, 0.16);
+  gl.uniform1f(loc.uFoliageCutout, 1.0);
+  drawBuffers(foliageMesh);
+  gl.uniform1f(loc.uFoliageCutout, 0.0);
+  gl.uniform1f(loc.uSwayAmp, 0.0);
+  gl.enable(gl.CULL_FACE);
+
+  // Dynamic Entities, Animals, Tree Targets, Arrows, Campfire Flames & GLB Models
+  const dyn = new MeshBuilder();
+  const glbQueue = [];
+  const canMove = !isUiBlocking();
+
+  // Campfire glowing flames
+  for (const cf of CAMPFIRES) {
+    if (Math.hypot(camX - cf.wx, camZ - cf.wz) > 130) continue;
+    const fh = 0.9 + Math.sin(now * 0.015 + cf.wx) * 0.25;
+    dyn.addPyramid(cf.wx, cf.wy + 0.4, cf.wz, 0.45, fh, 5, [1.0, 0.56, 0.12], 1.3);
+  }
+
+  // Named NPCs (keep Tanner Hal hidden until boar is downed in tutorial!)
+  for (const npc of NPC_WORLD) {
+    if (state.deadNpcs.includes(npc.id)) continue;
+    if (npc.id === "hal" && state.tutorialStep < 4) continue;
+    if (canMove) updateWanderer(npc, worldDt, dialogueOpen && activeDialogNpc?.id === npc.id);
+    if (Math.hypot(camX - npc.wx, camZ - npc.wz) < 190) {
+      const mesh = GLB_CACHE[npc.model];
+      if (mesh) glbQueue.push({ mesh, mat: mat4Character(npc.wx, npc.wy, npc.wz, npc.yaw, 1, 1, 1, 0) });
+      else dyn.addBox(npc.wx, npc.wy + 1.3, npc.wz, 0.9, 2.5, 0.9, npc.isShop ? [0.25, 0.78, 0.45] : [0.5, 0.4, 0.3]);
+      if (npc.isShop) {
+        // Floating emerald shop marker above every village Fletcher
+        dyn.addPyramid(npc.wx, npc.wy + 3.4 + Math.sin(nowSec * 3) * 0.2, npc.wz, 0.34, 0.72, 4, [0.32, 0.98, 0.62], 1.1);
+      }
+    }
+  }
+
+  // Background Villagers
+  for (const bg of BACKGROUND_NPCS) {
+    if (bg.dead) continue;
+    if (canMove && !isTownsHostile(state)) updateWanderer(bg, worldDt, false);
+    if (Math.hypot(camX - bg.wx, camZ - bg.wz) < 155) {
+      const mesh = GLB_CACHE[bg.model];
+      if (mesh) glbQueue.push({ mesh, mat: mat4Character(bg.wx, bg.wy, bg.wz, bg.yaw, 1, 1, 1, 0) });
+      if (isTownsHostile(state) && Math.hypot(player.x - bg.wx, player.z - bg.wz) < 30) {
+        dyn.addPyramid(bg.wx, bg.wy + 3.1, bg.wz, 0.26, 0.55, 4, [1.0, 0.22, 0.22], 1.2);
+      }
+    }
+  }
+
+  // Combat Enemies & Wild Animals
+  for (const e of combat.entities) {
+    if (e.state === "dead") continue;
+    if (Math.hypot(camX - e.wx, camZ - e.wz) > 220) continue;
+    if (e.isAnimal) {
+      addAnimalMesh(dyn, e, nowSec);
+      if (e.missionId) {
+        // Prominent glowing beacon above EVERY mission animal (boars, wolves, white stag, bog gators!)
+        const col = e.missionId === "tut_boar" ? [1.0, 0.88, 0.26] : [1.0, 0.42, 0.26];
+        dyn.addPyramid(e.wx, e.wy + (e.height || 1.4) + 0.95 + Math.sin(nowSec * 4) * 0.22, e.wz, 0.38, 0.88, 4, col, 1.4);
+      }
+    } else {
+      const mesh = GLB_CACHE[e.model];
+      const sc = e.isBoss ? 1.32 : 1.02;
+      if (mesh) glbQueue.push({ mesh, mat: mat4Character(e.wx, e.wy, e.wz, e.yaw, sc, sc, sc, Math.sin(e.walkPhase) * 0.04) });
+      else dyn.addBox(e.wx, e.wy + 1.3, e.wz, 0.9, 2.5, 0.9, [0.75, 0.2, 0.2], e.hitFlash > 0 ? 0.8 : 0);
+      // Boss golden crown beacon or enemy alert diamond
+      if (e.isBoss) dyn.addPyramid(e.wx, e.wy + 3.9 + Math.sin(nowSec * 4) * 0.25, e.wz, 0.52, 1.0, 4, [1.0, 0.84, 0.22], 1.4);
+      else if (e.missionId) dyn.addPyramid(e.wx, e.wy + 3.2, e.wz, 0.28, 0.62, 4, [1.0, 0.35, 0.28], 1.1);
+    }
+  }
+
+  // Shootable Tree / Swaying Targets
+  for (const t of combat.treeTargets) {
+    if (!t.hit) addTreeTargetMesh(dyn, t, nowSec);
+  }
+
+  // Escort Allies (+ Destination Cyan Pillars), PI Suspects, Raider Scout Camps, Delivery Crates & Missing Persons
+  for (const esc of combat.escorts) {
+    const mesh = GLB_CACHE[esc.model];
+    if (mesh) glbQueue.push({ mesh, mat: mat4Character(esc.wx, esc.wy, esc.wz, esc.yaw, 1, 1, 1, 0) });
+    else dyn.addBox(esc.wx, esc.wy + 1.3, esc.wz, 0.9, 2.5, 0.9, [0.25, 0.72, 0.88], 0.2);
+    dyn.addPyramid(esc.wx, esc.wy + 3.4 + Math.sin(nowSec * 3.5) * 0.2, esc.wz, 0.36, 0.8, 4, [0.35, 0.95, 1.0], 1.3);
+    // Visible Destination Pillar so player always sees where to escort them!
+    const dy = getHeight(esc.destX, esc.destZ);
+    dyn.addDisc(esc.destX, dy + 0.12, esc.destZ, 2.6, 2.6, 16, [0.30, 0.92, 1.0], 0.7);
+    dyn.addBox(esc.destX, dy + 5.0, esc.destZ, 0.35, 10.0, 0.35, [0.35, 0.95, 1.0], 1.2);
+  }
+  for (const pi of combat.piTails) {
+    const mesh = GLB_CACHE[pi.model];
+    if (mesh) glbQueue.push({ mesh, mat: mat4Character(pi.wx, pi.wy, pi.wz, pi.yaw, 1, 1, 1, 0) });
+    else dyn.addBox(pi.wx, pi.wy + 1.3, pi.wz, 0.9, 2.5, 0.9, [0.32, 0.24, 0.44], 0.2);
+    dyn.addPyramid(pi.wx, pi.wy + 3.5 + Math.sin(nowSec * 3.5) * 0.2, pi.wz, 0.36, 0.8, 4, [1.0, 0.84, 0.24], 1.35);
+  }
+  for (const sp of combat.scoutPoints) {
+    const col = sp.scanned ? [0.35, 0.95, 0.52] : [1.0, 0.32, 0.20];
+    const gy = sp.groundY !== undefined ? sp.groundY : (sp.wy - 4.8);
+    // Full 3D Raider Camp: Tent + Tall Banner Pole + Glowing Banner + Crackling Campfire!
+    dyn.addPyramid(sp.wx - 2.4, gy, sp.wz + 1.2, 2.6, 3.2, 4, [0.58, 0.20, 0.16], 0.15);
+    dyn.addPyramid(sp.wx + 1.8, gy + 0.3, sp.wz + 1.5, 0.55, 1.4 + Math.sin(nowSec * 10 + sp.wx) * 0.3, 5, [1.0, 0.54, 0.12], 1.4);
+    dyn.addBox(sp.wx, gy + 3.2, sp.wz, 0.32, 6.4, 0.32, [0.38, 0.24, 0.14]);
+    dyn.addBox(sp.wx + 1.4, gy + 5.3, sp.wz, 2.8, 1.8, 0.18, col, 1.3);
+  }
+  for (const dp of combat.deliverPoints) {
+    if (dp.kind === "find") {
+      // Missing Person (Cartographer Elena) with guaranteed fallback + warm signal campfire!
+      if (dp.model && GLB_CACHE[dp.model]) glbQueue.push({ mesh: GLB_CACHE[dp.model], mat: mat4Character(dp.wx, dp.wy, dp.wz, Math.atan2(player.x - dp.wx, player.z - dp.wz), 1, 1, 1, 0) });
+      else dyn.addBox(dp.wx, dp.wy + 1.3, dp.wz, 0.9, 2.5, 0.9, [0.24, 0.62, 0.86], 0.25);
+      dyn.addPyramid(dp.wx + 1.8, dp.wy + 0.3, dp.wz + 1.2, 0.45, 1.1 + Math.sin(nowSec * 9) * 0.25, 5, [1.0, 0.58, 0.14], 1.3);
+    } else {
+      // Unmistakable 3D Delivery Crate Pedestal + Glowing Ground Ring!
+      dyn.addDisc(dp.wx, dp.wy + 0.10, dp.wz, 1.9, 1.9, 14, [0.32, 0.92, 1.0], 0.55);
+      dyn.addBox(dp.wx, dp.wy + 0.65, dp.wz, 1.4, 1.3, 1.4, [0.58, 0.38, 0.18], 0.15, 0.3);
+      dyn.addBox(dp.wx, dp.wy + 1.45, dp.wz, 0.95, 0.55, 0.95, [0.76, 0.60, 0.32], 0.2, 0.6);
+    }
+    dyn.addPyramid(dp.wx, dp.wy + 3.2 + Math.sin(nowSec * 3.2) * 0.3, dp.wz, 0.52, 1.25, 4, [0.42, 0.96, 1.0], 1.4);
+  }
+
+  // Arrows (Player, Enemy & Stuck)
+  for (const a of combat.arrows) addArrowMesh(dyn, a, false);
+  for (const ea of combat.enemyArrows) addArrowMesh(dyn, ea, true);
+  for (const sa of combat.stuckArrows) addArrowMesh(dyn, sa, false);
+
+  // Ambient Butterflies & Fireflies
+  for (const c of AMBIENT_CRITTERS) {
+    if (c.type === "firefly" && !useNight) continue;
+    if (c.type === "butterfly" && useNight) continue;
+    const cx = c.wx + Math.sin(nowSec * 1.1 + c.phase) * 2.4;
+    const cz = c.wz + Math.cos(nowSec * 0.9 + c.phase) * 2.4;
+    if (Math.hypot(camX - cx, camZ - cz) > 80) continue;
+    const cy = c.wy + 1.4 + Math.sin(nowSec * 2.0 + c.phase) * 0.45;
+    dyn.addPyramid(cx, cy, cz, 0.14, 0.24, 4, c.col, c.type === "firefly" ? 1.6 : 0.2);
+  }
+
+  for (const [key, arr] of [["pos", dyn.pos], ["norm", dyn.norm], ["col", dyn.col], ["em", dyn.em]]) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, dynBuf[key]);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.DYNAMIC_DRAW);
+  }
+  dynBuf.count = dyn.pos.length / 3;
+  drawBuffers(dynBuf);
+
+  // World Structures
+  for (const s of WORLD_STRUCTURES) {
+    const smesh = STRUCT_CACHE[s.key];
+    if (!smesh || Math.hypot(camX - s.wx, camZ - s.wz) > 250) continue;
+    glbQueue.push({ mesh: smesh, mat: mat4Character(s.wx, s.wy - 0.15, s.wz, s.yaw, s.scale, s.scale, s.scale, 0) });
+  }
+  if (glbQueue.length) {
+    gl.disable(gl.CULL_FACE);
+    for (const item of glbQueue) {
+      gl.uniformMatrix4fv(loc.uModel, false, item.mat);
+      drawBuffers(item.mesh);
+    }
+    gl.uniformMatrix4fv(loc.uModel, false, MAT4_ID);
+    gl.enable(gl.CULL_FACE);
+  }
+
+  // Water Pass
+  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.uniform1f(loc.uAlpha, 0.76);
+  drawBuffers(waterMesh);
+  gl.disable(gl.BLEND);
+
+  // -------------------------------------------------------------------------
+  // First-Person 3D Bow & Arrow Viewmodel Pass (depth-cleared, camera-space)
+  // -------------------------------------------------------------------------
+  if (!onTitle && !zoomScope) {
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.disable(gl.CULL_FACE);
+    const vmProj = mat4Perspective((56 * Math.PI) / 180, canvas.width / canvas.height, 0.05, 10);
+    gl.uniformMatrix4fv(loc.uProj, false, vmProj);
+    gl.uniformMatrix4fv(loc.uView, false, MAT4_ID);
+    gl.uniformMatrix4fv(loc.uModel, false, MAT4_ID);
+    gl.uniform3f(loc.uCamPos, 0, 0, 0);
+    gl.uniform1f(loc.uFogDensity, 0.0);
+    gl.uniform3f(loc.uSunDir, 0.4, 0.8, 0.5);
+    gl.uniform3f(loc.uSunColor, 0.95, 0.92, 0.85);
+    gl.uniform3f(loc.uAmbientSky, 0.48, 0.52, 0.60);
+    gl.uniform3f(loc.uAmbientGround, 0.25, 0.22, 0.20);
+    gl.uniform1f(loc.uLanternStrength, 0.0);
+    gl.uniform1f(loc.uFireStrength, 0.0);
+    gl.uniform1f(loc.uConduitStrength, 0.0);
+    gl.uniform1f(loc.uAlpha, combat.cloak.activeTimer > 0 ? 0.45 : 1.0);
+    if (combat.cloak.activeTimer > 0) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); }
+
+    const bmb = new MeshBuilder();
+    buildBowViewmodel(bmb, combat.bow, bowStats, nowSec);
+    for (const [key, arr] of [["pos", bmb.pos], ["norm", bmb.norm], ["col", bmb.col], ["em", bmb.em]]) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, bowBuf[key]);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.DYNAMIC_DRAW);
+    }
+    bowBuf.count = bmb.pos.length / 3;
+    drawBuffers(bowBuf);
+    gl.disable(gl.BLEND);
+    gl.enable(gl.CULL_FACE);
+  }
+
+  // -------------------------------------------------------------------------
+  // Floating Screen-Space Tags for NPCs, Enemies & Damage Popups
+  // -------------------------------------------------------------------------
+  const w = window.innerWidth, h = window.innerHeight;
+  const hideTags = isUiBlocking();
+
+  for (const { npc, el } of npcTagPool) {
+    const dist = Math.hypot(player.x - npc.wx, player.z - npc.wz);
+    if (hideTags || dist > 55 || state.deadNpcs.includes(npc.id)) { el.style.display = "none"; continue; }
+    const vClip = mulMat4Vec4(proj, mulMat4Vec4(view, [npc.wx, npc.wy + 3.2, npc.wz, 1]));
+    if (vClip[3] <= 0.2) { el.style.display = "none"; continue; }
+    const nx = vClip[0] / vClip[3], ny = vClip[1] / vClip[3];
+    if (nx < -1 || nx > 1 || ny < -1 || ny > 1) { el.style.display = "none"; continue; }
+    const av = getAvailableMissionsForNpc(npc);
+    const hasReady = av.some((m) => state.readyMissions.includes(m.id));
+    el.textContent = npc.isShop
+      ? `🏹 ${npc.name} (SHOP)`
+      : `${hasReady ? "★ " : av.length ? "! " : ""}${npc.name}`;
+    el.style.display = "block";
+    el.style.left = `${(nx * 0.5 + 0.5) * w}px`;
+    el.style.top = `${(-ny * 0.5 + 0.5) * h}px`;
+  }
+
+  // Enemy HP Tags + Mission Objective World Labels (Tree Targets, Deliveries, Scouts, Escorts, PI!)
+  const liveIds = new Set();
+  const projectObjectiveTag = (id, wx, wy, wz, htmlText, cls = "enemy-tag shop", maxDist = 110) => {
+    const dist = Math.hypot(player.x - wx, player.z - wz);
+    if (hideTags || dist > maxDist) return;
+    const vClip = mulMat4Vec4(proj, mulMat4Vec4(view, [wx, wy, wz, 1]));
+    if (vClip[3] <= 0.2) return;
+    const nx = vClip[0] / vClip[3], ny = vClip[1] / vClip[3];
+    if (nx < -1 || nx > 1 || ny < -1 || ny > 1) return;
+    liveIds.add(id);
+    let el = enemyTagEls.get(id);
+    if (!el) {
+      el = document.createElement("div");
+      el.className = cls;
+      npcLabelLayer.appendChild(el);
+      enemyTagEls.set(id, el);
+    }
+    el.innerHTML = htmlText;
+    el.style.display = "block";
+    el.style.left = `${(nx * 0.5 + 0.5) * w}px`;
+    el.style.top = `${(-ny * 0.5 + 0.5) * h}px`;
+  };
+
+  for (const e of combat.entities) {
+    if (e.state === "dead") continue;
+    const pct = Math.max(0, Math.min(100, (e.hp / e.maxHp) * 100));
+    projectObjectiveTag(
+      e.id, e.wx, e.wy + (e.height || 2.4) + 0.7, e.wz,
+      `${e.name}<div class="enemy-hp-bar"><div class="enemy-hp-fill" style="width:${pct.toFixed(0)}%"></div></div>`,
+      "enemy-tag" + (e.isBoss ? " boss" : ""), 105
+    );
+  }
+  for (const t of combat.treeTargets) {
+    if (t.hit) continue;
+    const sway = t.swayAmp ? Math.sin(nowSec * t.swayFreq + t.phase) * t.swayAmp : 0;
+    projectObjectiveTag(t.id, t.wx + sway, t.wy + 1.1, t.wz, `🎯 ${t.label || "Shoot Target"}`, "enemy-tag boss", 95);
+  }
+  for (const dp of combat.deliverPoints) {
+    const lbl = dp.kind === "find" ? `★ [E] ${dp.label}` : `📦 [E] Deliver: ${dp.label}`;
+    projectObjectiveTag(`dp_${dp.missionId}`, dp.wx, dp.wy + 4.4, dp.wz, lbl, "enemy-tag shop", 110);
+  }
+  for (const esc of combat.escorts) {
+    projectObjectiveTag(`esc_${esc.missionId}`, esc.wx, esc.wy + 4.2, esc.wz, `🛡 Escort: ${esc.name}`, "enemy-tag shop", 95);
+    projectObjectiveTag(`escd_${esc.missionId}`, esc.destX, getHeight(esc.destX, esc.destZ) + 6.0, esc.destZ, `★ Escort Destination`, "enemy-tag shop", 160);
+  }
+  for (const pi of combat.piTails) {
+    const lbl = pi.started ? `🕵 ${pi.name} (Stay 12–48m)` : `🕵 ${pi.name} (Approach to Tail)`;
+    projectObjectiveTag(`pi_${pi.missionId}`, pi.wx, pi.wy + 4.3, pi.wz, lbl, "enemy-tag boss", 110);
+  }
+  for (const sp of combat.scoutPoints) {
+    if (sp.scanned) continue;
+    const pct = Math.round(sp.scanProg * 100);
+    projectObjectiveTag(sp.id, sp.wx, sp.wy + 2.2, sp.wz, `🔭 Hold [Z] Scout: ${sp.label}${pct > 0 ? ` (${pct}%)` : ""}`, "enemy-tag boss", 240);
+  }
+
+  for (const [id, el] of enemyTagEls.entries()) {
+    if (!liveIds.has(id)) { el.remove(); enemyTagEls.delete(id); }
+  }
+
+  // Floating Damage Popups
+  for (let i = combat.popups.length - 1; i >= 0; i--) {
+    const p = combat.popups[i];
+    p.life -= rawDt;
+    p.wy += p.vy * rawDt;
+    if (p.life <= 0) { p.el.remove(); combat.popups.splice(i, 1); continue; }
+    const vClip = mulMat4Vec4(proj, mulMat4Vec4(view, [p.wx, p.wy, p.wz, 1]));
+    if (vClip[3] <= 0.2) { p.el.style.display = "none"; continue; }
+    const nx = vClip[0] / vClip[3], ny = vClip[1] / vClip[3];
+    p.el.style.display = "block";
+    p.el.style.opacity = Math.min(1, p.life * 2).toFixed(2);
+    p.el.style.left = `${(nx * 0.5 + 0.5) * w}px`;
+    p.el.style.top = `${(-ny * 0.5 + 0.5) * h}px`;
+  }
+
+  requestAnimationFrame(frame);
+}
+
+requestAnimationFrame(frame);

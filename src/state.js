@@ -1,0 +1,210 @@
+// SPARROW — 3-Slot Versioned Auto-Save Manager & Unified Bow Stat Calculator
+export const SAVE_VERSION = 1;
+const SLOT_PREFIX = "sparrow_save_slot_";
+
+export const POINT_OF_NO_RETURN_COUNT = 10; // ~3/4 of the core campaign triggers the Good vs Evil Crossroads
+
+export function createDefaultState(slot = 1) {
+  return {
+    saveVersion: SAVE_VERSION,
+    saveSlot: slot,
+    playtimeSeconds: 0,
+    player: {
+      x: 0,
+      z: 0,
+      yaw: 0,
+      hp: 100,
+      maxHp: 100,
+      coins: 0,
+      meat: 0,
+      tonics: 1,
+    },
+    timeOfDay: { phase: "DAY", cycleSec: 90 },
+    hasLantern: true,
+    lanternLit: false,
+    upgrades: [],           // Purchased upgrade IDs (any order, no locks!)
+    alignment: 0,           // -100 (Notorious Villain) to +100 (Folk Hero)
+    chosenPath: null,       // null | "good" | "evil" (locked at 3/4 Point of No Return)
+    hasSunfeatherBow: false,
+    hasCloak: false,
+    tutorialStep: 0,        // 0=welcome popup, 1=controls popup, 2=hunt boar, 3=talk to Hal, 4=done
+    flags: {},
+    metNpcs: [],
+    deadNpcs: [],
+    activeMissions: [],     // Mission IDs currently accepted
+    readyMissions: [],      // Mission IDs with objective done, awaiting turn-in
+    completedMissions: [],  // Completed Mission IDs
+    trackedMission: null,
+    dynamicMission: null,   // Active side-contract offered by any background villager
+    dynamicCompleted: 0,
+    npcNotes: {},
+    discoveredVillages: ["oakhaven"],
+    waypoint: null,
+    endingReached: null,    // null | "good" | "evil"
+    stats: {
+      shotsFired: 0,
+      shotsHit: 0,
+      headshots: 0,
+      kills: 0,
+      coinsEarned: 0,
+      deaths: 0,
+    },
+  };
+}
+
+export function migrateSave(raw, slot = 1) {
+  const base = createDefaultState(slot);
+  if (!raw || typeof raw !== "object") return base;
+  return {
+    ...base,
+    ...raw,
+    saveVersion: SAVE_VERSION,
+    saveSlot: slot,
+    player: { ...base.player, ...(raw.player || {}) },
+    timeOfDay: { ...base.timeOfDay, ...(raw.timeOfDay || {}) },
+    upgrades: Array.isArray(raw.upgrades) ? raw.upgrades : [],
+    flags: { ...(raw.flags || {}) },
+    metNpcs: Array.isArray(raw.metNpcs) ? raw.metNpcs : [],
+    deadNpcs: Array.isArray(raw.deadNpcs) ? raw.deadNpcs : [],
+    activeMissions: Array.isArray(raw.activeMissions) ? raw.activeMissions : [],
+    readyMissions: Array.isArray(raw.readyMissions) ? raw.readyMissions : [],
+    completedMissions: Array.isArray(raw.completedMissions) ? raw.completedMissions : [],
+    npcNotes: { ...(raw.npcNotes || {}) },
+    discoveredVillages: Array.isArray(raw.discoveredVillages) ? raw.discoveredVillages : ["oakhaven"],
+    stats: { ...base.stats, ...(raw.stats || {}) },
+  };
+}
+
+export function loadSlot(slot) {
+  try {
+    const raw = localStorage.getItem(`${SLOT_PREFIX}${slot}`);
+    if (!raw) return null;
+    return migrateSave(JSON.parse(raw), slot);
+  } catch {
+    return null;
+  }
+}
+
+export function saveSlot(state) {
+  try {
+    localStorage.setItem(`${SLOT_PREFIX}${state.saveSlot}`, JSON.stringify(state));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function eraseSlot(slot) {
+  localStorage.removeItem(`${SLOT_PREFIX}${slot}`);
+}
+
+export function getAlignmentInfo(alignment) {
+  if (alignment >= 55) return { label: "Folk Hero", color: "#ffe07d", badge: "☀ HERO" };
+  if (alignment >= 20) return { label: "Honest Archer", color: "#7dffb0", badge: "✦ GOOD" };
+  if (alignment > -20) return { label: "Freelance Bow", color: "#c8d6e8", badge: "◈ NEUTRAL" };
+  if (alignment > -45) return { label: "Shady Mercenary", color: "#ffb26b", badge: "⚠ SHADY" };
+  if (alignment > -65) return { label: "Wanted Outlaw", color: "#ff7866", badge: "☠ OUTLAW" };
+  return { label: "Notorious Villain", color: "#ff4455", badge: "☠ VILLAIN (HOSTILE TOWNS)" };
+}
+
+export function isTownsHostile(state) {
+  return state.alignment <= -65;
+}
+
+export function isGoodNpcRefusing(state, npc) {
+  if (!npc || npc.alignment !== "good" || npc.isShop) return false;
+  if (state.chosenPath === "evil") return true;
+  // Progressive lockouts as reputation worsens
+  if (state.alignment <= -45) return true;
+  if (state.alignment <= -20 && ["maren", "finn", "kael", "nadia", "yara", "tamsin"].includes(npc.id)) return true;
+  return false;
+}
+
+export function computeBowStats(state, upgradeCatalog) {
+  // Base stats: Homemade Willow Bow (weak, short range, noticeable drop & sway)
+  let bowTier = 0;
+  let bowName = "Homemade Willow Bow";
+  let damage = 18;
+  let meleeDamage = 18;
+  let speed = 34;          // m/s
+  let gravity = 18.5;      // m/s^2 (steep arc on homemade bow!)
+  let drawTime = 1.15;     // seconds for full draw
+  let spreadDeg = 3.4;     // homemade crooked arrows drift noticeably
+  let swayAmp = 1.0;       // visual/aim sway multiplier
+  let slowMo = 1.0;        // 1.0 = no slow-mo
+  let drawZoom = 1.0;      // 1.0 = no draw zoom
+  let critMult = 2.0;
+  let dropGuide = false;
+
+  const owned = new Set(state.upgrades || []);
+  const list = upgradeCatalog?.upgrades || [];
+
+  // Best tier per track (or cumulative where sensible — taking highest tier in each track keeps buying any tier out-of-order clean & fair!)
+  let bestBow = null, bestFlight = null, bestAcc = null, bestFocus = null, bestPow = null;
+  for (const u of list) {
+    if (!owned.has(u.id)) continue;
+    if (u.category === "bow" && (!bestBow || u.tier > bestBow.tier)) bestBow = u;
+    if (u.category === "flight" && (!bestFlight || u.tier > bestFlight.tier)) bestFlight = u;
+    if (u.category === "accuracy" && (!bestAcc || u.tier > bestAcc.tier)) bestAcc = u;
+    if (u.category === "focus" && (!bestFocus || u.tier > bestFocus.tier)) bestFocus = u;
+    if (u.category === "power" && (!bestPow || u.tier > bestPow.tier)) bestPow = u;
+  }
+
+  if (bestBow) {
+    bowTier = bestBow.tier;
+    bowName = bestBow.name;
+    damage += bestBow.effects.damage || 0;
+    speed += bestBow.effects.speed || 0;
+    drawTime = Math.max(0.38, drawTime * (1 - (bestBow.effects.drawSpeed || 0) * 0.65));
+    spreadDeg *= bestBow.effects.spreadMult || 1;
+  }
+  if (bestFlight) {
+    speed += bestFlight.effects.speed || 0;
+    gravity *= bestFlight.effects.gravityMult || 1;
+  }
+  if (bestAcc) {
+    spreadDeg *= bestAcc.effects.spreadMult || 1;
+    swayAmp *= bestAcc.effects.swayMult || 1;
+    critMult += bestAcc.effects.critBonus || 0;
+    if (bestAcc.effects.dropGuide) dropGuide = true;
+  }
+  if (bestFocus) {
+    slowMo = bestFocus.effects.slowMo || 1.0;
+    drawZoom = bestFocus.effects.drawZoom || 1.0;
+  }
+  if (bestPow) {
+    damage += bestPow.effects.damage || 0;
+    meleeDamage += bestPow.effects.meleeDamage || 0;
+  }
+
+  // Good Path Legendary Unlock: SUNFEATHER GREATBOW (most powerful bow in the game!)
+  if (state.hasSunfeatherBow) {
+    bowTier = 4;
+    bowName = "Sunfeather Greatbow ★";
+    damage = Math.max(damage + 48, 128);
+    meleeDamage = Math.max(meleeDamage + 18, 52);
+    speed = Math.max(speed + 26, 128);
+    gravity = Math.min(gravity * 0.45, 3.2);
+    drawTime = Math.min(drawTime, 0.36);
+    spreadDeg = Math.min(spreadDeg, 0.12);
+    swayAmp = Math.min(swayAmp, 0.04);
+    critMult = Math.max(critMult + 0.4, 2.6);
+    dropGuide = true;
+  }
+
+  return {
+    bowTier,
+    bowName,
+    damage: Math.round(damage),
+    meleeDamage: Math.round(meleeDamage),
+    speed: Math.round(speed),
+    gravity,
+    drawTime,
+    spreadDeg,
+    swayAmp,
+    slowMo,
+    drawZoom,
+    critMult,
+    dropGuide,
+  };
+}
