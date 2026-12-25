@@ -6009,14 +6009,14 @@ function frame(now) {
   for (const sr of VILLAGE_SHRINES) {
     projectObjectiveTag(sr.id, sr.wx, sr.wy + 6.0, sr.wz, `✦ ${sr.name} (Heal + Shield)`, "enemy-tag protectee", 95);
   }
-  // BIG unmistakable golden ★ icon above ANY Named NPC or Background Villager you need to turn a mission in to!
+  // High-visibility golden nametag above ANY Named NPC or Background Villager you need to turn a mission in to!
   for (const npc of NPC_WORLD) {
     if (state.deadNpcs.includes(npc.id) || npc.knockedOutTimer > 0) continue;
     const readyForNpc = state.readyMissions.some((mid) => getMissionById(mid)?.giver === npc.id);
     if (readyForNpc) {
       projectObjectiveTag(
         `turnin_npc_${npc.id}`, npc.wx, npc.wy + 4.9, npc.wz,
-        `<div class="turnin-star-orb">★</div><div class="turnin-star-lbl">TURN IN TO ${npc.name.toUpperCase()}</div>`,
+        `<div class="turnin-star-lbl">TURN IN TO ${npc.name.toUpperCase()}</div>`,
         "turnin-beacon-tag", 150
       );
     }
@@ -6027,7 +6027,7 @@ function frame(now) {
       const dmLbl = state.dynamicMission.ready ? `TURN IN TO ${dmBg.name.toUpperCase()}` : `CLIENT: ${dmBg.name.toUpperCase()}`;
       projectObjectiveTag(
         `turnin_bg_${dmBg.id}`, dmBg.wx, dmBg.wy + 4.8, dmBg.wz,
-        `<div class="turnin-star-orb">★</div><div class="turnin-star-lbl">${dmLbl}</div>`,
+        `<div class="turnin-star-lbl">${dmLbl}</div>`,
         "turnin-beacon-tag", 150
       );
     }
