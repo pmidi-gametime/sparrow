@@ -13,19 +13,6 @@
     "bio": "Veteran Oakhaven hunter who buys fresh wild game and spots raw talent."
   },
   {
-    "id": "shop_oakhaven",
-    "name": "Garrick the Fletcher",
-    "village": "Oakhaven",
-    "role": "Archery Shopkeeper",
-    "model": "man_long_sleeves",
-    "dx": 10,
-    "dz": 78,
-    "alignment": "neutral",
-    "isShop": true,
-    "missionId": null,
-    "bio": "Master bowyer of Oakhaven. Sells bow frames, flight shafts, sights, focus training, and tonics—no questions asked."
-  },
-  {
     "id": "maren",
     "name": "Elder Maren",
     "village": "Oakhaven",
@@ -131,19 +118,6 @@
   },
 
   {
-    "id": "shop_frostspire",
-    "name": "Orin the Armorer",
-    "village": "Frostspire",
-    "role": "Archery Shopkeeper",
-    "model": "vapor_knight",
-    "dx": 16,
-    "dz": -118,
-    "alignment": "neutral",
-    "isShop": true,
-    "missionId": null,
-    "bio": "Master mountain smith who stocks every bow upgrade and sells to saint or outlaw alike."
-  },
-  {
     "id": "kael",
     "name": "Captain Kael",
     "village": "Frostspire",
@@ -196,19 +170,6 @@
     "bio": "Whispers lucrative assassination contracts from the frozen shadows of Frostspire."
   },
 
-  {
-    "id": "shop_sunreach",
-    "name": "Tariq the Bowyer",
-    "village": "Sunreach",
-    "role": "Archery Shopkeeper",
-    "model": "tariq_templar",
-    "dx": -98,
-    "dz": -12,
-    "alignment": "neutral",
-    "isShop": true,
-    "missionId": null,
-    "bio": "Bazaar master bowyer trading horn recurves, flight arrows, and healing tonics to any coin-bearer."
-  },
   {
     "id": "nadia",
     "name": "Nadia",
@@ -276,19 +237,6 @@
   },
 
   {
-    "id": "shop_mirehollow",
-    "name": "Gideon the Bog-Fletcher",
-    "village": "Mirehollow",
-    "role": "Archery Shopkeeper",
-    "model": "rigged_robot",
-    "dx": 112,
-    "dz": -20,
-    "alignment": "neutral",
-    "isShop": true,
-    "missionId": null,
-    "bio": "Eccentric tinkerer and bow-smith offering every upgrade and tonic along the swamp boardwalk."
-  },
-  {
     "id": "tamsin",
     "name": "Healer Tamsin",
     "village": "Mirehollow",
@@ -341,19 +289,6 @@
     "bio": "Offers rich coin to rob and silence an innocent bog collector for her secret formula."
   },
 
-  {
-    "id": "shop_canopy",
-    "name": "Rowan the Woodwright",
-    "village": "Verdant Canopy",
-    "role": "Archery Shopkeeper",
-    "model": "pyresorcerer",
-    "dx": 106,
-    "dz": 106,
-    "alignment": "neutral",
-    "isShop": true,
-    "missionId": null,
-    "bio": "Carves bows from ancient canopy heartwood; welcomes any archer with coin."
-  },
   {
     "id": "yara",
     "name": "Elder Yara",

@@ -535,7 +535,6 @@ const WORLD_STRUCTURES = (() => {
     { key: "house_medieval", dx: -14,  dz: 88,  yaw: 1.1,  scale: 0.92, colR: 4.2 },
     { key: "house_medieval", dx: -24,  dz: 76,  yaw: 1.5,  scale: 1.0,  colR: 4.2 },
     { key: "house_medieval", dx: 8,    dz: 64,  yaw: 2.9,  scale: 0.90, colR: 4.0 },
-    { key: "market_stall",   dx: 12,   dz: 77,  yaw: -0.6, scale: 1.05, colR: 2.0 }, // Oakhaven Archery Shop
     { key: "market_stall",   dx: -8,   dz: 79,  yaw: 0.8,  scale: 1.0,  colR: 2.0 },
     { key: "market_stall",   dx: 4,    dz: 90,  yaw: 3.1,  scale: 1.0,  colR: 2.0 },
     { key: "wagon_cart",     dx: 15,   dz: 72,  yaw: 1.2,  scale: 1.0,  colR: 2.2 },
@@ -564,7 +563,6 @@ const WORLD_STRUCTURES = (() => {
     { key: "tent_bazaar",    dx: -104, dz: -8,  yaw: 1.4,  scale: 1.0,  colR: 2.4 },
     { key: "tent_bazaar",    dx: -94,  dz: -4,  yaw: -0.8, scale: 1.0,  colR: 2.4 },
     { key: "tent_bazaar",    dx: -112, dz: -14, yaw: 2.1,  scale: 1.0,  colR: 2.4 },
-    { key: "market_stall",   dx: -100, dz: -16, yaw: 0.9,  scale: 1.0,  colR: 2.0 },
     { key: "market_stall",   dx: -108, dz: -2,  yaw: -1.1, scale: 1.0,  colR: 2.0 },
     { key: "well",           dx: -110, dz: 4,   yaw: 0.0,  scale: 1.05, colR: 1.6 },
     { key: "wagon_cart",     dx: -92,  dz: -14, yaw: 0.5,  scale: 1.0,  colR: 2.2 },
@@ -603,6 +601,21 @@ const WORLD_STRUCTURES = (() => {
     return { ...s, wx, wy: getHeight(wx, wz), wz };
   });
 })();
+
+// 5 Interactive Archery Shop Hut Buildings (one in every village, decorated with hanging bows & arrows!)
+const ARCHERY_SHOPS = [
+  { id: "shop_oakhaven",   name: "Oakhaven Archery Shop",   village: "Oakhaven",       dx: 12,   dz: 77,   yaw: -0.6 },
+  { id: "shop_frostspire", name: "Frostspire Archery Shop", village: "Frostspire",     dx: 14,   dz: -115, yaw: -0.5 },
+  { id: "shop_sunreach",   name: "Sunreach Archery Shop",   village: "Sunreach",       dx: -100, dz: -16,  yaw: 0.9  },
+  { id: "shop_mirehollow", name: "Mirehollow Archery Shop", village: "Mirehollow",     dx: 108,  dz: -20,  yaw: -0.6 },
+  { id: "shop_canopy",     name: "Canopy Archery Shop",     village: "Verdant Canopy", dx: 104,  dz: 103,  yaw: 0.6  },
+].map((s) => {
+  const [wx, wz] = toWorld(s.dx, s.dz);
+  return { ...s, kind: "shop_hut", key: "market_stall", scale: 1.12, colR: 2.3, wx, wy: getHeight(wx, wz), wz };
+});
+
+// Include shop huts in solid building collision
+for (const sh of ARCHERY_SHOPS) WORLD_STRUCTURES.push(sh);
 
 const CAMPFIRES = WORLD_STRUCTURES.filter((s) => s.isHealFire);
 
@@ -721,13 +734,70 @@ function buildWorldMesh() {
     }
   }
 
-  // Archery Shop Target Boards near Oakhaven Fletcher so the shop looks unmistakable!
-  const [stX, stZ] = toWorld(14, 78);
-  const stY = getHeight(stX, stZ);
-  mb.addBox(stX, stY + 1.1, stZ, 0.25, 2.2, 0.25, [0.42, 0.28, 0.16]);
-  mb.addBox(stX, stY + 1.8, stZ - 0.15, 1.5, 1.5, 0.22, [0.88, 0.80, 0.56]);
-  mb.addBox(stX, stY + 1.8, stZ - 0.27, 0.9, 0.9, 0.05, [0.85, 0.22, 0.18], 0.1);
-  mb.addBox(stX, stY + 1.8, stZ - 0.30, 0.35, 0.35, 0.05, [0.98, 0.84, 0.22], 0.25);
+  // Decorate ALL 5 Archery Shop Huts with hanging 3D bows, arrow bundles, quiver barrels, lanterns & bullseye targets!
+  for (const sh of ARCHERY_SHOPS) {
+    const c = Math.cos(sh.yaw), s = Math.sin(sh.yaw);
+    const lpt = (lx, ly, lz) => [sh.wx + lx * c + lz * s, sh.wy + ly, sh.wz - lx * s + lz * c];
+    const lbox = (lx, ly, lz, sx, sy, sz, col, em = 0, extraRot = 0) => {
+      const [ax, ay, az] = lpt(lx, ly, lz);
+      mb.addBox(ax, ay, az, sx, sy, sz, col, em, -sh.yaw + extraRot);
+    };
+
+    // Helper: draw a hanging curved 3D bow + bowstring at local hut position
+    const addHangingBow = (lx, ly, lz, limbCol, trimCol, em = 0, rot = 0) => {
+      lbox(lx, ly + 0.34, lz, 0.08, 0.42, 0.08, limbCol, em, rot);
+      lbox(lx, ly - 0.34, lz, 0.08, 0.42, 0.08, limbCol, em, rot);
+      lbox(lx, ly, lz, 0.11, 0.24, 0.11, trimCol, em);
+      lbox(lx, ly + 0.56, lz - 0.14, 0.07, 0.22, 0.22, trimCol, em);
+      lbox(lx, ly - 0.56, lz - 0.14, 0.07, 0.22, 0.22, trimCol, em);
+      lbox(lx, ly, lz - 0.22, 0.025, 1.18, 0.025, [0.92, 0.88, 0.78], 0.15); // bowstring
+    };
+
+    // 5 Bows hanging visibly across the front awning beam and side posts!
+    addHangingBow(-1.55, 2.35,  1.25, [0.68, 0.48, 0.24], [0.36, 0.22, 0.12]);        // Ash Bow
+    addHangingBow(-0.55, 2.40,  1.32, [0.48, 0.24, 0.12], [0.92, 0.85, 0.68]);        // Recurve Bow
+    addHangingBow( 0.55, 2.40,  1.32, [0.24, 0.28, 0.36], [0.92, 0.74, 0.26], 0.12);  // Composite Warbow
+    addHangingBow( 1.55, 2.35,  1.25, [0.96, 0.80, 0.28], [0.42, 0.94, 1.00], 0.40);  // Sunfeather Display Bow
+    addHangingBow(-2.15, 2.05,  0.10, [0.56, 0.34, 0.16], [0.86, 0.76, 0.54]);        // Side-hung Recurve
+    addHangingBow( 2.15, 2.05,  0.10, [0.30, 0.34, 0.42], [0.95, 0.78, 0.28], 0.10);  // Side-hung Warbow
+
+    // Hanging feathered arrows along the upper front beam & side crossbars!
+    const fletchPalette = [[0.95, 0.28, 0.24], [0.96, 0.84, 0.24], [0.36, 0.90, 1.0], [0.94, 0.94, 0.94]];
+    for (let ai = 0; ai < 10; ai++) {
+      const ax = -1.8 + ai * 0.40;
+      const fCol = fletchPalette[ai % fletchPalette.length];
+      lbox(ax, 2.68, 1.46, 0.045, 0.92, 0.045, [0.80, 0.66, 0.40]);                   // shaft
+      lbox(ax, 2.20, 1.46, 0.10, 0.16, 0.08, [0.76, 0.82, 0.90], 0.2);                // iron tip
+      lbox(ax, 3.08, 1.46, 0.14, 0.20, 0.10, fCol, 0.35);                             // bright feathers
+    }
+
+    // Two overflowing wooden arrow quiver barrels standing beside the front corners!
+    for (const bx of [-2.35, 2.35]) {
+      lbox(bx, 0.58, 1.25, 0.76, 1.15, 0.76, [0.40, 0.25, 0.14]);
+      lbox(bx, 0.82, 1.25, 0.80, 0.10, 0.80, [0.32, 0.34, 0.38]); // iron hoop
+      lbox(bx, 0.32, 1.25, 0.80, 0.10, 0.80, [0.32, 0.34, 0.38]);
+      for (let k = 0; k < 5; k++) {
+        const ox = ((k % 3) - 1) * 0.18, oz = (Math.floor(k / 3) - 0.5) * 0.18;
+        lbox(bx + ox, 1.42, 1.25 + oz, 0.045, 0.78, 0.045, [0.82, 0.68, 0.42]);
+        lbox(bx + ox, 1.78, 1.25 + oz, 0.14, 0.18, 0.12, fletchPalette[k % fletchPalette.length], 0.35);
+      }
+    }
+
+    // Back-wall wooden bow rack inside the hut + glowing counter lantern!
+    lbox(0, 1.95, -0.95, 3.6, 0.14, 0.16, [0.36, 0.22, 0.12]);
+    lbox(0, 1.35, -0.95, 3.6, 0.14, 0.16, [0.36, 0.22, 0.12]);
+    lbox(-1.65, 2.72, 1.60, 0.28, 0.42, 0.28, [1.0, 0.78, 0.28], 1.35); // glowing shop lantern
+    lbox( 1.65, 2.72, 1.60, 0.28, 0.42, 0.28, [1.0, 0.78, 0.28], 1.35); // glowing shop lantern
+
+    // Painted Archery Bullseye Target Sign mounted beside every shop hut (with stuck arrows!)
+    const tx = 3.15, tz = 0.65;
+    lbox(tx, 1.15, tz, 0.22, 2.3, 0.22, [0.40, 0.26, 0.14]);
+    lbox(tx, 1.95, tz + 0.12, 1.55, 1.55, 0.22, [0.92, 0.84, 0.62]);
+    lbox(tx, 1.95, tz + 0.25, 1.00, 1.00, 0.06, [0.88, 0.22, 0.18], 0.15);
+    lbox(tx, 1.95, tz + 0.29, 0.42, 0.42, 0.06, [1.0, 0.86, 0.24], 0.35);
+    lbox(tx + 0.06, 1.98, tz + 0.66, 0.05, 0.05, 0.75, [0.85, 0.72, 0.46]);           // stuck bullseye arrow
+    lbox(tx + 0.06, 1.98, tz + 1.02, 0.14, 0.14, 0.14, [0.95, 0.28, 0.24], 0.4);      // red fletching
+  }
 
   // Mirehollow Boardwalk & Monolith
   for (let bx = 64; bx <= 116; bx += 3) {
@@ -1189,11 +1259,11 @@ const VILLAGES = [
 
 const FAST_TRAVEL = [
   { label: "Deep Woods — Opening Boar Glade", dx: 58, dz: 100, yaw: 0.35 },
-  { label: "Oakhaven — Village & Garrick's Archery Shop", dx: 6, dz: 82, yaw: 0 },
-  { label: "Frostspire — Keep & Orin's Archery Shop", dx: 8, dz: -110, yaw: 0 },
-  { label: "Sunreach — Oasis & Tariq's Archery Shop", dx: -102, dz: -14, yaw: 1.4 },
-  { label: "Mirehollow — Boardwalk & Gideon's Archery Shop", dx: 98, dz: -20, yaw: -1.5 },
-  { label: "Verdant Canopy — Grove & Rowan's Archery Shop", dx: 102, dz: 98, yaw: -0.9 },
+  { label: "Oakhaven — Village & Archery Shop Hut", dx: 6, dz: 82, yaw: 0 },
+  { label: "Frostspire — Keep & Archery Shop Hut", dx: 8, dz: -110, yaw: 0 },
+  { label: "Sunreach — Oasis & Archery Shop Hut", dx: -102, dz: -14, yaw: 1.4 },
+  { label: "Mirehollow — Boardwalk & Archery Shop Hut", dx: 98, dz: -20, yaw: -1.5 },
+  { label: "Verdant Canopy — Grove & Archery Shop Hut", dx: 102, dz: 98, yaw: -0.9 },
   { label: "Great Conduit — Stonehenge Crater", dx: 0, dz: 24, yaw: 0 },
 ];
 
@@ -1774,11 +1844,11 @@ function openHalTutorialRewardDialogue(halNpc) {
     const m = getMissionById("tut_boar");
     if (m) completeMissionTurnIn(m);
     state.tutorialStep = 5; // Tutorial fully finished -> full freeplay unlocked!
-    const oakShop = NPC_WORLD.find((n) => n.id === "shop_oakhaven");
+    const oakShop = ARCHERY_SHOPS[0];
     if (oakShop) state.waypoint = { wx: oakShop.wx, wz: oakShop.wz };
     autoSave();
 
-    dlgText.textContent = `Good doing business with you, Sparrow! Follow the compass northwest out of these woods to Oakhaven—check out Garrick's Archery Shop for stronger bows, faster arrows, and slow-mo focus. Walk with W A S D, swing your bow in melee with ${formatKey(settings.keys.melee)}, and talk to folks everywhere for paid work!`;
+    dlgText.textContent = `Good doing business with you, Sparrow! Follow the compass northwest out of these woods to Oakhaven—look for the Archery Shop Hut covered in hanging bows and arrows! Just click the hut (or press E) to buy stronger bows, faster arrows, and slow-mo focus. Walk with W A S D, swing your bow in melee with ${formatKey(settings.keys.melee)}, and talk to folks everywhere for paid work!`;
     dlgChoices.innerHTML = "";
     const goBtn = document.createElement("button");
     goBtn.className = "choice-btn";
@@ -1927,6 +1997,12 @@ function startDynamicVillagerMission(bgNpc) {
 
 function openNpcDialogue(target) {
   SoundFX.chime(500, 0.15);
+
+  // Archery Shop Hut Building (Always open — even if Evil!)
+  if (target.kind === "shop_hut") {
+    openArcheryShop(target);
+    return;
+  }
 
   // Campfire resting
   if (target.kind === "campfire") {
@@ -2455,7 +2531,20 @@ function isAimedAt(tx, tz, maxDist) {
 }
 
 function getNearbyTarget() {
-  let best = null, bestD = 9.5;
+  let best = null, bestD = 12.5;
+  // Check 5 Archery Shop Huts first (wider 20-deg cone so clicking anywhere on the hut opens the shop!)
+  const shopCos = Math.cos((22 * Math.PI) / 180);
+  for (const sh of ARCHERY_SHOPS) {
+    const dx = sh.wx - player.x, dz = sh.wz - player.z;
+    const d = Math.hypot(dx, dz);
+    if (d > 12.5) continue;
+    const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+    const dot = d < 0.2 ? 1 : (dx * fx + dz * fz) / d;
+    if (dot >= shopCos && d < bestD) { bestD = d; best = sh; }
+  }
+  if (best) return best;
+
+  bestD = 9.5;
   for (const dp of combat.deliverPoints) {
     if (isAimedAt(dp.wx, dp.wz, 10.5)) {
       const d = Math.hypot(player.x - dp.wx, player.z - dp.wz);
@@ -2628,12 +2717,16 @@ function updateCompasses(playerDeg, objNav) {
   if (objNav) markers.push({ glyph: "★", label: objNav.label, wx: objNav.wx, wz: objNav.wz, cls: "solid mission", clamp: true });
   if (state.waypoint) markers.push({ glyph: "♠", label: "Custom Waypoint", wx: state.waypoint.wx, wz: state.waypoint.wz, cls: "solid waypoint", clamp: true });
 
-  // Nearby Archery Shops
+  // Nearby Archery Shop Huts (always visible with emerald bow icon on compass!)
+  for (const sh of ARCHERY_SHOPS) {
+    const d = Math.hypot(player.x - sh.wx, player.z - sh.wz);
+    if (d < 210) {
+      markers.push({ glyph: "🏹", label: sh.name, wx: sh.wx, wz: sh.wz, cls: "solid shop", clamp: false });
+    }
+  }
   for (const npc of NPC_WORLD) {
     const d = Math.hypot(player.x - npc.wx, player.z - npc.wz);
-    if (npc.isShop && d < 180) {
-      markers.push({ glyph: "🏹", label: `${npc.village} Archery Shop`, wx: npc.wx, wz: npc.wz, cls: "solid shop", clamp: false });
-    } else if (!npc.isShop && d < 120 && !state.deadNpcs.includes(npc.id) && !isGoodNpcRefusing(state, npc)) {
+    if (d < 120 && !state.deadNpcs.includes(npc.id) && !isGoodNpcRefusing(state, npc)) {
       const av = getAvailableMissionsForNpc(npc);
       if (av.length > 0) {
         const cls = npc.alignment === "evil" ? "solid evil" : npc.alignment === "good" ? "solid good" : "solid npc";
@@ -2818,13 +2911,14 @@ function buildTestBench() {
     runBoarHuntTutorial();
   });
 
-  addCard("2. Oakhaven Archery Shop (600 Coin)", "Test all visual bow upgrades & Slow-Mo Focus", () => {
+  addCard("2. Oakhaven Archery Shop Hut (600 Coin)", "Inspect the bow-covered shop hut & buy upgrades", () => {
     state = createDefaultState(1);
     state.tutorialStep = 5;
     state.player.coins = 600;
     state.player.meat = 3;
-    const shop = NPC_WORLD.find((n) => n.id === "shop_oakhaven");
-    player.x = shop.wx - 4; player.z = shop.wz + 4; player.y = getHeight(player.x, player.z) + 2.4;
+    const shop = ARCHERY_SHOPS[0];
+    player.x = shop.wx - 7; player.z = shop.wz + 7; player.y = getHeight(player.x, player.z) + 2.4;
+    player.yaw = Math.atan2(-(shop.wx - player.x), -(shop.wz - player.z));
     resetWorldForState();
     openArcheryShop(shop);
   });
@@ -3189,6 +3283,14 @@ window.addEventListener("mousedown", (e) => {
 canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 canvas.addEventListener("mousedown", (e) => {
   if (isUiBlocking()) return;
+  // Clicking an Archery Shop Hut building opens the shop right away!
+  if (e.button === 0 && !isOnRailsTutorial()) {
+    const near = getNearbyTarget();
+    if (near && near.kind === "shop_hut") {
+      openArcheryShop(near);
+      return;
+    }
+  }
   if (document.pointerLockElement !== canvas && canvas.requestPointerLock) {
     try { canvas.focus(); Promise.resolve(canvas.requestPointerLock()).catch(() => {}); } catch {}
   }
@@ -4083,8 +4185,8 @@ function frame(now) {
     // Interact Prompt
     const near = !isUiBlocking() ? getNearbyTarget() : null;
     if (near) {
-      interactPrompt.textContent = near.isShop
-        ? `[${formatKey(settings.keys.interact)}] Open ${near.village} Archery Shop (${near.name})`
+      interactPrompt.textContent = near.kind === "shop_hut"
+        ? `[Click / ${formatKey(settings.keys.interact)}] Enter ${near.name}`
         : `[${formatKey(settings.keys.interact)}] ${near.name}`;
       interactPrompt.classList.remove("hidden");
     } else interactPrompt.classList.add("hidden");
@@ -4197,6 +4299,12 @@ function frame(now) {
     if (Math.hypot(camX - cf.wx, camZ - cf.wz) > 130) continue;
     const fh = 0.9 + Math.sin(now * 0.015 + cf.wx) * 0.25;
     dyn.addPyramid(cf.wx, cf.wy + 0.4, cf.wz, 0.45, fh, 5, [1.0, 0.56, 0.12], 1.3);
+  }
+
+  // Floating emerald beacon above each of the 5 Archery Shop Huts
+  for (const sh of ARCHERY_SHOPS) {
+    if (Math.hypot(camX - sh.wx, camZ - sh.wz) > 190) continue;
+    dyn.addPyramid(sh.wx, sh.wy + 4.4 + Math.sin(nowSec * 3) * 0.22, sh.wz, 0.42, 0.90, 4, [0.32, 0.98, 0.62], 1.25);
   }
 
   // Named NPCs (keep Tanner Hal hidden until boar is downed; show weapon when fighting!)
@@ -4433,6 +4541,10 @@ function frame(now) {
     el.style.left = `${(nx * 0.5 + 0.5) * w}px`;
     el.style.top = `${(-ny * 0.5 + 0.5) * h}px`;
   };
+
+  for (const sh of ARCHERY_SHOPS) {
+    projectObjectiveTag(sh.id, sh.wx, sh.wy + 5.4, sh.wz, `🏹 ${sh.name} [Click / E]`, "enemy-tag shop", 85);
+  }
 
   for (const bg of BACKGROUND_NPCS) {
     if (bg.dead) continue;

@@ -216,8 +216,8 @@ export function renderArcheryShopModal({
     <div class="shop-shell">
       <div class="shop-banner">
         <div>
-          <div class="shop-eyebrow">${npc.village.toUpperCase()} ARCHERY SHOP &bull; ALL UPGRADES UNLOCKED</div>
-          <h2 class="shop-title">${npc.name}'s Armory</h2>
+          <div class="shop-eyebrow">${npc.village.toUpperCase()} ARCHERY HUT &bull; ALL UPGRADES UNLOCKED</div>
+          <h2 class="shop-title">${npc.name}</h2>
         </div>
         <div class="shop-purse-row">
           <div class="purse-big">🪙 ${state.player.coins}</div>
