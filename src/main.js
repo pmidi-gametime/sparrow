@@ -3,6 +3,7 @@ import {
   createDefaultState, loadSlot, saveSlot, eraseSlot, migrateSave,
   computeBowStats, getAlignmentInfo, isTownsHostile, isGoodNpcRefusing,
   isUpgradeLocked, POINT_OF_NO_RETURN_COUNT,
+  VILLAGE_SIDE_JOB_CAP, VILLAGE_HEAT_HOSTILE, isVillageHot, isVillageFastTravelUnlocked,
   hasClearedAllConduitWaves, getMissingWaveUpgrades, applyPlayerDamageWithShield,
 } from "./state.js";
 import {
@@ -640,13 +641,13 @@ const ARCHERY_SHOPS = [
 // Include shop huts in solid building collision
 for (const sh of ARCHERY_SHOPS) WORLD_STRUCTURES.push(sh);
 
-// 5 Village Sanctuary Shrines (Myma Waystone Obelisk Art — Restore 100% HP + Fill +50 Shield Buff!)
+// 5 Village Sanctuary Shrines (Myma Waystone Obelisk Art — Restore 100% HP + Fill +50 Shield + Unlock Fast Travel!)
 const VILLAGE_SHRINES = [
-  { id: "shrine_oakhaven",   name: "Oakhaven Sanctuary Shrine",   village: "Oakhaven",       dx: 6,    dz: 98   },
-  { id: "shrine_frostspire", name: "Frostspire Sanctuary Shrine", village: "Frostspire",     dx: -4,   dz: -108 },
-  { id: "shrine_sunreach",   name: "Sunreach Sanctuary Shrine",   village: "Sunreach",       dx: -106, dz: -8   },
-  { id: "shrine_mirehollow", name: "Mirehollow Sanctuary Shrine", village: "Mirehollow",     dx: 102,  dz: -24  },
-  { id: "shrine_canopy",     name: "Canopy Sanctuary Shrine",     village: "Verdant Canopy", dx: 96,   dz: 98   },
+  { id: "shrine_oakhaven",   villageKey: "oakhaven",   name: "Oakhaven Sanctuary Shrine",   village: "Oakhaven",       dx: 6,    dz: 98   },
+  { id: "shrine_frostspire", villageKey: "frostspire", name: "Frostspire Sanctuary Shrine", village: "Frostspire",     dx: -4,   dz: -108 },
+  { id: "shrine_sunreach",   villageKey: "sunreach",   name: "Sunreach Sanctuary Shrine",   village: "Sunreach",       dx: -106, dz: -8   },
+  { id: "shrine_mirehollow", villageKey: "mirehollow", name: "Mirehollow Sanctuary Shrine", village: "Mirehollow",     dx: 102,  dz: -24  },
+  { id: "shrine_canopy",     villageKey: "canopy",     name: "Canopy Sanctuary Shrine",     village: "Verdant Canopy", dx: 96,   dz: 98   },
 ].map((sh) => {
   const [wx, wz] = toWorld(sh.dx, sh.dz);
   const wy = getHeight(wx, wz);
@@ -1435,13 +1436,13 @@ const VILLAGES = [
 ].map((v) => { const [wx, wz] = toWorld(v.dx, v.dz); return { ...v, wx, wz }; });
 
 const FAST_TRAVEL = [
-  { label: "Deep Woods — Opening Boar Glade", dx: 58, dz: 100, yaw: 0.35 },
-  { label: "Oakhaven — Village & Archery Shop Hut", dx: 6, dz: 82, yaw: 0 },
-  { label: "Frostspire — Keep & Archery Shop Hut", dx: 8, dz: -110, yaw: 0 },
-  { label: "Sunreach — Oasis & Archery Shop Hut", dx: -102, dz: -14, yaw: 1.4 },
-  { label: "Mirehollow — Boardwalk & Archery Shop Hut", dx: 98, dz: -20, yaw: -1.5 },
-  { label: "Verdant Canopy — Grove & Archery Shop Hut", dx: 102, dz: 98, yaw: -0.9 },
-  { label: "Great Conduit — Stonehenge Crater", dx: 0, dz: 24, yaw: 0 },
+  { label: "Oakhaven — Village & Archery Shop Hut", villageKey: "oakhaven", dx: 6, dz: 82, yaw: 0 },
+  { label: "Frostspire — Keep & Archery Shop Hut", villageKey: "frostspire", dx: 8, dz: -110, yaw: 0 },
+  { label: "Sunreach — Oasis & Archery Shop Hut", villageKey: "sunreach", dx: -102, dz: -14, yaw: 1.4 },
+  { label: "Mirehollow — Boardwalk & Archery Shop Hut", villageKey: "mirehollow", dx: 98, dz: -20, yaw: -1.5 },
+  { label: "Verdant Canopy — Grove & Archery Shop Hut", villageKey: "canopy", dx: 102, dz: 98, yaw: -0.9 },
+  { label: "Great Conduit — Stonehenge Crater", villageKey: "conduit", dx: 0, dz: 24, yaw: 0 },
+  { label: "Deep Woods — Opening Boar Glade", villageKey: "oakhaven", dx: 58, dz: 100, yaw: 0.35 },
 ];
 
 // Ambient peaceful butterflies, fireflies, sunlit woodland pollen motes & wheeling sparrow birds!
@@ -1542,14 +1543,101 @@ let currentShopNpc = null;
 let activeDialogNpc = null;
 let dlgContinueShownAt = 0;
 
-// Center Conduit Ethereal Realm (30 Waves + 4 Train Rides) & Myma Space Portal Warp
+// Center Conduit Ethereal Realm (30 Waves + 3 Moving Platforms) & Myma Space Portal Warp
 let portalWarp = null;       // { t, duration, yaw, pitch, targetWave, opts }
 let conduitSession = null;   // active Ethereal Wave session from conduitWaves.js
 let savedOverworldPos = null;
 let savedTestUpgrades = null;
+let fieldPayoffSeq = null;   // Field completion sprint-in runner who runs up & pays you on-site!
 
 function isUiBlocking() {
-  return dialogueOpen || pauseOpen || betaModalOpen || tutorialOpen || shopOpen || Boolean(introSeq) || Boolean(portalWarp) || !startOverlay.classList.contains("hidden");
+  return dialogueOpen || pauseOpen || betaModalOpen || tutorialOpen || shopOpen || Boolean(introSeq) || Boolean(portalWarp) || Boolean(fieldPayoffSeq) || !startOverlay.classList.contains("hidden");
+}
+
+function getVillageKeyFromName(name) {
+  const s = (name || "").toLowerCase();
+  if (s.includes("frost")) return "frostspire";
+  if (s.includes("sun")) return "sunreach";
+  if (s.includes("mire") || s.includes("bog")) return "mirehollow";
+  if (s.includes("canopy")) return "canopy";
+  return "oakhaven";
+}
+
+function suggestNextVillageName(currentVillageKey) {
+  const all = [
+    { key: "frostspire", name: "Frostspire Keep" },
+    { key: "sunreach", name: "Sunreach Oasis" },
+    { key: "mirehollow", name: "Mirehollow Bog" },
+    { key: "canopy", name: "Verdant Canopy" },
+    { key: "oakhaven", name: "Oakhaven" },
+  ];
+  const unlocked = new Set(state.unlockedShrines || []);
+  const unvisited = all.filter((v) => v.key !== currentVillageKey && !unlocked.has(`shrine_${v.key}`));
+  const pool = unvisited.length ? unvisited : all.filter((v) => v.key !== currentVillageKey);
+  return pool[Math.floor(Math.random() * pool.length)]?.name || "Frostspire Keep";
+}
+
+function startFieldPayoffRunner(missionObj, isDynamic = false) {
+  if (conduitSession || introSeq || fieldPayoffSeq) {
+    // Fallback instant payout if busy
+    if (isDynamic) finishDynamicMissionPayoff(missionObj);
+    else completeMissionTurnIn(missionObj);
+    return;
+  }
+  const isEvil = !isDynamic && missionObj.alignment === "evil";
+  const giver = !isDynamic ? NPC_WORLD.find((n) => n.id === missionObj.giver) : null;
+  const offAngle = player.yaw + 1.45;
+  const rx = Math.max(-HALF + 20, Math.min(HALF - 20, player.x - Math.sin(offAngle) * 24));
+  const rz = Math.max(-HALF + 20, Math.min(HALF - 20, player.z - Math.cos(offAngle) * 24));
+  const stopX = player.x - Math.sin(player.yaw) * 5.2;
+  const stopZ = player.z - Math.cos(player.yaw) * 5.2;
+
+  combat.bow.drawing = false;
+  combat.bow.charge = 0;
+  railBanner.classList.remove("hidden");
+  railStepTag.textContent = isEvil ? "SYNDICATE COURIER APPROACHING" : "CONTRACT COMPLETE — PAYOFF INCOMING";
+  railMainText.textContent = isEvil ? "\"Clean kill, Sparrow. Here's your blood coin.\"" : "\"Great shooting, Sparrow! Here's your pay!\"";
+  railSubText.textContent = `${isEvil ? "A hooded courier" : (giver ? giver.name : "A local scout")} sprints over to pay you right here (Space/Click to skip)`;
+
+  fieldPayoffSeq = {
+    t: 0,
+    isDynamic,
+    mission: missionObj,
+    runner: {
+      name: isEvil ? "Syndicate Courier" : (giver ? giver.name : "Village Runner"),
+      model: isEvil ? "hooded_adventurer" : (giver?.model || "adventurer"),
+      wx: rx, wy: getHeight(rx, rz), wz: rz,
+      yaw: Math.atan2(stopX - rx, stopZ - rz),
+      walkPhase: 0,
+    },
+    stopX, stopZ,
+    stepAcc: 0,
+  };
+}
+
+function finishFieldPayoffRunner() {
+  if (!fieldPayoffSeq) return;
+  const { isDynamic, mission } = fieldPayoffSeq;
+  fieldPayoffSeq = null;
+  railBanner.classList.add("hidden");
+  if (isDynamic) finishDynamicMissionPayoff(mission);
+  else completeMissionTurnIn(mission);
+  relockPointer();
+}
+
+function finishDynamicMissionPayoff(dm) {
+  if (!dm) return;
+  const vKey = dm.villageKey || getVillageKeyFromName(dm.title);
+  if (!state.villageSideJobsDone) state.villageSideJobsDone = {};
+  state.villageSideJobsDone[vKey] = (state.villageSideJobsDone[vKey] || 0) + 1;
+  state.player.coins += dm.reward;
+  state.stats.coinsEarned += dm.reward;
+  state.dynamicCompleted += 1;
+  state.dynamicMission = null;
+  SoundFX.chime(700, 0.28);
+  const left = Math.max(0, VILLAGE_SIDE_JOB_CAP - state.villageSideJobsDone[vKey]);
+  toast(`✓ Side Contract Complete! (+${dm.reward} Coin)${left === 0 ? ` — Work in this village has dried up; try ${suggestNextVillageName(vKey)}!` : ""}`);
+  autoSave();
 }
 
 function getUpgradeById(id) {
@@ -1816,6 +1904,10 @@ function showConduitWaveResult(session) {
 }
 
 function relockPointer() {
+  if (fieldPayoffSeq) {
+    finishFieldPayoffRunner();
+    return;
+  }
   if (isUiBlocking()) return;
   if (document.pointerLockElement !== canvas && canvas.requestPointerLock) {
     try { Promise.resolve(canvas.requestPointerLock()).catch(() => {}); } catch {}
@@ -2195,6 +2287,19 @@ function markMissionObjectiveReady(missionId) {
     return;
   }
 
+  // One-Way Destination & Exploration Missions pay immediately at the destination — NO backtracking!
+  if (m && ["deliver", "escort", "find", "shrines"].includes(m.type)) {
+    completeMissionTurnIn(m);
+    return;
+  }
+
+  // Field-Complete Combat / Hunt / Tree-Shoot / Protect / Assassinate / Scout Missions:
+  // A local runner/client sprints in from out of frame & pays you right on-site!
+  if (m) {
+    startFieldPayoffRunner(m, false);
+    return;
+  }
+
   const giver = NPC_WORLD.find((n) => n.id === m?.giver);
   toast(`Objective Complete! Return to ${giver ? giver.name : "Client"} for ${m?.reward || 0} Coin.`);
   autoSave();
@@ -2209,15 +2314,42 @@ function completeMissionTurnIn(m) {
   state.player.coins += m.reward;
   state.stats.coinsEarned += m.reward;
   const prevHostile = isTownsHostile(state);
+  const vKey = getVillageKeyFromName(m.village);
+
   if (m.alignDelta) {
     state.alignment = Math.max(-100, Math.min(100, state.alignment + m.alignDelta));
   }
+
+  // Regional Heat (Evil contracts heat up the local village, pushing you toward Mirehollow / Sunreach!)
+  if (m.alignDelta < 0) {
+    if (!state.villageHeat) state.villageHeat = {};
+    const prevH = state.villageHeat[vKey] || 0;
+    state.villageHeat[vKey] = Math.min(100, prevH + 25);
+    if (prevH < VILLAGE_HEAT_HOSTILE && state.villageHeat[vKey] >= VILLAGE_HEAT_HOSTILE) {
+      hostileVillages.add(vKey);
+      toast(`⚠ ${m.village} Watch is hunting you for your dark deeds! Lay low in ${suggestNextVillageName(vKey)}!`);
+    }
+  }
+
+  // Good Path Letters of Recommendation (2 Good contracts in a village earn civic honor + bonus Coin!)
+  if (m.alignDelta > 0) {
+    if (!state.villageGoodDone) state.villageGoodDone = {};
+    if (!state.recommendedVillages) state.recommendedVillages = [];
+    state.villageGoodDone[vKey] = (state.villageGoodDone[vKey] || 0) + 1;
+    if (state.villageGoodDone[vKey] >= 2 && !state.recommendedVillages.includes(vKey)) {
+      state.recommendedVillages.push(vKey);
+      state.player.coins += 30;
+      state.stats.coinsEarned += 30;
+      toast(`✦ LETTER OF RECOMMENDATION earned in ${m.village}! (+30 Coin Civic Bonus — word spreads to ${suggestNextVillageName(vKey)}!)`);
+    }
+  }
+
   if (state.trackedMission === m.id) {
     state.trackedMission = state.activeMissions[0] || null;
   }
 
   SoundFX.chime(660, 0.28);
-  toast(`Mission Complete: ${m.title} (+${m.reward} Coin)`);
+  toast(`✓ Mission Complete: ${m.title} (+${m.reward} Coin)`);
   if (m.alignDelta < 0) toast(`Reputation shifted EVIL (${m.alignDelta}) — people are hearing whispers...`);
   if (m.alignDelta > 0) toast(`Reputation shifted GOOD (+${m.alignDelta})`);
 
@@ -2622,15 +2754,16 @@ function startDynamicVillagerMission(bgNpc) {
     tz = Math.max(-HALF + 32, Math.min(HALF - 32, bgNpc.wz + Math.sin(offAng) * distR));
   }
   const travelDist = Math.round(Math.hypot(tx - bgNpc.wx, tz - bgNpc.wz));
-  const scaledReward = Math.max(40, Math.round(32 + travelDist * 0.62));
+  const scaledReward = Math.max(30, Math.round((28 + travelDist * 0.52) / 5) * 5); // -15% rebalanced pay
   const dm = {
     id: `dyn_${Date.now()}`,
     giverId: bgNpc.id,
     giverName: bgNpc.name,
+    villageKey: bgNpc.villageKey || getVillageKeyFromName(bgNpc.village),
     giverWx: bgNpc.wx,
     giverWz: bgNpc.wz,
     title: tpl.title,
-    desc: `${tpl.desc} (~${travelDist}m away)`,
+    desc: `${tpl.desc} (~${travelDist}m away — paid on completion!)`,
     kind: tpl.kind,
     count: tpl.count || 1,
     deliverLabel,
@@ -2661,16 +2794,39 @@ function openNpcDialogue(target) {
     return;
   }
 
-  // Village Sanctuary Shrine (Restores 100% HP + Fills +50 Shield Buff!)
+  // Village Sanctuary Shrine (Restores 100% HP + Fills +50 Shield + Unlocks Fast Travel + Advances 5-Shrines Quest!)
   if (target.kind === "sanctuary_shrine") {
     state.player.hp = state.player.maxHp;
     state.player.shield = state.player.maxShield || 50;
-    SoundFX.shrineBless();
+    if (!state.unlockedShrines) state.unlockedShrines = [];
+    const isNew = !state.unlockedShrines.includes(target.id);
+    if (isNew) {
+      state.unlockedShrines.push(target.id);
+      if (target.villageKey && !state.discoveredVillages.includes(target.villageKey)) {
+        state.discoveredVillages.push(target.villageKey);
+      }
+      SoundFX.killChord();
+    } else {
+      SoundFX.shrineBless();
+    }
     if (shieldRow) {
       shieldRow.classList.add("shrine-flash");
       setTimeout(() => shieldRow.classList.remove("shrine-flash"), 900);
     }
-    toast(`✦ ${target.name} — Full Health (${state.player.hp}/${state.player.maxHp}) & +${state.player.shield} Shield Buff!`);
+    const count = state.unlockedShrines.length;
+    toast(
+      isNew
+        ? `✦ ${target.name} ATTUNED! Fast Travel UNLOCKED (${count}/5 Shrines) • Full HP & +${state.player.shield} Shield!`
+        : `✦ ${target.name} — Full Health (${state.player.hp}/${state.player.maxHp}) & +${state.player.shield} Shield Buff!`
+    );
+    // Auto-complete "Shrines of the Five Hearths" when all 5 Village Shrines are attuned!
+    if (count >= 5 && !state.completedMissions.includes("shrines_five_hearths")) {
+      const sm = getMissionById("shrines_five_hearths");
+      if (sm) {
+        if (!state.activeMissions.includes(sm.id)) state.activeMissions.push(sm.id);
+        completeMissionTurnIn(sm);
+      }
+    }
     autoSave();
     return;
   }
@@ -2684,25 +2840,22 @@ function openNpcDialogue(target) {
     return;
   }
 
-  // Deliver / Find objective interaction
+  // Deliver / Find objective interaction (Paid IMMEDIATELY at destination — zero backtracking!)
   if (target.kind === "deliver_obj") {
     const mid = target.missionId;
     combat.deliverPoints = combat.deliverPoints.filter((d) => d.missionId !== mid);
     if (state.dynamicMission?.id === mid) {
-      state.dynamicMission.ready = true;
-      toast(`Parcel delivered! Return to ${state.dynamicMission.giverName} for ${state.dynamicMission.reward} Coin.`);
-      SoundFX.chime(640, 0.22);
-      autoSave();
+      finishDynamicMissionPayoff(state.dynamicMission);
     } else {
       markMissionObjectiveReady(mid);
     }
     return;
   }
 
-  // Background Villager -> Dynamic Side-Contract!
+  // Background Villager -> Dynamic Side-Contract (Capped at 2 per village so money dries up & pushes exploration!)
   if (target.kind === "villager") {
-    if (isTownsHostile(state) || hostileVillages.has(target.villageKey) || target.provoked) {
-      toast("The townsfolk are attacking you—fight back or escape!");
+    if (isTownsHostile(state) || hostileVillages.has(target.villageKey) || isVillageHot(state, target.villageKey) || target.provoked) {
+      toast("The townsfolk are attacking you—fight back or lay low in another biome!");
       return;
     }
     dialogueOpen = true;
@@ -2711,6 +2864,9 @@ function openNpcDialogue(target) {
     dlgChoices.innerHTML = "";
     dlgContinue.classList.add("hidden");
 
+    const vKey = target.villageKey || getVillageKeyFromName(target.village);
+    const doneHere = state.villageSideJobsDone?.[vKey] || 0;
+
     if (state.dynamicMission && state.dynamicMission.giverId === target.id && state.dynamicMission.ready) {
       const reward = state.dynamicMission.reward;
       dlgText.textContent = `Fine work, Sparrow! Here's your ${reward} Coin as promised.`;
@@ -2718,15 +2874,18 @@ function openNpcDialogue(target) {
       btn.className = "choice-btn";
       btn.innerHTML = `<span class="keycap">1</span> Collect ${reward} Coin`;
       btn.addEventListener("click", () => {
-        state.player.coins += reward;
-        state.stats.coinsEarned += reward;
-        state.dynamicCompleted += 1;
-        state.dynamicMission = null;
-        SoundFX.chime(680, 0.25);
-        toast(`Side Contract Complete! (+${reward} Coin)`);
+        finishDynamicMissionPayoff(state.dynamicMission);
         closeDialogue();
       });
       dlgChoices.appendChild(btn);
+    } else if (doneHere >= VILLAGE_SIDE_JOB_CAP) {
+      const nextV = suggestNextVillageName(vKey);
+      dlgText.textContent = `"Things are quiet around ${target.village} now, Sparrow—everyone's sorted out! Word is ${nextV} is desperate for a sharp bow."`;
+      const ok = document.createElement("button");
+      ok.className = "choice-btn";
+      ok.innerHTML = `<span class="keycap">1</span> Head out toward ${nextV}.`;
+      ok.addEventListener("click", closeDialogue);
+      dlgChoices.appendChild(ok);
     } else {
       dlgText.textContent = "Hey, you're Sparrow the archer for hire! I've got a quick job nearby if you want some extra coin for bow upgrades.";
       const acc = document.createElement("button");
@@ -2755,8 +2914,8 @@ function openNpcDialogue(target) {
 
   // Named NPC
   const npc = target;
-  if (npc.provoked || (!npc.isShop && npc.alignment !== "evil" && hostileVillages.has(npc.villageKey))) {
-    toast(`${npc.name} is fighting you!`);
+  if (npc.provoked || (!npc.isShop && npc.alignment !== "evil" && (hostileVillages.has(npc.villageKey) || isVillageHot(state, npc.villageKey)))) {
+    toast(`${npc.name} is fighting you! Lay low in another biome.`);
     return;
   }
   if (!state.metNpcs.includes(npc.id)) state.metNpcs.push(npc.id);
@@ -2797,6 +2956,40 @@ function openNpcDialogue(target) {
   dlgChoices.innerHTML = "";
   dlgContinue.classList.add("hidden");
 
+  // Early Forced-First Mission Offer: First named Oakhaven NPC you speak with introduces "Shrines of the Five Hearths"!
+  const shrineM = getMissionById("shrines_five_hearths");
+  const shouldOfferShrines =
+    shrineM &&
+    state.tutorialStep >= 4 &&
+    npc.villageKey === "oakhaven" &&
+    npc.id !== "hal" &&
+    !state.flags.shrinesOffered &&
+    !state.activeMissions.includes(shrineM.id) &&
+    !state.completedMissions.includes(shrineM.id);
+
+  if (shouldOfferShrines) {
+    state.flags.shrinesOffered = true;
+    dlgText.textContent = `"${shrineM.pitch}"`;
+    const accS = document.createElement("button");
+    accS.className = "choice-btn";
+    accS.innerHTML = `<span class="keycap">1</span> <span class="lever-tag lever-LEVERAGE">[EXPLORATION QUEST]</span> Accept "${shrineM.title}" — ${shrineM.reward} Coin`;
+    accS.addEventListener("click", () => {
+      closeDialogue();
+      acceptMission(shrineM);
+    });
+    const laterS = document.createElement("button");
+    laterS.className = "choice-btn";
+    laterS.innerHTML = `<span class="keycap">2</span> Show me your local contract instead.`;
+    laterS.addEventListener("click", () => {
+      closeDialogue();
+      openNpcDialogue(npc);
+    });
+    dlgChoices.appendChild(accS);
+    dlgChoices.appendChild(laterS);
+    dialogueOverlay.classList.remove("hidden");
+    return;
+  }
+
   const available = getAvailableMissionsForNpc(npc);
   const readyM = available.find((m) => state.readyMissions.includes(m.id));
   const activeM = available.find((m) => state.activeMissions.includes(m.id));
@@ -2825,7 +3018,10 @@ function openNpcDialogue(target) {
     });
     dlgChoices.appendChild(trackBtn);
   } else if (offerM) {
-    dlgText.textContent = `"${offerM.pitch}"`;
+    const recNote = (state.recommendedVillages || []).length > 0 && npc.alignment === "good"
+      ? ` (Word of your Recommendation reached us—glad to hire you!)`
+      : "";
+    dlgText.textContent = `"${offerM.pitch}"${recNote}`;
     const tagCls = offerM.alignment === "evil" ? "lever-HOSTILE" : offerM.alignment === "good" ? "lever-EMPATHETIC" : "lever-PRAGMATIC";
     const tagLbl = offerM.alignment === "evil" ? "[EVIL CONTRACT]" : offerM.alignment === "good" ? "[GOOD CONTRACT]" : "[CONTRACT]";
     const accBtn = document.createElement("button");
@@ -2842,7 +3038,13 @@ function openNpcDialogue(target) {
     dlgChoices.appendChild(accBtn);
     dlgChoices.appendChild(decBtn);
   } else {
-    dlgText.textContent = `"Good to see you again, Sparrow. Keep your bowstring taut—plenty of work across the other villages!"`;
+    const nextV = suggestNextVillageName(npc.villageKey);
+    const quietLines = [
+      `"Things are quiet around ${npc.village} now, Sparrow—heard ${nextV} needs a sharp bow!"`,
+      `"No more contracts left from me, archer. Folks over in ${nextV} still have plenty of coin to spend."`,
+      `"You've already handled my trouble! Try trekking out to ${nextV} for fresh work."`,
+    ];
+    dlgText.textContent = quietLines[npc.name.length % quietLines.length];
     const ok = document.createElement("button");
     ok.className = "choice-btn";
     ok.innerHTML = `<span class="keycap">1</span> Safe travels.`;
@@ -3205,10 +3407,7 @@ function checkMissionCompletionAfterKill(missionId) {
   if (remaining > 0) return;
 
   if (state.dynamicMission?.id === missionId) {
-    state.dynamicMission.ready = true;
-    toast(`Side Contract Complete! Return to ${state.dynamicMission.giverName} for ${state.dynamicMission.reward} Coin.`);
-    SoundFX.chime(660, 0.25);
-    autoSave();
+    startFieldPayoffRunner(state.dynamicMission, true);
     return;
   }
   markMissionObjectiveReady(missionId);
@@ -3320,6 +3519,13 @@ function getActiveObjectiveForNav() {
   if (state.trackedMission && state.activeMissions.includes(state.trackedMission)) {
     const m = getMissionById(state.trackedMission);
     if (m) {
+      if (m.type === "shrines") {
+        const unattuned = VILLAGE_SHRINES.filter((sr) => !(state.unlockedShrines || []).includes(sr.id));
+        if (unattuned.length > 0) {
+          const nearSr = nearestOf(unattuned);
+          return { label: `Attune ${nearSr.name} (${5 - unattuned.length}/5 Shrines)`, wx: nearSr.wx, wz: nearSr.wz };
+        }
+      }
       if (state.readyMissions.includes(m.id)) {
         const g = NPC_WORLD.find((n) => n.id === m.giver);
         if (g) return { label: `Turn in to ${g.name}: ${m.title}`, wx: g.wx, wz: g.wz };
@@ -3787,19 +3993,36 @@ function buildTestBench() {
 openTestBenchBtn.addEventListener("click", () => { buildTestBench(); testBenchModal.classList.remove("hidden"); });
 closeTestBenchBtn.addEventListener("click", () => testBenchModal.classList.add("hidden"));
 
-// Fast Travel buttons
-FAST_TRAVEL.forEach((ft) => {
-  const btn = document.createElement("button");
-  btn.className = "ft-btn";
-  btn.textContent = ft.label;
-  btn.addEventListener("click", () => {
-    const [wx, wz] = toWorld(ft.dx, ft.dz);
-    player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4; player.vy = 0; player.onGround = true; player.yaw = ft.yaw;
-    closePauseMenu();
-    toast(`Fast-traveled: ${ft.label}`);
+// Fast Travel buttons (Discover-to-Unlock via Village Sanctuary Shrines!)
+function renderFastTravelList() {
+  if (!fastTravelList) return;
+  fastTravelList.innerHTML = "";
+  FAST_TRAVEL.forEach((ft) => {
+    const unlocked = isVillageFastTravelUnlocked(state, ft.villageKey);
+    const btn = document.createElement("button");
+    btn.className = "ft-btn" + (unlocked ? "" : " locked");
+    btn.style.opacity = unlocked ? "1" : "0.72";
+    btn.textContent = unlocked ? `✓ ${ft.label}` : `🔒 ${ft.label} (Touch Shrine to Unlock)`;
+    btn.addEventListener("click", () => {
+      if (!unlocked) {
+        const sr = VILLAGE_SHRINES.find((s) => s.villageKey === ft.villageKey);
+        if (sr) {
+          state.waypoint = { wx: sr.wx, wz: sr.wz };
+          autoSave();
+          renderMiniMap();
+          toast(`🔒 Hike to ${sr.name} to unlock Fast Travel! (♠ Waypoint set)`);
+        }
+        return;
+      }
+      const [wx, wz] = toWorld(ft.dx, ft.dz);
+      player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4; player.vy = 0; player.onGround = true; player.yaw = ft.yaw;
+      closePauseMenu();
+      toast(`Fast-traveled: ${ft.label}`);
+    });
+    fastTravelList.appendChild(btn);
   });
-  fastTravelList.appendChild(btn);
-});
+}
+renderFastTravelList();
 
 function renderMissionsTab() {
   const coreDone = state.completedMissions.filter((id) => !id.startsWith("fin_")).length;
@@ -3861,6 +4084,18 @@ function renderMissionsTab() {
 function renderContactsTab() {
   const alignInfo = getAlignmentInfo(state.alignment);
   const pct = ((state.alignment + 100) / 200) * 100;
+  const regionChips = [
+    ["oakhaven", "Oakhaven"], ["canopy", "Canopy"], ["sunreach", "Sunreach"], ["mirehollow", "Mirehollow"], ["frostspire", "Frostspire"],
+  ].map(([k, lbl]) => {
+    const ft = isVillageFastTravelUnlocked(state, k);
+    const hot = isVillageHot(state, k);
+    const rec = (state.recommendedVillages || []).includes(k);
+    const jobsLeft = Math.max(0, VILLAGE_SIDE_JOB_CAP - (state.villageSideJobsDone?.[k] || 0));
+    const status = hot ? `<span style="color:#ff7878;">☠ HUNTING YOU</span>` : rec ? `<span style="color:#7dffb0;">★ RECOMMENDED</span>` : `${jobsLeft} side-jobs left`;
+    return `<div style="background:rgba(16,24,42,0.85);border:1px solid ${hot ? "#ff6868" : rec ? "#58f2b0" : "rgba(180,200,230,0.28)"};border-radius:6px;padding:6px 9px;font-size:12px;">
+      <strong style="color:#ffe49c;">${ft ? "✦" : "🔒"} ${lbl}</strong><br>${status}
+    </div>`;
+  }).join("");
   factionsPanel.innerHTML = `
     <div class="align-meter-box">
       <div class="faction-top">
@@ -3870,11 +4105,12 @@ function renderContactsTab() {
       <div class="align-bar-track">
         <div class="align-marker" style="left:${pct.toFixed(1)}%;"></div>
       </div>
-      <div style="display:flex;justify-content:space-between;font-size:12px;color:#9eb0c7;">
+      <div style="display:flex;justify-content:space-between;font-size:12px;color:#9eb0c7;margin-bottom:8px;">
         <span style="color:#ff7878;">-100 Notorious Villain (Towns Attack on Sight!)</span>
         <span>0 Freelance</span>
         <span style="color:#7dffb0;">+100 Folk Hero</span>
       </div>
+      <div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;">${regionChips}</div>
     </div>`;
 
   contactsGrid.innerHTML = "";
@@ -4060,7 +4296,7 @@ function switchPauseTab(tab) {
     const el = document.getElementById(`pane-${t}`);
     if (el) el.classList.toggle("hidden", t !== tab);
   }
-  if (tab === "map") renderMiniMap();
+  if (tab === "map") { renderMiniMap(); renderFastTravelList(); }
   if (tab === "missions") renderMissionsTab();
   if (tab === "contacts") renderContactsTab();
   if (tab === "pack") renderPackTab();
@@ -4136,6 +4372,10 @@ canvas.addEventListener("mousedown", (e) => {
   }
   if (portalWarp && portalWarp.t > 0.6) {
     finishPortalWarp();
+    return;
+  }
+  if (fieldPayoffSeq) {
+    finishFieldPayoffRunner();
     return;
   }
   if (isUiBlocking()) return;
@@ -4231,6 +4471,10 @@ window.addEventListener("keydown", (e) => {
     if ((k === " " || k === "enter" || k === "escape") && portalWarp.t > 0.4) finishPortalWarp();
     return;
   }
+  if (fieldPayoffSeq) {
+    if (k === " " || k === "enter" || k === "escape") finishFieldPayoffRunner();
+    return;
+  }
   if (tutorialOpen || shopOpen || betaModalOpen || introSeq) return;
   if (dialogueOpen) {
     if (k === "escape") { closeDialogue(); return; }
@@ -4284,6 +4528,10 @@ window.addEventListener("keyup", (e) => {
 let telescopeFov = 24;
 let currentFov = settings.fov;
 window.addEventListener("wheel", (e) => {
+  if (fieldPayoffSeq) {
+    finishFieldPayoffRunner();
+    return;
+  }
   if (isUiBlocking()) return;
   if (keys[settings.keys.zoom]) {
     telescopeFov = Math.max(10, Math.min(48, telescopeFov + (e.deltaY > 0 ? 3 : -3)));
@@ -4376,8 +4624,7 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
         const left = combat.treeTargets.filter((x) => x.missionId === t.missionId && !x.hit).length;
         if (left === 0) {
           if (state.dynamicMission?.id === t.missionId) {
-            state.dynamicMission.ready = true;
-            toast(`All targets shot! Return to ${state.dynamicMission.giverName} for ${state.dynamicMission.reward} Coin.`);
+            startFieldPayoffRunner(state.dynamicMission, true);
           } else markMissionObjectiveReady(t.missionId);
         } else {
           toast(`Nice shot! ${left} target${left > 1 ? "s" : ""} remaining.`);
@@ -5196,7 +5443,11 @@ function frame(now) {
     const w = window.innerWidth, h = window.innerHeight;
     const liveIds = new Set();
     const projTag = (id, wx, wy, wz, text, cls) => {
-      if (isUiBlocking()) return;
+      if (fieldPayoffSeq) {
+    finishFieldPayoffRunner();
+    return;
+  }
+  if (isUiBlocking()) return;
       const vClip = mulMat4Vec4(cProj, mulMat4Vec4(cView, [wx, wy, wz, 1]));
       if (vClip[3] <= 0.2) return;
       const nx = vClip[0] / vClip[3], ny = vClip[1] / vClip[3];
@@ -5339,6 +5590,30 @@ function frame(now) {
         titleRevealOverlay.classList.remove("visible");
       }
       if (t >= introSeq.duration) finishTitleRevealCutscene();
+    }
+  }
+
+  // Update Field Completion Runner (sprints up out of frame & pays you right on-site!)
+  if (fieldPayoffSeq) {
+    fieldPayoffSeq.t += rawDt;
+    const rn = fieldPayoffSeq.runner;
+    const dx = fieldPayoffSeq.stopX - rn.wx, dz = fieldPayoffSeq.stopZ - rn.wz;
+    const dist = Math.hypot(dx, dz);
+    const lookYaw = Math.atan2(-(rn.wx - player.x), -(rn.wz - player.z));
+    let dYaw = ((lookYaw - player.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+    player.yaw += dYaw * Math.min(1, rawDt * 4.5);
+    player.pitch += (-0.04 - player.pitch) * Math.min(1, rawDt * 4.5);
+    if (dist > 1.2 && fieldPayoffSeq.t < 2.6) {
+      const step = Math.min(dist, 12.2 * rawDt);
+      rn.wx += (dx / dist) * step;
+      rn.wz += (dz / dist) * step;
+      rn.wy = getHeight(rn.wx, rn.wz);
+      rn.yaw = Math.atan2(dx, dz);
+      rn.walkPhase += rawDt * 16;
+      fieldPayoffSeq.stepAcc += rawDt;
+      if (fieldPayoffSeq.stepAcc >= 0.24) { fieldPayoffSeq.stepAcc = 0; SoundFX.footstep(true, false); }
+    } else {
+      finishFieldPayoffRunner();
     }
   }
 
@@ -5551,14 +5826,22 @@ function frame(now) {
         <div>Raider Camps Marked: <strong>${done} / ${activeScouts.length}</strong> (Hold Z &amp; aim at glowing banners)</div>`;
     } else if (state.trackedMission && state.activeMissions.includes(state.trackedMission)) {
       const tm = getMissionById(state.trackedMission);
-      const tLeft = combat.treeTargets.filter((t) => t.missionId === state.trackedMission && !t.hit).length;
-      const eLeft = combat.entities.filter((e) => e.missionId === state.trackedMission && e.state !== "dead").length;
-      const dObj = combat.deliverPoints.find((d) => d.missionId === state.trackedMission);
-      if (tLeft > 0 || eLeft > 0 || dObj) {
+      if (tm?.type === "shrines") {
+        const doneS = (state.unlockedShrines || []).length;
         missionStatusBox.classList.remove("hidden");
-        missionStatusBox.innerHTML = `<div class="ms-title">🏹 ${tm?.title.toUpperCase() || "MISSION"}</div>
-          <div>${tLeft > 0 ? `LOOK UP! Hanging Targets Left: <strong>${tLeft}</strong>` : dObj ? `${dObj.kind === "find" ? "Find" : "Deliver to"}: <strong>${dObj.label} [E]</strong>` : `Targets Remaining: <strong>${eLeft}</strong>`}</div>`;
-      } else missionStatusBox.classList.add("hidden");
+        missionStatusBox.innerHTML = `<div class="ms-title">✦ SHRINES OF THE FIVE HEARTHS</div>
+          <div>Sanctuary Shrines Attuned: <strong>${doneS} / 5</strong> (Follow ★ on Compass)</div>
+          <div class="ms-bar-track"><div class="ms-bar-fill" style="width:${Math.round((doneS / 5) * 100)}%;background:#52e4ff;"></div></div>`;
+      } else {
+        const tLeft = combat.treeTargets.filter((t) => t.missionId === state.trackedMission && !t.hit).length;
+        const eLeft = combat.entities.filter((e) => e.missionId === state.trackedMission && e.state !== "dead").length;
+        const dObj = combat.deliverPoints.find((d) => d.missionId === state.trackedMission);
+        if (tLeft > 0 || eLeft > 0 || dObj) {
+          missionStatusBox.classList.remove("hidden");
+          missionStatusBox.innerHTML = `<div class="ms-title">🏹 ${tm?.title.toUpperCase() || "MISSION"}</div>
+            <div>${tLeft > 0 ? `LOOK UP! Hanging Targets Left: <strong>${tLeft}</strong>` : dObj ? `${dObj.kind === "find" ? "Find" : "Deliver to"}: <strong>${dObj.label} [E]</strong>` : `Targets Remaining: <strong>${eLeft}</strong>`}</div>`;
+        } else missionStatusBox.classList.add("hidden");
+      }
     } else {
       missionStatusBox.classList.add("hidden");
     }
@@ -5726,7 +6009,7 @@ function frame(now) {
   for (const npc of NPC_WORLD) {
     if (state.deadNpcs.includes(npc.id) || npc.knockedOutTimer > 0) continue;
     if (npc.id === "hal" && state.tutorialStep < 4) continue;
-    const isFighting = npc.provoked || (!npc.isShop && npc.alignment !== "evil" && (isTownsHostile(state) || hostileVillages.has(npc.villageKey)));
+    const isFighting = npc.provoked || (!npc.isShop && npc.alignment !== "evil" && (isTownsHostile(state) || hostileVillages.has(npc.villageKey) || isVillageHot(state, npc.villageKey)));
     if (canMove && !isFighting) updateWanderer(npc, worldDt, dialogueOpen && activeDialogNpc?.id === npc.id);
     if (Math.hypot(camX - npc.wx, camZ - npc.wz) < 190) {
       const mesh = GLB_CACHE[npc.model];
@@ -5752,10 +6035,21 @@ function frame(now) {
     }
   }
 
+  // Field Payoff Runner (3D sprinting client/courier delivering your Coin right in the wilds!)
+  if (fieldPayoffSeq) {
+    const rn = fieldPayoffSeq.runner;
+    const mesh = GLB_CACHE[rn.model];
+    const runBob = Math.abs(Math.sin(rn.walkPhase)) * 0.22;
+    const runTilt = Math.sin(rn.walkPhase) * 0.10;
+    if (mesh) glbQueue.push({ mesh, mat: mat4Character(rn.wx, rn.wy + runBob, rn.wz, rn.yaw, 1, 1, 1, runTilt) });
+    else dyn.addBox(rn.wx, rn.wy + 1.3 + runBob, rn.wz, 0.9, 2.5, 0.9, [0.35, 0.72, 0.92]);
+    dyn.addPyramid(rn.wx, rn.wy + 3.4 + runBob, rn.wz, 0.42, 0.85, 4, [1.0, 0.88, 0.28], 1.7);
+  }
+
   // Background Villagers (show weapon & red diamond when village is fighting back!)
   for (const bg of BACKGROUND_NPCS) {
     if (bg.dead) continue;
-    const isFighting = bg.provoked || isTownsHostile(state) || hostileVillages.has(bg.villageKey);
+    const isFighting = bg.provoked || isTownsHostile(state) || hostileVillages.has(bg.villageKey) || isVillageHot(state, bg.villageKey);
     if (canMove && !isFighting) updateWanderer(bg, worldDt, false);
     if (Math.hypot(camX - bg.wx, camZ - bg.wz) < 155) {
       const mesh = GLB_CACHE[bg.model];
@@ -5962,7 +6256,7 @@ function frame(now) {
     if (vClip[3] <= 0.2) { el.style.display = "none"; continue; }
     const nx = vClip[0] / vClip[3], ny = vClip[1] / vClip[3];
     if (nx < -1 || nx > 1 || ny < -1 || ny > 1) { el.style.display = "none"; continue; }
-    const isFighting = npc.provoked || (!npc.isShop && npc.alignment !== "evil" && (isTownsHostile(state) || hostileVillages.has(npc.villageKey)));
+    const isFighting = npc.provoked || (!npc.isShop && npc.alignment !== "evil" && (isTownsHostile(state) || hostileVillages.has(npc.villageKey) || isVillageHot(state, npc.villageKey)));
     if (isFighting) {
       const pct = Math.max(0, Math.min(100, (npc.hp / npc.maxHp) * 100));
       el.className = "npc-tag enemy-tag hostile";

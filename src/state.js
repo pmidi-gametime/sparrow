@@ -3,6 +3,8 @@ export const SAVE_VERSION = 1;
 const SLOT_PREFIX = "sparrow_save_slot_";
 
 export const POINT_OF_NO_RETURN_COUNT = 10; // ~3/4 of the core campaign triggers the Good vs Evil Crossroads
+export const VILLAGE_SIDE_JOB_CAP = 2;      // Max background villager side-jobs per village before money dries up
+export const VILLAGE_HEAT_HOSTILE = 25;     // Regional heat threshold that turns a village hostile locally
 
 export function createDefaultState(slot = 1) {
   return {
@@ -47,6 +49,11 @@ export function createDefaultState(slot = 1) {
     dynamicCompleted: 0,
     npcNotes: {},
     discoveredVillages: ["oakhaven"],
+    unlockedShrines: [],          // Sanctuary Shrine IDs touched (unlocks Fast Travel to each biome!)
+    villageSideJobsDone: {},      // { oakhaven: 2, ... } — capped at VILLAGE_SIDE_JOB_CAP per village
+    villageHeat: {},              // { oakhaven: 25, ... } — Evil contracts/violence raise local village heat
+    villageGoodDone: {},          // { oakhaven: 2, ... } — Good deeds earn Village Letters of Recommendation
+    recommendedVillages: [],      // Villages where Sparrow earned a Letter of Recommendation
     waypoint: null,
     endingReached: null,    // null | "good" | "evil"
     stats: {
@@ -85,6 +92,11 @@ export function migrateSave(raw, slot = 1) {
     failedMissions: Array.isArray(raw.failedMissions) ? raw.failedMissions : [],
     npcNotes: { ...(raw.npcNotes || {}) },
     discoveredVillages: Array.isArray(raw.discoveredVillages) ? raw.discoveredVillages : ["oakhaven"],
+    unlockedShrines: Array.isArray(raw.unlockedShrines) ? raw.unlockedShrines : [],
+    villageSideJobsDone: { ...(raw.villageSideJobsDone || {}) },
+    villageHeat: { ...(raw.villageHeat || {}) },
+    villageGoodDone: { ...(raw.villageGoodDone || {}) },
+    recommendedVillages: Array.isArray(raw.recommendedVillages) ? raw.recommendedVillages : [],
     stats: { ...base.stats, ...(raw.stats || {}) },
   };
 }
@@ -123,6 +135,17 @@ export function getAlignmentInfo(alignment) {
 
 export function isTownsHostile(state) {
   return state.alignment <= -65;
+}
+
+export function isVillageHot(state, villageKey) {
+  if (!villageKey) return false;
+  return (state?.villageHeat?.[villageKey] || 0) >= VILLAGE_HEAT_HOSTILE;
+}
+
+export function isVillageFastTravelUnlocked(state, villageKey) {
+  if (!villageKey || villageKey === "oakhaven" || villageKey === "conduit") return true;
+  const shrineId = `shrine_${villageKey}`;
+  return (state?.unlockedShrines || []).includes(shrineId);
 }
 
 export function isGoodNpcRefusing(state, npc) {
