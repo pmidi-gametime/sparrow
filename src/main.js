@@ -13,7 +13,7 @@ import {
 import {
   createDemonBossSession, updateDemonBossSession, buildDemonBossMeshes,
 } from "./demonBoss.js?v=21";
-import { loadGlbMesh } from "./glbLoader.js?v=47";
+import { loadGlbMesh } from "./glbLoader.js?v=48";
 import { renderArcheryShopModal } from "./shopUI.js?v=22";
 import {
   createCombatState, buildBowViewmodel, addAnimalMesh, addTreeTargetMesh,

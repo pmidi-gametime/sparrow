@@ -242,8 +242,11 @@ function deformStaticLimbs(basePos, baseNorm, targetHeight, useZLat, poseKind, p
       }
     }
     // 2. Arms — Swinging opposite legs in stride, or lunging forward in attack/aim!
-    else if (absLat > shLat && y >= 0.28 * targetHeight && y <= shY + 0.06 * targetHeight) {
-      const aBlend = Math.min(1, (absLat - shLat) / (0.045 * targetHeight));
+    // Blend by vertical drop below shoulder (with tight lateral edge) so sleeves, forearms & hands move as one rigid unit!
+    else if (absLat > shLat && y >= 0.28 * targetHeight && y <= shY + 0.05 * targetHeight) {
+      const latMask = Math.min(1, (absLat - shLat) / (0.018 * targetHeight));
+      const dropMask = Math.min(1, Math.max(0.15, (shY + 0.03 * targetHeight - y) / (0.12 * targetHeight)));
+      const aBlend = latMask * dropMask;
       let ang = 0;
       if (poseKind === "attack" || poseKind === "aim") {
         ang = (signLat > 0 ? rightArmPitch : leftArmPitch) * aBlend;
