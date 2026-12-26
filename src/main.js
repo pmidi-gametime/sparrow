@@ -5,20 +5,20 @@ import {
   isUpgradeLocked, POINT_OF_NO_RETURN_COUNT,
   VILLAGE_SIDE_JOB_CAP, VILLAGE_HEAT_HOSTILE, isVillageHot, isVillageFastTravelUnlocked,
   hasClearedAllConduitWaves, getMissingWaveUpgrades, applyPlayerDamageWithShield,
-} from "./state.js";
+} from "./state.js?v=20";
 import {
   CONDUIT_WAVES, ETHEREAL_REALMS, ALL_15_UPGRADES, getWaveDef,
   createConduitSession, updateConduitSession, buildConduitSceneMeshes,
-} from "./conduitWaves.js";
+} from "./conduitWaves.js?v=20";
 import {
   createDemonBossSession, updateDemonBossSession, buildDemonBossMeshes,
-} from "./demonBoss.js";
+} from "./demonBoss.js?v=20";
 import { loadGlbMesh } from "./glbLoader.js?v=45";
-import { renderArcheryShopModal } from "./shopUI.js";
+import { renderArcheryShopModal } from "./shopUI.js?v=20";
 import {
   createCombatState, buildBowViewmodel, addAnimalMesh, addTreeTargetMesh,
   addArrowMesh, addNpcWeaponMesh, segmentHitsSphere, makeEnemyEntity,
-} from "./combat.js";
+} from "./combat.js?v=20";
 
 const canvas = document.getElementById("glCanvas");
 canvas.tabIndex = 0;
