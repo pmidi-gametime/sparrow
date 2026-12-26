@@ -40,6 +40,11 @@ export function createCombatState() {
     covenChoices: [],  // Active wandering-good-NPC vs evil-coven betrayal dilemmas!
     investigations: [],// Active multi-lead investigation chains!
     ambushes: [],      // Active patient sniper ambush wait zones!
+    ropeRescues: [],   // Active rope-cut hostage trick-shot rescues!
+    nightSignals: [],  // Active night-only blue lantern smuggler chains!
+    sabotages: [],     // Active bloodless wagon wheel/lantern sabotage targets!
+    birdCouriers: [],  // Active fast-flying Golden Message-Hawk intercepts!
+    villageSieges: [], // Active 3-wave village gate siege defenses!
     popups: [],        // Floating world-space damage numbers
   };
 }
@@ -374,8 +379,10 @@ export function makeEnemyEntity(id, opts) {
     height = 2.6, hitRadius = 1.05, headY = 2.2, headRadius = 0.52,
     coinDrop = 0, meatDrop = 0, isBoss = false, isHostileVillager = false,
     protectMissionId = null, escortMissionId = null,
+    ...extra
   } = opts;
   return {
+    ...extra,
     id, kind, name, wx, wy, wz,
     homeX: wx, homeZ: wz,
     targetX: wx, targetZ: wz,

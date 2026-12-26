@@ -367,5 +367,70 @@
     "isShop": false,
     "missionId": "ambush_courier",
     "bio": "Hires patient snipers to stake out mountain passes and intercept rival mercenaries passing through—pure business, no politics."
+  },
+  {
+    "id": "garrick_wood",
+    "name": "Woodsman Garrick",
+    "village": "Mirehollow",
+    "role": "Timber Guide",
+    "model": "farmer",
+    "dx": 88,
+    "dz": -12,
+    "alignment": "good",
+    "isShop": false,
+    "missionId": "rope_rescue",
+    "bio": "Desperate to rescue his trapped brother dangling in a bandit cage above the bog—a single well-placed arrow through the rope could free him."
+  },
+  {
+    "id": "orin_watch",
+    "name": "Watchman Orin",
+    "village": "Oakhaven",
+    "role": "Night Lantern Scout",
+    "model": "soldier",
+    "dx": 12,
+    "dz": 96,
+    "alignment": "good",
+    "isShop": false,
+    "missionId": "night_smugglers",
+    "bio": "Monitors blue smuggler signal-lanterns that only blink in the Oakhaven woods after nightfall."
+  },
+  {
+    "id": "hollis_guild",
+    "name": "Guildmaster Hollis",
+    "village": "Sunreach",
+    "role": "Rival Caravan Broker",
+    "model": "pm_wizard",
+    "dx": -106,
+    "dz": -6,
+    "alignment": "neutral",
+    "isShop": false,
+    "missionId": "sabotage_wheel",
+    "bio": "Pays discreet marksmen for bloodless sabotage—shatter a rival wagon's wheel spoke and lantern without harming a single guard."
+  },
+  {
+    "id": "lyra_falcon",
+    "name": "Falconer Lyra",
+    "village": "Verdant Canopy",
+    "role": "Sky-Tracker",
+    "model": "mask_woman",
+    "dx": 92,
+    "dz": 94,
+    "alignment": "neutral",
+    "isShop": false,
+    "missionId": "hawk_intercept",
+    "bio": "Tracks high-flying message-hawks crossing the valley and pays top coin to intercept a rival courier bird mid-flight."
+  },
+  {
+    "id": "borin_gate",
+    "name": "Sergeant Borin",
+    "village": "Frostspire",
+    "role": "Gate Defender",
+    "model": "viking",
+    "dx": 12,
+    "dz": -114,
+    "alignment": "good",
+    "isShop": false,
+    "missionId": "village_siege",
+    "bio": "Commands Frostspire's town gate militia and needs a sharp bowman to stand alongside the villagers against an incoming 3-wave raid."
   }
 ]

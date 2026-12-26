@@ -5,20 +5,20 @@ import {
   isUpgradeLocked, POINT_OF_NO_RETURN_COUNT,
   VILLAGE_SIDE_JOB_CAP, VILLAGE_HEAT_HOSTILE, isVillageHot, isVillageWary, isVillageExiled, isVillageFastTravelUnlocked,
   hasClearedAllConduitWaves, getMissingWaveUpgrades, applyPlayerDamageWithShield,
-} from "./state.js?v=23";
+} from "./state.js?v=24";
 import {
   CONDUIT_WAVES, ETHEREAL_REALMS, ALL_15_UPGRADES, getWaveDef,
   createConduitSession, updateConduitSession, buildConduitSceneMeshes,
 } from "./conduitWaves.js?v=21";
 import {
   createDemonBossSession, updateDemonBossSession, buildDemonBossMeshes,
-} from "./demonBoss.js?v=20";
+} from "./demonBoss.js?v=21";
 import { loadGlbMesh } from "./glbLoader.js?v=45";
 import { renderArcheryShopModal } from "./shopUI.js?v=22";
 import {
   createCombatState, buildBowViewmodel, addAnimalMesh, addTreeTargetMesh,
   addArrowMesh, addNpcWeaponMesh, segmentHitsSphere, makeEnemyEntity,
-} from "./combat.js?v=23";
+} from "./combat.js?v=24";
 
 const canvas = document.getElementById("glCanvas");
 canvas.tabIndex = 0;
@@ -32,8 +32,8 @@ if (!gl) {
 // Load Sparrow Data (cache-busted so browsers always get fresh NPCs, Covens, Missions & Prices)
 const [UPGRADES, NPCS, MISSIONS] = await Promise.all([
   fetch("./data/upgrades.json?v=24").then((r) => r.json()),
-  fetch("./data/npcs.json?v=25").then((r) => r.json()),
-  fetch("./data/missions.json?v=25").then((r) => r.json()),
+  fetch("./data/npcs.json?v=26").then((r) => r.json()),
+  fetch("./data/missions.json?v=27").then((r) => r.json()),
 ]);
 
 let state = createDefaultState(1);
@@ -963,7 +963,7 @@ function buildWorldMesh() {
     const ang = hash2(i, 13) * Math.PI * 2;
     const rad = Math.pow(hash2(i, 37), 0.7) * 26;
     const dx = c[0] + Math.cos(ang) * rad, dz = c[1] + Math.sin(ang) * rad;
-    if ((dx > 34 && dz > 16) || (dx > 38 && dz < 32) || dx < -68) continue;
+    if ((dx > 34 && dz > 16) || (dx > 38 && dz < 32) || dx < -64) continue;
     if (Math.hypot(dx, dz) < 33 || Math.hypot(dx + 38, dz - 92) < 14 || Math.hypot(dx, dz - 108) < 14 || ringRoadDistD(dx, dz) < 5.4) continue;
     const [wx, wz] = toWorld(dx, dz);
     const wy = getHeight(wx, wz);
@@ -1369,9 +1369,9 @@ function normVillage(v) {
 }
 
 function getWeaponForNamedNpc(n) {
-  if (n.isShop || ["hal", "freya", "scout_tor", "nadia", "shade", "sable_bog", "rowan_archer", "gideon_ranger"].includes(n.id)) return "bow";
-  if (["kael", "finn", "carter", "corvus", "vex", "malakor", "silus_broker"].includes(n.id)) return "sword";
-  if (["maren", "vespera", "yara", "zahir", "lina", "tamsin"].includes(n.id)) return "staff";
+  if (n.isShop || ["hal", "freya", "scout_tor", "nadia", "shade", "sable_bog", "rowan_archer", "gideon_ranger", "lyra_falcon"].includes(n.id)) return "bow";
+  if (["kael", "finn", "carter", "corvus", "vex", "malakor", "silus_broker", "orin_watch", "borin_gate"].includes(n.id)) return "sword";
+  if (["maren", "vespera", "yara", "zahir", "lina", "tamsin", "hollis_guild"].includes(n.id)) return "staff";
   return "fists";
 }
 
@@ -1494,6 +1494,35 @@ const OUTLAW_COVENS = [
   return { ...c, wx, wy: getHeight(wx, wz), wz };
 });
 
+// 4 Outer-Map Lost Children (far edges of the map away from villages -> escort home to a DIFFERENT biome!)
+const LOST_CHILDREN = [
+  { id: "child_pip", name: "Little Pip", model: "adventurer", dx: -104, dz: -112, homeVillageKey: "oakhaven", homeVillage: "Oakhaven", parentName: "Mother Clara", parentModel: "farmer", parentDx: 6, parentDz: 86, reward: 140 },
+  { id: "child_maya", name: "Young Maya", model: "mask_woman", dx: -134, dz: 78, homeVillageKey: "canopy", homeVillage: "Verdant Canopy", parentName: "Father Orson", parentModel: "soldier", parentDx: 108, parentDz: 96, reward: 150 },
+  { id: "child_tomas", name: "Little Tomas", model: "hooded_adventurer", dx: 128, dz: -114, homeVillageKey: "sunreach", homeVillage: "Sunreach", parentName: "Mother Leila", parentModel: "adventurer", parentDx: -108, parentDz: -16, reward: 155 },
+  { id: "child_wren", name: "Young Wren", model: "farmer", dx: 136, dz: 118, homeVillageKey: "frostspire", homeVillage: "Frostspire", parentName: "Father Haldor", parentModel: "viking", parentDx: 4, parentDz: -112, reward: 155 },
+].map((c) => {
+  const [wx, wz] = toWorld(c.dx, c.dz);
+  const [pwx, pwz] = toWorld(c.parentDx, c.parentDz);
+  return {
+    ...c,
+    homeX: wx, homeZ: wz,
+    wx, wy: getHeight(wx, wz), wz,
+    yaw: 0, walkPhase: 0,
+    parentWx: pwx, parentWy: getHeight(pwx, pwz), parentWz: pwz,
+  };
+});
+
+// 12 Desolate-Area Wild Gold Nuggets (far edges & rocky wilds -> exchange at random NPC in closest village!)
+const GOLD_NUGGET_VALUE = 65;
+const GOLD_NUGGETS = [
+  [-132, -88], [-138, 34], [-118, 114], [-58, 134],
+  [48, 136], [134, 62], [138, -28], [132, -88],
+  [76, -132], [-48, -134], [118, 132], [-128, -52],
+].map(([dx, dz], i) => {
+  const [wx, wz] = toWorld(dx, dz);
+  return { id: `gold_nugget_${i}`, dx, dz, wx, wy: getHeight(wx, wz), wz, phase: i * 0.9 };
+});
+
 const VILLAGES = [
   { id: "oakhaven", name: "Oakhaven Village", dx: 0, dz: 84, safeForEvil: false },
   { id: "frostspire", name: "Frostspire Keep", dx: 0, dz: -116, safeForEvil: false },
@@ -1523,12 +1552,79 @@ function getContainingVillageKey(wx, wz) {
 
 function isVillageDefendingAnimal(vKey) {
   if (!vKey) return false;
+  if (combat.villageSieges.some((s) => s.villageKey === vKey && !s.done)) return true;
   return villageAnimalTargets.has(vKey) || (villageAnimalGrace.get(vKey) || 0) > 0;
+}
+
+function assignClosestVillageGoldDealer(wx, wz) {
+  let bestV = VILLAGES[0], bestD = Infinity;
+  for (const v of VILLAGES) {
+    if (v.safeForEvil || isVillageExiled(state, v.id)) continue;
+    const d = Math.hypot(wx - v.wx, wz - v.wz);
+    if (d < bestD) { bestD = d; bestV = v; }
+  }
+  const pool = [];
+  for (const n of NPC_WORLD) {
+    if (!n.isShop && n.alignment !== "evil" && n.villageKey === bestV.id && !state.deadNpcs.includes(n.id)) {
+      pool.push({ npcId: n.id, npcName: n.name, village: bestV.name, villageKey: bestV.id, isVillager: false });
+    }
+  }
+  for (const bg of BACKGROUND_NPCS) {
+    if (!bg.dead && bg.villageKey === bestV.id) {
+      pool.push({ npcId: bg.id, npcName: bg.name, village: bestV.name, villageKey: bestV.id, isVillager: true });
+    }
+  }
+  if (!pool.length) return null;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+function getGoldExchangeTargetPos() {
+  const gx = state?.goldExchange;
+  if (!gx || !(state.player.goldNuggets > 0)) return null;
+  if (gx.isVillager) {
+    const bg = BACKGROUND_NPCS.find((b) => b.id === gx.npcId && !b.dead);
+    return bg ? { wx: bg.wx, wy: bg.wy, wz: bg.wz, name: bg.name, village: gx.village } : null;
+  }
+  const n = NPC_WORLD.find((x) => x.id === gx.npcId && !state.deadNpcs.includes(x.id));
+  return n ? { wx: n.wx, wy: n.wy, wz: n.wz, name: n.name, village: gx.village } : null;
+}
+
+function completeGoldExchange(npcName) {
+  const count = state.player.goldNuggets || 0;
+  if (count <= 0) return;
+  const payout = count * GOLD_NUGGET_VALUE;
+  state.player.goldNuggets = 0;
+  state.goldExchange = null;
+  state.player.coins += payout;
+  state.stats.coinsEarned += payout;
+  SoundFX.chime(760, 0.3);
+  autoSave();
+  showMissionCompletePopup({
+    eyebrow: "✨ WILD GOLD EXCHANGED",
+    title: `Sold ${count} Wild Gold Nugget${count > 1 ? "s" : ""}`,
+    reward: payout,
+    conclusion: `${npcName} weighs your raw wilderness gold on a brass scale and counts out <strong>${payout} Coin</strong> (${GOLD_NUGGET_VALUE} Coin per nugget). Keep exploring the desolate edges of the Ring for more nuggets!`,
+    badges: [{ cls: "coin", text: `✨ ${count} Nugget${count > 1 ? "s" : ""} Exchanged` }],
+    theme: "mc-complete",
+  });
+}
+
+function isDuelActive() {
+  return combat.duels.some((d) => d.turn !== "done");
+}
+
+function getMissingMissionUpgrades(m) {
+  if (!m || !Array.isArray(m.requiredUpgrades) || !m.requiredUpgrades.length) return [];
+  const owned = new Set(state?.upgrades || []);
+  return m.requiredUpgrades.filter((id) => !owned.has(id));
 }
 
 function isFriendlyNpcImmuneToPlayer(ent, mode) {
   if (mode !== "named" && mode !== "villager" && mode !== true) return false;
-  if (!ent || ent.alignment === "evil") return false;
+  if (!ent) return false;
+  // During a target-shooting duel, ALL NPCs/villagers are 100% immune to stray shots (no damage, no retaliation!)
+  if (isDuelActive()) return true;
+  if (ent.alignment === "evil") return false;
   const vKey = ent.villageKey || getContainingVillageKey(ent.wx, ent.wz);
   if (!vKey) return false;
   if (ent.provoked || isTownsHostile(state) || hostileVillages.has(vKey) || isVillageHot(state, vKey)) return false;
@@ -1618,6 +1714,7 @@ const [tutStartX, tutStartZ] = toWorld(58, 100);
 const player = {
   x: tutStartX, z: tutStartZ, y: getHeight(tutStartX, tutStartZ) + 2.4,
   vy: 0, onGround: true, yaw: 0.35, pitch: -0.02, bob: 0,
+  moveSpeed: 0,
   isNight: false, dayLight: 1.0, cycleSec: 90,
   respawnInvuln: 0,
 };
@@ -2227,6 +2324,11 @@ function clearMissionSpawns(missionId) {
   combat.covenChoices = combat.covenChoices.filter((c) => c.missionId !== missionId);
   combat.investigations = combat.investigations.filter((inv) => inv.missionId !== missionId);
   combat.ambushes = combat.ambushes.filter((a) => a.missionId !== missionId);
+  combat.ropeRescues = combat.ropeRescues.filter((r) => r.missionId !== missionId);
+  combat.nightSignals = combat.nightSignals.filter((ns) => ns.missionId !== missionId);
+  combat.sabotages = combat.sabotages.filter((sb) => sb.missionId !== missionId);
+  combat.birdCouriers = combat.birdCouriers.filter((bc) => bc.missionId !== missionId);
+  combat.villageSieges = combat.villageSieges.filter((vs) => vs.missionId !== missionId);
 }
 
 function hasLiveSpawnsForMission(missionId) {
@@ -2240,7 +2342,12 @@ function hasLiveSpawnsForMission(missionId) {
     combat.duels.some((d) => d.missionId === missionId) ||
     combat.covenChoices.some((c) => c.missionId === missionId) ||
     combat.investigations.some((inv) => inv.missionId === missionId) ||
-    combat.ambushes.some((a) => a.missionId === missionId)
+    combat.ambushes.some((a) => a.missionId === missionId) ||
+    combat.ropeRescues.some((r) => r.missionId === missionId) ||
+    combat.nightSignals.some((ns) => ns.missionId === missionId) ||
+    combat.sabotages.some((sb) => sb.missionId === missionId) ||
+    combat.birdCouriers.some((bc) => bc.missionId === missionId) ||
+    combat.villageSieges.some((vs) => vs.missionId === missionId)
   );
 }
 
@@ -2266,6 +2373,12 @@ function spawnDynamicMissionObjects(dm) {
       });
     }
   } else if (dm.kind === "hunt") {
+    // Clear stray ambient wild animals near hunt zone so ONLY the mission animal is present!
+    for (const w of combat.entities) {
+      if (w.isWild && w.state !== "dead" && Math.hypot(w.wx - dm.tx, w.wz - dm.tz) < 75) {
+        w.state = "dead"; w.respawnTimer = 95;
+      }
+    }
     combat.entities.push(makeEnemyEntity(`${dm.id}_e_0`, {
       kind: "wolf", name: "Prowling Wolf", wx: dm.tx, wy: getHeight(dm.tx, dm.tz), wz: dm.tz,
       hp: 46, speed: 8.6, damage: 11, isAnimal: true, aggroRange: 28,
@@ -2284,6 +2397,14 @@ function spawnMissionWorldObjects(m) {
   const [tx, tz] = toWorld(m.targetDx, m.targetDz);
 
   if (m.type === "hunt" || m.type === "protect" || m.type === "assassinate" || m.type === "sniper_targets" || m.type === "moving_hunt" || m.type === "boss_finale") {
+    // Clear stray ambient wild animals near animal hunt packs so stray wildlife never confuses pack completion!
+    if (m.type === "hunt") {
+      for (const w of combat.entities) {
+        if (w.isWild && w.state !== "dead" && Math.hypot(w.wx - tx, w.wz - tz) < 82) {
+          w.state = "dead"; w.respawnTimer = 95;
+        }
+      }
+    }
     // For 'protect' missions, spawn the real innocent NPC being attacked (mission FAILS if they die!)
     if (m.type === "protect") {
       const py = getHeight(tx, tz);
@@ -2459,30 +2580,41 @@ function spawnMissionWorldObjects(m) {
       model: m.type === "find" ? "adventurer" : null,
     });
   } else if (m.type === "duel_shoot") {
-    // Side-by-side target shooting competition with matched bow setup!
+    // Dedicated wide-open Rural Archery Meadow (zero trees, zero villagers, unobstructed line of sight!)
+    // Distance & target size scale dynamically to Sparrow's equipped bow tier!
+    const bowStats = computeBowStats(state, UPGRADES);
+    const tierCfg = [
+      { dist: 24, radius: 1.35, swayAmp: 0.55, swayFreq: 1.05 }, // Tier 0: Homemade Willow Bow
+      { dist: 36, radius: 1.25, swayAmp: 0.85, swayFreq: 1.25 }, // Tier 1: Hunter's Ash Bow
+      { dist: 52, radius: 1.15, swayAmp: 1.15, swayFreq: 1.40 }, // Tier 2: Ranger's Recurve Bow
+      { dist: 70, radius: 1.05, swayAmp: 1.45, swayFreq: 1.55 }, // Tier 3: Composite Warbow
+      { dist: 90, radius: 1.00, swayAmp: 1.75, swayFreq: 1.65 }, // Tier 4: Sunfeather Greatbow ★
+    ][Math.min(4, Math.max(0, bowStats.bowTier || 0))];
     const rowan = NPC_WORLD.find((n) => n.id === m.giver);
-    const lx = rowan ? rowan.homeX : player.x;
-    const lz = rowan ? rowan.homeZ : player.z;
-    const dx = tx - lx, dz = tz - lz;
-    const len = Math.hypot(dx, dz) || 1;
-    const rightX = -dz / len, rightZ = dx / len;
-    const pSpotX = lx + rightX * 2.8;
-    const pSpotZ = lz + rightZ * 2.8;
-    const tgGround = getHeight(tx, tz);
-    if (rowan) {
-      rowan.wx = lx; rowan.wz = lz; rowan.wy = getHeight(lx, lz);
-      rowan.yaw = Math.atan2(tx - lx, tz - lz);
+    const [rangeX, rangeZ] = toWorld(-74, 108); // Open rural southwest meadow (zero trees, far from villages!)
+    const dirX = -1, dirZ = 0;                 // Aim straight west across wide open flat meadow!
+    const dtx = rangeX + dirX * tierCfg.dist;
+    const dtz = rangeZ + dirZ * tierCfg.dist;
+    const tgGround = getHeight(dtx, dtz);
+    // Clear any stray wild animals near the rural duel meadow
+    for (const w of combat.entities) {
+      if (w.isWild && w.state !== "dead" && Math.hypot(w.wx - rangeX, w.wz - rangeZ) < 110) {
+        w.state = "dead"; w.respawnTimer = 120;
+      }
     }
     combat.duels.push({
       missionId: m.id,
       npcId: m.giver,
       npcName: rowan ? rowan.name : "Rowan Quickdraw",
-      lineX: lx, lineZ: lz,
-      playerSpotX: pSpotX, playerSpotZ: pSpotZ,
-      targetX: tx, groundY: tgGround, targetY: tgGround + 4.8, targetZ: tz,
-      radius: 1.05,
-      swayAmp: 1.45,
-      swayFreq: 1.45,
+      returnPos: { x: player.x, z: player.z, yaw: player.yaw },
+      rowanHome: rowan ? { x: rowan.homeX, z: rowan.homeZ } : null,
+      lineX: rangeX, lineZ: rangeZ - 1.6,
+      playerSpotX: rangeX, playerSpotZ: rangeZ + 1.6,
+      targetX: dtx, groundY: tgGround, targetY: tgGround + 3.8, targetZ: dtz,
+      dist: tierCfg.dist,
+      radius: tierCfg.radius,
+      swayAmp: tierCfg.swayAmp,
+      swayFreq: tierCfg.swayFreq,
       phase: 0,
       turn: "approach", // "approach" -> "player" -> "player_flight" -> "npc_draw" -> "npc_flight" -> "done"
       round: 1,
@@ -2550,11 +2682,152 @@ function spawnMissionWorldObjects(m) {
       targetId: `${m.id}_amb_target`,
       warnedOut: false,
     });
+  } else if (m.type === "rope_cut") {
+    // The Rope-Cut Rescue: captive hanging in a bog cage guarded by 4 bandits — 1 precision arrow snaps the rope!
+    const gy = getHeight(tx, tz);
+    combat.ropeRescues.push({
+      missionId: m.id,
+      wx: tx, groundY: gy, wz: tz,
+      ropeX: tx, ropeY: gy + 5.7, ropeZ: tz,
+      ropeRadius: 0.95,
+      cut: false,
+    });
+    for (let i = 0; i < (m.count || 4); i++) {
+      const a = (i / (m.count || 4)) * Math.PI * 2 + 0.4;
+      const gx = tx + Math.cos(a) * 11, gz = tz + Math.sin(a) * 11;
+      combat.entities.push(makeEnemyEntity(`${m.id}_guard_${i}`, {
+        kind: "bandit", name: i % 2 ? "Bog Guard Archer" : "Marsh Bandit",
+        wx: gx, wy: getHeight(gx, gz), wz: gz,
+        missionId: null, // Don't have to kill them — cutting the rope frees the captive instantly!
+        ropeMissionId: m.id,
+        hp: 68, speed: 6.4, damage: 13, isArcher: i % 2 === 1,
+        attackRange: i % 2 === 1 ? 48 : 2.8, aggroRange: 34,
+        model: i % 2 ? "cloaked_assassin" : "manaos_soldier",
+      }));
+    }
+  } else if (m.type === "night_signal") {
+    // Night-Only Smuggler Signal: 4 blinking blue signal lanterns leading to 2 night smugglers!
+    const [ox, oz] = toWorld(-10, 86);
+    const lanterns = [];
+    for (let i = 0; i < 4; i++) {
+      const f = (i + 1) / 4;
+      const lx = ox + (tx - ox) * f + Math.sin(i * 1.9) * 12;
+      const lz = oz + (tz - oz) * f + Math.cos(i * 1.6) * 8;
+      lanterns.push({ wx: lx, wy: getHeight(lx, lz) + 3.4, wz: lz, phase: i * 1.3 });
+    }
+    combat.nightSignals.push({
+      missionId: m.id,
+      wx: tx, wy: getHeight(tx, tz), wz: tz,
+      lanterns,
+      smugglersSpawned: false,
+    });
+  } else if (m.type === "sabotage") {
+    // Silent Sabotage: parked rival supply wagon with 2 glowing targets (Wheel Spoke + Hanging Lantern) & 2 guards (DO NOT HURT!)
+    const gy = getHeight(tx, tz);
+    combat.sabotages.push({
+      missionId: m.id,
+      wx: tx, groundY: gy, wz: tz,
+      targets: [
+        { id: `${m.id}_wheel`, label: "Shoot Wagon Wheel Spoke", wx: tx + 1.9, wy: gy + 1.05, wz: tz + 1.6, radius: 0.92, hit: false },
+        { id: `${m.id}_lantern`, label: "Shoot Wagon Oil Lantern", wx: tx - 2.1, wy: gy + 3.35, wz: tz - 0.9, radius: 0.85, hit: false },
+      ],
+    });
+    for (let i = 0; i < 2; i++) {
+      const gx = tx + (i === 0 ? -9 : 9), gz = tz + (i === 0 ? 7 : -6);
+      combat.entities.push(makeEnemyEntity(`${m.id}_sabguard_${i}`, {
+        kind: "guard_target", name: "Wagon Guard (DO NOT HURT!)",
+        wx: gx, wy: getHeight(gx, gz), wz: gz,
+        missionId: null,
+        sabotageMissionId: m.id,
+        isSabotageGuard: true,
+        hp: 90, speed: 3.5, damage: 10, aggroRange: 0,
+        model: "soldier",
+      }));
+    }
+  } else if (m.type === "bird_courier") {
+    // Moving Bird-Courier Intercept: fast Golden Message-Hawk soaring ~500m across the valley!
+    const [sx, sz] = toWorld(m.startDx, m.startDz);
+    combat.birdCouriers.push({
+      missionId: m.id,
+      name: "Golden Message-Hawk",
+      startX: sx, startZ: sz,
+      wx: sx, wy: getHeight(sx, sz) + 11.5, wz: sz,
+      destX: tx, destZ: tz,
+      speed: 11.0,
+      radius: 1.95,
+      started: false,
+      dead: false,
+      yaw: Math.atan2(tx - sx, tz - sz),
+      wingPhase: 0,
+    });
+  } else if (m.type === "village_siege") {
+    // Defend the Frostspire Gate: 3 escalating waves alongside friendly-fire-immune village militia!
+    const vKey = getVillageKeyFromName(m.village);
+    const siege = {
+      missionId: m.id,
+      village: m.village,
+      villageKey: vKey,
+      wx: tx, wy: getHeight(tx, tz), wz: tz,
+      wave: 0,
+      maxWaves: 3,
+      waveTimer: 0,
+      done: false,
+    };
+    combat.villageSieges.push(siege);
+    spawnNextVillageSiegeWave(siege);
+  }
+}
+
+function spawnNextVillageSiegeWave(siege) {
+  if (!siege || siege.done) return;
+  siege.wave += 1;
+  const counts = [0, 3, 4, 5];
+  const cnt = counts[siege.wave] || 4;
+  SoundFX.killChord();
+  toast(`⚔ SIEGE WAVE ${siege.wave}/${siege.maxWaves}! ${siege.village} defenders rally beside you!`);
+  for (let i = 0; i < cnt; i++) {
+    const a = ((i - (cnt - 1) * 0.5) * 0.35);
+    const rx = siege.wx + Math.sin(a) * 24 + (i % 2 ? -5 : 5);
+    const rz = siege.wz + 28 + (i % 3) * 6;
+    const isBoss = siege.wave === 3 && i === 0;
+    const isArch = !isBoss && i % 2 === 1;
+    combat.entities.push(makeEnemyEntity(`${siege.missionId}_w${siege.wave}_${i}`, {
+      kind: "bandit_mixed",
+      name: isBoss ? "Siege Captain ★" : isArch ? "Siege Raider Archer" : "Mountain Siege Raider",
+      wx: rx, wy: getHeight(rx, rz), wz: rz,
+      missionId: siege.missionId,
+      isSiegeRaider: true,
+      siegeVillageKey: siege.villageKey,
+      hp: isBoss ? 165 : (isArch ? 68 : 82),
+      speed: isBoss ? 7.6 : (isArch ? 5.2 : 7.8),
+      damage: isBoss ? 18 : 13,
+      isArcher: isArch,
+      attackRange: isArch ? 52 : 2.8,
+      aggroRange: 95,
+      model: isBoss ? "vapor_knight" : isArch ? "cloaked_assassin" : "viking",
+      isBoss,
+      coinDrop: 8,
+    }));
   }
 }
 
 function acceptMission(m, { skipPopup = false } = {}) {
   if (state.activeMissions.includes(m.id) || state.completedMissions.includes(m.id)) return;
+  // Upgraded Bow Gate for high-speed / precision contracts (e.g. Message-Hawk, White Stag, Rope-Cut)
+  const missingGear = getMissingMissionUpgrades(m);
+  if (missingGear.length > 0) {
+    SoundFX.decoyBuzz();
+    openBetaModal(
+      `🔒 UPGRADED BOW REQUIRED — ${m.title.toUpperCase()}`,
+      `<p style="font-size:18px;">This high-skill contract requires faster, more accurate archery gear before you can take it on:</p>
+       ${renderMissingUpgradesHtml(missingGear)}
+       <p class="beta-note">Visit any Village Archery Shop Hut to upgrade your bow and arrows, then come back for this contract!</p>`,
+      [
+        { label: "Understood — I'll Upgrade My Bow", className: "start-btn", onClick: () => closeBetaModal(true) },
+      ]
+    );
+    return;
+  }
   // Act IV Grand Finale Gate: Must have beaten all 30 Center Conduit Waves!
   if (m.isGrandFinale && !hasClearedAllConduitWaves(state)) {
     const doneW = state.conduit?.highestWaveCleared || 0;
@@ -2679,6 +2952,21 @@ function openCovenBetrayalDialogue(cc, m) {
   dialogueOverlay.classList.remove("hidden");
 }
 
+function finishDuelReturnToTown(duel) {
+  if (!duel) return;
+  const rowan = NPC_WORLD.find((n) => n.id === duel.npcId);
+  if (rowan && duel.rowanHome) {
+    rowan.wx = duel.rowanHome.x; rowan.wz = duel.rowanHome.z; rowan.wy = getHeight(rowan.wx, rowan.wz);
+  }
+  if (duel.returnPos) {
+    player.x = duel.returnPos.x;
+    player.z = duel.returnPos.z;
+    player.y = getHeight(player.x, player.z) + 2.4;
+    player.yaw = duel.returnPos.yaw;
+    player.pitch = 0;
+  }
+}
+
 function positionPlayerAtDuelLine(duel) {
   if (!duel || duel.turn !== "approach") return;
   const rowan = NPC_WORLD.find((n) => n.id === duel.npcId);
@@ -2691,17 +2979,18 @@ function positionPlayerAtDuelLine(duel) {
   player.y = getHeight(player.x, player.z) + 2.4;
   player.vy = 0; player.onGround = true;
   player.yaw = Math.atan2(-(duel.targetX - player.x), -(duel.targetZ - player.z));
-  player.pitch = 0.06;
+  player.pitch = 0.05;
   duel.turn = "player";
   duel.round = 1;
   const bowStats = computeBowStats(state, UPGRADES);
-  toast(`🎯 DUEL BEGINS! Round 1 — YOUR SHOT! (Both using ${bowStats.bowName})`);
+  toast(`🎯 OPEN RURAL RANGE (${duel.dist}m)! Round 1 — YOUR SHOT! (Matched ${bowStats.bowName})`);
   SoundFX.chime(660, 0.22);
 }
 
 function markMissionObjectiveReady(missionId) {
   if (!state.activeMissions.includes(missionId) || state.readyMissions.includes(missionId)) return;
   const ccBeforeClear = combat.covenChoices.find((c) => c.missionId === missionId);
+  const duelBeforeClear = combat.duels.find((d) => d.missionId === missionId);
   const choseEvilCoven = ccBeforeClear?.choice === "evil";
   state.readyMissions.push(missionId);
   clearMissionSpawns(missionId);
@@ -2763,9 +3052,14 @@ function markMissionObjectiveReady(missionId) {
     return;
   }
 
-  // Target-Shooting Duel pays out immediately right next to Rowan!
+  // Target-Shooting Duel pays out immediately & returns you back to town cleanly on popup close!
   if (m?.type === "duel_shoot") {
-    completeMissionTurnIn(m);
+    completeMissionTurnIn(m, {
+      onClose: () => {
+        finishDuelReturnToTown(duelBeforeClear);
+        if (!checkAutoStartFinale()) relockPointer();
+      },
+    });
     return;
   }
 
@@ -3350,7 +3644,7 @@ function showMissionStartPopup(m, isDynamic = false) {
     tx = nearSr.wx; tz = nearSr.wz;
   } else if (m.type === "investigate" && Array.isArray(m.leads) && m.leads.length > 0) {
     [tx, tz] = toWorld(m.leads[0].dx, m.leads[0].dz);
-  } else if (m.type === "tail") {
+  } else if (m.type === "tail" || m.type === "bird_courier") {
     [tx, tz] = toWorld(m.startDx, m.startDz);
   } else {
     [tx, tz] = toWorld(m.targetDx, m.targetDz);
@@ -3366,9 +3660,11 @@ function showMissionStartPopup(m, isDynamic = false) {
 
   if (mType === "duel_shoot") {
     const bowStats = computeBowStats(state, UPGRADES);
-    steps.push(`Stand shoulder-to-shoulder at the firing line beside <strong>Rowan Quickdraw</strong>—both of you use the exact same <strong>${bowStats.bowName}</strong> setup!`);
-    steps.push(`Trade <strong>1 arrow each</strong> at the hard distant swaying bullseye (<strong>Hold ${bowKey}</strong> to full draw &amp; release on your turn).`);
-    steps.push(`Be the <strong>first archer to hit the bullseye</strong> to win <strong>🪙 ${m.reward} Coin</strong>! (You can rematch right away if Rowan beats you.)`);
+    const duelObj = combat.duels.find((d) => d.missionId === m.id);
+    const dDist = duelObj ? duelObj.dist : 32;
+    steps.push(`You and <strong>Rowan Quickdraw</strong> head out to the wide-open <strong>Rural Firing Meadow</strong> (clear line of sight, zero villagers in the way!).`);
+    steps.push(`Target range is scaled to <strong>${dDist}m</strong> for your <strong>${bowStats.bowName}</strong>—both archers use the exact same bow &amp; trade <strong>1 arrow each</strong> (<strong>Hold ${bowKey}</strong> to full draw &amp; release).`);
+    steps.push(`Be the <strong>first archer to hit the bullseye</strong> to win <strong>🪙 ${m.reward} Coin</strong>! (Stray shots never harm or anger NPCs during the duel.)`);
   } else if (mType === "coven_choice") {
     steps.push(`Follow the <strong>★ Gold Star</strong> (<strong>${dist}m ${dir}</strong>) to the evil Coven camp northwest of Oakhaven.`);
     steps.push(`When you approach the camp, listen closely—the Coven Speaker may step out with a lucrative <strong>betrayal counter-offer</strong>!`);
@@ -3382,6 +3678,26 @@ function showMissionStartPopup(m, isDynamic = false) {
     steps.push(`Follow the <strong>★ Gold Star</strong> (<strong>${dist}m ${dir}</strong>) to the marked rocky pass overlook and enter the glowing ambush ring.`);
     steps.push(`<strong>Hold position and wait patiently (45–160 seconds)</strong>—a neutral Rival Mercenary will walk right through the pass.`);
     steps.push(`Drop them with your bow before they slip out the far end of the pass to earn <strong>🪙 ${m.reward} Coin</strong> (neutral job—zero morality shift!).`);
+  } else if (mType === "rope_cut") {
+    steps.push(`Follow the <strong>★ Gold Star</strong> (<strong>${dist}m ${dir}</strong>) to the bandit hanging-cage over the marsh.`);
+    steps.push(`You don't have to fight all 4 guards—aim high above the cage and snipe the <strong>single glowing taut rope</strong> (<strong>Hold ${bowKey}</strong> to full draw &amp; release)!`);
+    steps.push(`Snapping the rope drops the hostage free immediately and awards <strong>🪙 ${m.reward} Coin</strong>!`);
+  } else if (mType === "night_signal") {
+    steps.push(`This contract only activates at <strong>NIGHT</strong>—press <strong>[${formatKey(settings.keys.time)}]</strong> or wait for dusk until the western pines grow dark.`);
+    steps.push(`Follow the trail of <strong>4 blinking electric-blue signal lanterns</strong> through the dark woods to the smuggler drop.`);
+    steps.push(`Eliminate both Night Smugglers before dawn to collect <strong>🪙 ${m.reward} Coin</strong>!`);
+  } else if (mType === "sabotage") {
+    steps.push(`Follow the <strong>★ Gold Star</strong> (<strong>${dist}m ${dir}</strong>) to the parked rival supply wagon.`);
+    steps.push(`Shoot BOTH glowing sabotage points (<strong>Wheel Spoke</strong> &amp; <strong>Oil Lantern</strong>) from cover.`);
+    steps.push(`<strong>ZERO BLOODSHED:</strong> Do NOT shoot or hurt either patrolling Wagon Guard! Sabotage both parts cleanly for <strong>🪙 ${m.reward} Coin</strong>.`);
+  } else if (mType === "bird_courier") {
+    steps.push(`Follow the <strong>★ Gold Star</strong> (<strong>${dist}m ${dir}</strong>) toward the Verdant Canopy ridge—the <strong>Golden Message-Hawk</strong> launches once you approach!`);
+    steps.push(`It flies a long <strong>~500m route across the valley to Sunreach Gate</strong>—sprint ahead, look up, and use Slow-Mo Focus (<strong>Hold ${bowKey}</strong>) to lead your arrow.`);
+    steps.push(`Shoot the Message-Hawk down mid-flight before it reaches Sunreach Gate to win <strong>🪙 ${m.reward} Coin</strong>!`);
+  } else if (mType === "village_siege") {
+    steps.push(`Stand at the <strong>Frostspire Gate</strong> alongside Frostspire's armed village militia (<strong>🛡</strong>).`);
+    steps.push(`Repel <strong>3 escalating waves</strong> of mountain raiders—allied villagers are <strong>immune to your arrows</strong> during the siege!`);
+    steps.push(`Defeat the Wave 3 Siege Captain to save the town and earn <strong>🪙 ${m.reward} Coin</strong>!`);
   } else if (mType === "protect") {
     steps.push(`Follow the <strong>★ Gold Star</strong> on your compass (<strong>${dist}m ${dir}</strong>) to find the ambush.`);
     steps.push(`Defeat all <strong>${cnt} ambushers</strong> with your bow (<strong>Hold ${bowKey}</strong> to full draw, release to fire) <strong>before they kill the person you're protecting</strong>!`);
@@ -3450,9 +3766,7 @@ function showMissionStartPopup(m, isDynamic = false) {
     footerText: "Click anywhere or press Space to begin!",
     onClose: mType === "duel_shoot" ? () => {
       const duel = combat.duels.find((d) => d.missionId === m.id);
-      if (duel && Math.hypot(player.x - duel.lineX, player.z - duel.lineZ) < 26) {
-        positionPlayerAtDuelLine(duel);
-      }
+      if (duel) positionPlayerAtDuelLine(duel);
       relockPointer();
     } : null,
   });
@@ -3652,6 +3966,101 @@ function openNpcDialogue(target) {
     return;
   }
 
+  // Outer-Map Lost Child pickup / escort accept
+  if (target.kind === "lost_child") {
+    const ch = LOST_CHILDREN.find((c) => c.id === target.childId);
+    if (!ch || (state.rescuedChildren || []).includes(ch.id)) return;
+    dialogueOpen = true;
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
+    dlgNameplate.textContent = `${ch.name.toUpperCase()} — LOST CHILD`;
+    dlgChoices.innerHTML = "";
+    dlgContinue.classList.add("hidden");
+    if (state.activeLostChild === ch.id) {
+      dlgText.textContent = `"I'm right behind you, Sparrow! Lead the way to ${ch.parentName} in ${ch.homeVillage}!"`;
+      const ok = document.createElement("button");
+      ok.className = "choice-btn";
+      ok.innerHTML = `<span class="keycap">1</span> Stay close—we're almost home!`;
+      ok.addEventListener("click", closeDialogue);
+      dlgChoices.appendChild(ok);
+    } else {
+      dlgText.textContent = `"Are you an archer?! I wandered way too far from home and got completely lost out here! My parent ${ch.parentName} lives in ${ch.homeVillage}—please, will you lead me home? I'll keep up right behind you!"`;
+      const acc = document.createElement("button");
+      acc.className = "choice-btn";
+      acc.innerHTML = `<span class="keycap">1</span> <span class="lever-tag lever-EMPATHETIC">[ESCORT HOME]</span> Follow me, ${ch.name}—I'll bring you safely to ${ch.homeVillage}! (${ch.reward} Coin)`;
+      acc.addEventListener("click", () => {
+        closeDialogue();
+        state.activeLostChild = ch.id;
+        SoundFX.chime(660, 0.25);
+        autoSave();
+        openMissionCardPopup({
+          theme: "mc-start",
+          eyebrow: "💛 LOST CHILD RESCUE STARTED",
+          title: `Escort ${ch.name} Home to ${ch.homeVillage}`,
+          badgesHtml: `<span class="mc-badge coin">🪙 Reward: ${ch.reward} Coin</span><span class="mc-badge good">☀ Good (+15)</span>`,
+          bodyHtml: `<p>${ch.name} is following right behind you at your exact pace—walk or sprint and they'll match your speed!</p>`,
+          stepsHtml: `<div class="mc-steps-hdr">WHAT TO DO</div><ol class="mc-step-list">
+            <li class="mc-step-item"><span class="mc-step-num">1</span><span>Follow the <strong>★ Gold Star</strong> across the biomes to <strong>${ch.homeVillage}</strong>.</span></li>
+            <li class="mc-step-item"><span class="mc-step-num">2</span><span>Bring ${ch.name} directly to <strong>${ch.parentName}</strong> waiting in town to collect your <strong>🪙 ${ch.reward} Coin</strong> reward!</span></li>
+          </ol>`,
+          footerText: "Click anywhere or press Space to lead the way!",
+        });
+      });
+      const later = document.createElement("button");
+      later.className = "choice-btn";
+      later.innerHTML = `<span class="keycap">2</span> Wait by your fire—I'll be right back.`;
+      later.addEventListener("click", closeDialogue);
+      dlgChoices.appendChild(acc);
+      dlgChoices.appendChild(later);
+    }
+    dialogueOverlay.classList.remove("hidden");
+    return;
+  }
+
+  // Reunite Lost Child with Waiting Parent!
+  if (target.kind === "lost_parent") {
+    const ch = LOST_CHILDREN.find((c) => c.id === target.childId);
+    if (!ch || state.activeLostChild !== ch.id) return;
+    if (!state.rescuedChildren) state.rescuedChildren = [];
+    if (!state.rescuedChildren.includes(ch.id)) state.rescuedChildren.push(ch.id);
+    state.activeLostChild = null;
+    state.player.coins += ch.reward;
+    state.stats.coinsEarned += ch.reward;
+    state.alignment = Math.min(100, state.alignment + 15);
+    SoundFX.killChord();
+    autoSave();
+    showMissionCompletePopup({
+      eyebrow: "💛 FAMILY REUNITED!",
+      title: `Brought ${ch.name} Home to ${ch.homeVillage}`,
+      reward: ch.reward,
+      conclusion: `<strong>${ch.parentName}</strong> sweeps ${ch.name} into a tearful hug: <em>"Thank the heavens—you brought my child all the way back across the Ring! Please take every coin we saved—you're a true hero, Sparrow!"</em>`,
+      badges: [{ cls: "good", text: "☀ Good (+15)" }, { cls: "coin", text: `💛 ${state.rescuedChildren.length}/${LOST_CHILDREN.length} Children Rescued` }],
+      theme: "mc-complete",
+    });
+    return;
+  }
+
+  // Pick up Desolate-Area Wild Gold Nugget!
+  if (target.kind === "gold_nugget") {
+    const nug = GOLD_NUGGETS.find((g) => g.id === target.nuggetId);
+    if (!nug) return;
+    if (!state.collectedNuggets) state.collectedNuggets = [];
+    if (!state.collectedNuggets.includes(nug.id)) state.collectedNuggets.push(nug.id);
+    state.player.goldNuggets = (state.player.goldNuggets || 0) + 1;
+    if (!state.goldExchange || !getGoldExchangeTargetPos()) {
+      state.goldExchange = assignClosestVillageGoldDealer(nug.wx, nug.wz);
+    }
+    SoundFX.chime(840, 0.3);
+    const gx = state.goldExchange;
+    const val = state.player.goldNuggets * GOLD_NUGGET_VALUE;
+    toast(
+      gx
+        ? `✨ Found Wild Gold Nugget (${state.player.goldNuggets}x)! Bring to ${gx.npcName} in ${gx.village} for 🪙 ${val} Coin!`
+        : `✨ Found Wild Gold Nugget (${state.player.goldNuggets}x • worth 🪙 ${val} Coin)!`
+    );
+    autoSave();
+    return;
+  }
+
   // Deliver / Find objective interaction (Paid IMMEDIATELY at destination — zero backtracking!)
   if (target.kind === "deliver_obj") {
     const mid = target.missionId;
@@ -3712,6 +4121,28 @@ function openNpcDialogue(target) {
 
     const vKey = target.villageKey || getVillageKeyFromName(target.village);
     const doneHere = state.villageSideJobsDone?.[vKey] || 0;
+
+    // Wild Gold Nugget Exchange if this villager was chosen as the closest village gold buyer!
+    if (state.goldExchange?.isVillager && state.goldExchange.npcId === target.id && (state.player.goldNuggets || 0) > 0) {
+      const nCount = state.player.goldNuggets;
+      const nPay = nCount * GOLD_NUGGET_VALUE;
+      dlgText.textContent = `"Whoa—is that raw wilderness gold from the outer crags?! I'll trade you ${nPay} Coin right now for ${nCount === 1 ? "that nugget" : `all ${nCount} nuggets`}!"`;
+      const exBtn = document.createElement("button");
+      exBtn.className = "choice-btn";
+      exBtn.innerHTML = `<span class="keycap">1</span> <span class="lever-tag lever-LEVERAGE">[EXCHANGE GOLD → +${nPay} COIN]</span> Deal! Here's the raw gold.`;
+      exBtn.addEventListener("click", () => {
+        closeDialogue();
+        completeGoldExchange(target.name);
+      });
+      const skipEx = document.createElement("button");
+      skipEx.className = "choice-btn";
+      skipEx.innerHTML = `<span class="keycap">2</span> Keep holding onto my gold for now.`;
+      skipEx.addEventListener("click", closeDialogue);
+      dlgChoices.appendChild(exBtn);
+      dlgChoices.appendChild(skipEx);
+      dialogueOverlay.classList.remove("hidden");
+      return;
+    }
 
     if (state.dynamicMission && state.dynamicMission.giverId === target.id && state.dynamicMission.ready) {
       const reward = state.dynamicMission.reward;
@@ -3810,6 +4241,34 @@ function openNpcDialogue(target) {
   dlgChoices.innerHTML = "";
   dlgContinue.classList.add("hidden");
 
+  // Wild Gold Nugget Exchange if this Named NPC was chosen as the closest village gold buyer!
+  if (state.goldExchange && !state.goldExchange.isVillager && state.goldExchange.npcId === npc.id && (state.player.goldNuggets || 0) > 0) {
+    const nCount = state.player.goldNuggets;
+    const nPay = nCount * GOLD_NUGGET_VALUE;
+    dlgText.textContent = `"Raw gold nuggets from the desolate wilds! You've got sharp eyes, Sparrow—I'll exchange ${nCount === 1 ? "it" : `all ${nCount}`} right now for ${nPay} Coin."`;
+    const exBtn = document.createElement("button");
+    exBtn.className = "choice-btn";
+    exBtn.innerHTML = `<span class="keycap">1</span> <span class="lever-tag lever-LEVERAGE">[EXCHANGE GOLD → +${nPay} COIN]</span> Here you go—pleasure doing business!`;
+    exBtn.addEventListener("click", () => {
+      closeDialogue();
+      completeGoldExchange(npc.name);
+    });
+    const skipEx = document.createElement("button");
+    skipEx.className = "choice-btn";
+    skipEx.innerHTML = `<span class="keycap">2</span> Talk about contracts instead.`;
+    skipEx.addEventListener("click", () => {
+      const savedGx = state.goldExchange;
+      state.goldExchange = null;
+      closeDialogue();
+      openNpcDialogue(npc);
+      state.goldExchange = savedGx;
+    });
+    dlgChoices.appendChild(exBtn);
+    dlgChoices.appendChild(skipEx);
+    dialogueOverlay.classList.remove("hidden");
+    return;
+  }
+
   // Early Forced-First Mission Offer: First named Oakhaven NPC you speak with introduces "Shrines of the Five Hearths"!
   const shrineM = getMissionById("shrines_five_hearths");
   const shouldOfferShrines =
@@ -3872,6 +4331,18 @@ function openNpcDialogue(target) {
     });
     dlgChoices.appendChild(trackBtn);
   } else if (offerM) {
+    const missingGear = getMissingMissionUpgrades(offerM);
+    if (missingGear.length > 0) {
+      const names = missingGear.map((id) => getUpgradeById(id)?.name || id).join(" + ");
+      dlgText.textContent = `"I've got a tough contract—'${offerM.title}'—but your current bow isn't fast or sharp enough for it yet! Upgrade at an Archery Shop to ${names}, then come back and it's yours for ${offerM.reward} Coin."`;
+      const ok = document.createElement("button");
+      ok.className = "choice-btn";
+      ok.innerHTML = `<span class="keycap">1</span> Got it—I'll upgrade my bow first.`;
+      ok.addEventListener("click", closeDialogue);
+      dlgChoices.appendChild(ok);
+      dialogueOverlay.classList.remove("hidden");
+      return;
+    }
     const waryHere = isVillageWary(state, npc.villageKey);
     const FORGIVING_NPCS = new Set(["maren", "finn", "kael", "nadia", "vespera", "yara"]);
     if (waryHere && npc.alignment === "good" && !FORGIVING_NPCS.has(npc.id)) {
@@ -4366,6 +4837,12 @@ function applyDamageToEntity(ent, dmg, isCrit, mode = false, byAlly = false) {
     return;
   }
 
+  // Silent Sabotage: hurting a patrolling Wagon Guard immediately fails the bloodless sabotage contract!
+  if (!byAlly && ent.isSabotageGuard && ent.sabotageMissionId) {
+    failMission(ent.sabotageMissionId, "You injured a Wagon Guard! Guildmaster Hollis demanded zero bloodshed.");
+    return;
+  }
+
   if (ent.fleeWhenHit) ent.state = "flee";
   else if (ent.state === "idle") ent.state = "chase";
   // If player attacks a holding-fire Coven cultist early, immediately lock into the Good wipe-out fight!
@@ -4406,11 +4883,42 @@ function applyDamageToEntity(ent, dmg, isCrit, mode = false, byAlly = false) {
 }
 
 function checkMissionCompletionAfterKill(missionId) {
-  const remaining = combat.entities.filter((e) => e.missionId === missionId && e.state !== "dead").length;
-  if (remaining > 0) return;
+  const allForMission = combat.entities.filter((e) => e.missionId === missionId);
+  const remaining = allForMission.filter((e) => e.state !== "dead").length;
+  if (remaining > 0) {
+    toast(`✓ Target downed! (${remaining} remaining)`);
+    return;
+  }
 
-  if (state.dynamicMission?.id === missionId) {
-    startFieldPayoffRunner(state.dynamicMission, true);
+  // Defend the Village Gate 3-Wave Siege progression!
+  const siege = combat.villageSieges.find((s) => s.missionId === missionId && !s.done);
+  if (siege) {
+    if (siege.wave < siege.maxWaves) {
+      siege.waveTimer = 2.6;
+      toast(`✓ Wave ${siege.wave}/${siege.maxWaves} repelled! Next raider wave incoming...`);
+      return;
+    }
+    siege.done = true;
+  }
+
+  // Verify animal pack count so a pack hunt NEVER completes before every animal in the pack is dead!
+  const m = getMissionById(missionId);
+  const dm = state.dynamicMission?.id === missionId ? state.dynamicMission : null;
+  const expected = m?.type === "hunt" ? (m.count || 1) : (dm?.kind === "hunt" ? (dm.count || 1) : 0);
+  if (expected > 0) {
+    const deadCount = allForMission.filter((e) => e.state === "dead" && e.hp <= 0).length;
+    if (deadCount < expected) return;
+  }
+
+  if (dm) {
+    // Brief 450ms beat so the final animal visibly drops before the runner sprints in!
+    setTimeout(() => {
+      if (state.dynamicMission?.id === missionId) startFieldPayoffRunner(state.dynamicMission, true);
+    }, 450);
+    return;
+  }
+  if (m?.type === "hunt" && m.id !== "tut_boar") {
+    setTimeout(() => markMissionObjectiveReady(missionId), 450);
     return;
   }
   markMissionObjectiveReady(missionId);
@@ -4494,6 +5002,33 @@ function getNearbyTarget() {
       }
     }
   }
+  // Check Outer-Map Wild Gold Nuggets & Lost Children / Waiting Parents!
+  if (!isIntroIsolated()) {
+    for (const nug of GOLD_NUGGETS) {
+      if ((state.collectedNuggets || []).includes(nug.id)) continue;
+      const d = Math.hypot(player.x - nug.wx, player.z - nug.wz);
+      if (d <= 8.5 && isAimedAt(nug.wx, nug.wz, 8.5) && d < bestD) {
+        bestD = d;
+        best = { kind: "gold_nugget", nuggetId: nug.id, name: "Pick Up Wild Gold Nugget (✨ 65 Coin Value)" };
+      }
+    }
+    for (const ch of LOST_CHILDREN) {
+      if ((state.rescuedChildren || []).includes(ch.id)) continue;
+      if (state.activeLostChild === ch.id) {
+        const dp = Math.hypot(player.x - ch.parentWx, player.z - ch.parentWz);
+        if (dp <= 11.5 && isAimedAt(ch.parentWx, ch.parentWz, 11.5) && dp < bestD) {
+          bestD = dp;
+          best = { kind: "lost_parent", childId: ch.id, name: `Reunite ${ch.name} with ${ch.parentName}!` };
+        }
+      } else {
+        const dc = Math.hypot(player.x - ch.wx, player.z - ch.wz);
+        if (dc <= 9.5 && isAimedAt(ch.wx, ch.wz, 9.5) && dc < bestD) {
+          bestD = dc;
+          best = { kind: "lost_child", childId: ch.id, name: `Help Lost Child: ${ch.name} (Escort to ${ch.homeVillage})` };
+        }
+      }
+    }
+  }
   for (const inv of combat.investigations) {
     const ld = inv.leads[inv.stageIdx];
     if (!ld) continue;
@@ -4552,6 +5087,12 @@ function nearestOf(list) {
 }
 
 function getActiveObjectiveForNav() {
+  // Active Lost Child Escort takes top compass priority until reunited with their parent!
+  if (state.activeLostChild) {
+    const ch = LOST_CHILDREN.find((c) => c.id === state.activeLostChild);
+    if (ch) return { label: `Escort ${ch.name} to ${ch.parentName} (${ch.homeVillage})`, wx: ch.parentWx, wz: ch.parentWz };
+  }
+
   if (state.trackedMission && state.activeMissions.includes(state.trackedMission)) {
     const m = getMissionById(state.trackedMission);
     if (m) {
@@ -4598,6 +5139,38 @@ function getActiveObjectiveForNav() {
           label: amb.phase === "waiting" ? `Hold Ambush Position (Waiting ${Math.floor(amb.waited)}s...)` : `Go to Ambush Overlook Pass`,
           wx: amb.wx, wz: amb.wz,
         };
+      }
+
+      // 0D. Rope-Cut Rescue: Guide to Hanging Rope Target!
+      const rope = combat.ropeRescues.find((r) => r.missionId === m.id && !r.cut);
+      if (rope) return { label: "LOOK UP & Snipe the Hanging Cage Rope!", wx: rope.ropeX, wz: rope.ropeZ };
+
+      // 0E. Night-Signal Smugglers: Guide to Night Lantern Chain / Smugglers!
+      const ns = combat.nightSignals.find((x) => x.missionId === m.id);
+      if (ns) {
+        if (!player.isNight) return { label: "Press [T] for NIGHT to light blue smuggler signals!", wx: ns.wx, wz: ns.wz };
+        const liveSmug = combat.entities.filter((e) => e.missionId === m.id && e.state !== "dead");
+        if (liveSmug.length > 0) { const s = nearestOf(liveSmug); return { label: `Night Smuggler (${liveSmug.length} left)`, wx: s.wx, wz: s.wz }; }
+        return { label: "Follow Blinking Blue Lanterns to Smuggler Drop", wx: ns.wx, wz: ns.wz };
+      }
+
+      // 0F. Silent Sabotage: Guide to Wagon Targets (Wheel & Lantern)!
+      const sab = combat.sabotages.find((s) => s.missionId === m.id);
+      if (sab) {
+        const left = sab.targets.filter((t) => !t.hit);
+        if (left.length > 0) return { label: `Bloodless Sabotage: ${left[0].label} (${left.length} left)`, wx: left[0].wx, wz: left[0].wz };
+      }
+
+      // 0G. Moving Bird-Courier Intercept: Guide to Live Soaring Message-Hawk!
+      const bc = combat.birdCouriers.find((b) => b.missionId === m.id && !b.dead);
+      if (bc) return { label: bc.started ? "LOOK UP! Shoot Down Golden Message-Hawk!" : "Approach Ridge to Launch Message-Hawk!", wx: bc.wx, wz: bc.wz };
+
+      // 0H. Village Gate Siege: Guide to Live Siege Raiders or Gate!
+      const vs = combat.villageSieges.find((s) => s.missionId === m.id && !s.done);
+      if (vs) {
+        const liveR = combat.entities.filter((e) => e.missionId === m.id && e.state !== "dead");
+        if (liveR.length > 0) { const r = nearestOf(liveR); return { label: `Siege Wave ${vs.wave}/${vs.maxWaves}: ${r.name} (${liveR.length} left)`, wx: r.wx, wz: r.wz }; }
+        return { label: `Hold ${vs.village} Gate — Next Wave Incoming!`, wx: vs.wx, wz: vs.wz };
       }
 
       // 1. Escort: Guide to Ally if >18m away, else to Destination Pillar
@@ -4672,6 +5245,11 @@ function getActiveObjectiveForNav() {
     if (le.length > 0) { const e = nearestOf(le); return { label: `${dm.title}: ${e.name}`, wx: e.wx, wz: e.wz }; }
     return { label: dm.title, wx: dm.tx, wz: dm.tz };
   }
+  // Wild Gold Nugget Exchange fallback compass star when no other mission is active!
+  const gxPos = getGoldExchangeTargetPos();
+  if (gxPos) {
+    return { label: `Exchange ${state.player.goldNuggets}x Gold Nugget with ${gxPos.name} (${gxPos.village})`, wx: gxPos.wx, wz: gxPos.wz };
+  }
   // Never hijack custom ♠ waypoint as a ★ mission star!
   return null;
 }
@@ -4721,6 +5299,12 @@ function updateCompasses(playerDeg, objNav) {
   if (objNav) markers.push({ glyph: "★", label: objNav.label, wx: objNav.wx, wz: objNav.wz, cls: "solid mission", clamp: true });
   if (state.waypoint) markers.push({ glyph: "♠", label: "Custom Waypoint", wx: state.waypoint.wx, wz: state.waypoint.wz, cls: "solid waypoint", clamp: true });
 
+  // Wild Gold Exchange Compass Marker (always shows golden coin icon pointing to chosen closest-village NPC!)
+  const gxCompass = getGoldExchangeTargetPos();
+  if (gxCompass) {
+    markers.push({ glyph: "🪙", label: `Gold Exchange: ${gxCompass.name} (${state.player.goldNuggets * GOLD_NUGGET_VALUE} Coin)`, wx: gxCompass.wx, wz: gxCompass.wz, cls: "solid shop", clamp: true });
+  }
+
   // Nearby Archery Shop Huts, Shrines, Monolith & NPCs (hidden during opening intro so only the tutorial boar shows!)
   if (!isIntroIsolated()) {
     for (const sh of ARCHERY_SHOPS) {
@@ -4742,7 +5326,7 @@ function updateCompasses(playerDeg, objNav) {
     for (const npc of NPC_WORLD) {
       const d = Math.hypot(player.x - npc.wx, player.z - npc.wz);
       if (d < 120 && !state.deadNpcs.includes(npc.id) && !isGoodNpcRefusing(state, npc)) {
-        const av = getAvailableMissionsForNpc(npc);
+        const av = getAvailableMissionsForNpc(npc).filter((m) => getMissingMissionUpgrades(m).length === 0 || state.activeMissions.includes(m.id));
         if (av.length > 0) {
           const cls = npc.alignment === "evil" ? "solid evil" : npc.alignment === "good" ? "solid good" : "solid npc";
           markers.push({ glyph: "!", label: `${npc.name} (${av[0].title})`, wx: npc.wx, wz: npc.wz, cls, clamp: false });
@@ -4849,6 +5433,14 @@ function resetWorldForState() {
   combat.covenChoices = [];
   combat.investigations = [];
   combat.ambushes = [];
+  combat.ropeRescues = [];
+  combat.nightSignals = [];
+  combat.sabotages = [];
+  combat.birdCouriers = [];
+  combat.villageSieges = [];
+  for (const ch of LOST_CHILDREN) {
+    ch.wx = ch.homeX; ch.wz = ch.homeZ; ch.wy = getHeight(ch.wx, ch.wz);
+  }
   hostileVillages.clear();
   shrineCooldowns.clear();
   villageAnimalGrace.clear();
@@ -5090,10 +5682,10 @@ function buildTestBench() {
     relockPointer();
   });
 
-  addCard("15. 🎯 Target-Shooting Duel vs Rowan Quickdraw", "Side-by-side 1-shot-each duel at a hard target with matched bow gear!", () => {
+  addCard("15. 🎯 Target-Shooting Duel vs Rowan Quickdraw", "Open rural meadow range scaled to your bow (zero trees/villagers)!", () => {
     state = createDefaultState(1);
     state.tutorialStep = 5;
-    state.upgrades = ["bow_ash", "flight_goose", "acc_bracer"];
+    state.upgrades = []; // Test directly with Homemade Willow Bow -> scales smoothly to 24m open range!
     const rowan = NPC_WORLD.find((n) => n.id === "rowan_archer");
     player.x = (rowan ? rowan.homeX : 72) + 3; player.z = (rowan ? rowan.homeZ : 234) + 3;
     player.y = getHeight(player.x, player.z) + 2.4;
@@ -5133,6 +5725,82 @@ function buildTestBench() {
     player.yaw = 0.6;
     resetWorldForState();
     acceptMission(getMissionById("ambush_courier"));
+  });
+
+  addCard("19. ✂ The Rope-Cut Rescue (Trick Shot)", "Snipe 1 glowing rope above the bog cage to free the captive instantly!", () => {
+    state = createDefaultState(1);
+    state.tutorialStep = 5;
+    state.upgrades = ["bow_ash", "bow_recurve", "flight_bodkin", "acc_sight", "focus_breath"];
+    const [wx, wz] = toWorld(72, 22);
+    player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4;
+    const [tx, tz] = toWorld(82, 12);
+    player.yaw = Math.atan2(-(tx - wx), -(tz - wz));
+    resetWorldForState();
+    acceptMission(getMissionById("rope_rescue"));
+  });
+
+  addCard("20. 🌙 Night-Signal Smugglers (Night Only)", "Follow blinking blue lanterns through the dark pines to the smugglers!", () => {
+    state = createDefaultState(1);
+    state.tutorialStep = 5;
+    state.upgrades = ["bow_ash", "flight_goose", "acc_bracer"];
+    player.isNight = true; player.dayLight = 0.0; player.cycleSec = 700;
+    const [wx, wz] = toWorld(-18, 86);
+    player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4;
+    const [tx, tz] = toWorld(-48, 82);
+    player.yaw = Math.atan2(-(tx - wx), -(tz - wz));
+    resetWorldForState();
+    acceptMission(getMissionById("night_smugglers"));
+  });
+
+  addCard("21. 🔧 Silent Sabotage (Zero Bloodshed)", "Snipe wagon Wheel Spoke & Oil Lantern without hurting patrolling guards!", () => {
+    state = createDefaultState(1);
+    state.tutorialStep = 5;
+    state.upgrades = ["bow_ash", "bow_recurve", "flight_bodkin", "acc_sight"];
+    const [wx, wz] = toWorld(-94, 14);
+    player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4;
+    const [tx, tz] = toWorld(-84, 18);
+    player.yaw = Math.atan2(-(tx - wx), -(tz - wz));
+    resetWorldForState();
+    acceptMission(getMissionById("sabotage_wheel"));
+  });
+
+  addCard("22. 🦅 Intercept the Message-Hawk (Sky Target)", "Long ~500m valley flight with Recurve Bow + Bodkin Arrows!", () => {
+    state = createDefaultState(1);
+    state.tutorialStep = 5;
+    state.upgrades = ["bow_ash", "bow_recurve", "flight_goose", "flight_bodkin", "acc_bracer", "acc_sight", "focus_breath", "focus_hawkeye"];
+    const [wx, wz] = toWorld(82, 72);
+    player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4;
+    const [tx, tz] = toWorld(96, 76);
+    player.yaw = Math.atan2(-(tx - wx), -(tz - wz));
+    player.pitch = 0.22;
+    resetWorldForState();
+    acceptMission(getMissionById("hawk_intercept"));
+  });
+
+  addCard("23. 🛡 Defend Frostspire Gate (3-Wave Siege)", "Fight alongside friendly-fire-immune village militia against 3 raider waves!", () => {
+    state = createDefaultState(1);
+    state.tutorialStep = 5;
+    state.upgrades = ["bow_ash", "bow_recurve", "flight_bodkin", "acc_sight", "pow_iron", "pow_steel", "focus_breath"];
+    state.player.shield = 50;
+    const [wx, wz] = toWorld(2, -104);
+    player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4;
+    player.yaw = Math.PI;
+    resetWorldForState();
+    acceptMission(getMissionById("village_siege"));
+  });
+
+  addCard("24. 💛 Outer-Map Lost Child & Wild Gold Nugget", "Spawn at the far desolate edge right beside Little Pip & a Wild Gold Nugget!", () => {
+    state = createDefaultState(1);
+    state.tutorialStep = 5;
+    const ch = LOST_CHILDREN[0];
+    const nug = GOLD_NUGGETS[0];
+    // Place player right beside Little Pip & nudge nugget nearby for effortless testing
+    player.x = ch.wx + 5; player.z = ch.wz + 5; player.y = getHeight(player.x, player.z) + 2.4;
+    player.yaw = Math.atan2(-(ch.wx - player.x), -(ch.wz - player.z));
+    nug.wx = ch.wx + 9; nug.wz = ch.wz + 2; nug.wy = getHeight(nug.wx, nug.wz);
+    resetWorldForState();
+    toast("Press [E] on Little Pip to escort him to Oakhaven, or grab the gleaming Wild Gold Nugget beside him!");
+    relockPointer();
   });
 }
 openTestBenchBtn.addEventListener("click", () => { buildTestBench(); testBenchModal.classList.remove("hidden"); });
@@ -5252,7 +5920,8 @@ function renderMissionsTab() {
     const refused = !done && !active && giver && isGoodNpcRefusing(state, giver);
 
     const failed = (state.failedMissions || []).includes(m.id);
-    const status = done ? "✓ COMPLETED" : ready ? "★ READY TO TURN IN" : active ? "ACTIVE" : failed ? "✖ FAILED (RETRY)" : refused ? "LOCKED (REPUTATION TOO EVIL)" : "AVAILABLE";
+    const missingGear = !done && !active ? getMissingMissionUpgrades(m) : [];
+    const status = done ? "✓ COMPLETED" : ready ? "★ READY TO TURN IN" : active ? "ACTIVE" : failed ? "✖ FAILED (RETRY)" : refused ? "LOCKED (REPUTATION TOO EVIL)" : missingGear.length > 0 ? "🔒 NEEDS BOW UPGRADE" : "AVAILABLE";
     const row = document.createElement("div");
     row.className = "mission-row" + (tracked ? " tracked" : "");
     row.innerHTML = `<div>
@@ -5277,7 +5946,7 @@ function renderMissionsTab() {
     } else if (!done && !refused && m.id !== "tut_boar") {
       const btn = document.createElement("button");
       btn.className = "hud-btn";
-      btn.textContent = failed ? "↻ Retry Mission" : "Start Mission";
+      btn.textContent = missingGear.length > 0 ? "🔒 Bow Upgrade Needed" : failed ? "↻ Retry Mission" : "Start Mission";
       btn.addEventListener("click", () => { closePauseMenu(); acceptMission(m); });
       row.appendChild(btn);
     }
@@ -5858,15 +6527,77 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
       for (const duel of combat.duels) {
         if (duel.turn === "done") continue;
         const sway = Math.sin(nowSec * duel.swayFreq + duel.phase) * duel.swayAmp;
-        const dtx = duel.targetX + sway;
-        if (segmentHitsSphere(px, py, pz, a.x, a.y, a.z, dtx, duel.targetY, duel.targetZ, duel.radius + 0.25)) {
+        const dtz = duel.targetZ + sway;
+        if (segmentHitsSphere(px, py, pz, a.x, a.y, a.z, duel.targetX, duel.targetY, dtz, duel.radius + 0.25)) {
           hitSomething = true;
           duel.turn = "done";
           state.stats.shotsHit += 1;
           combat.hitMarker = { timer: 0.35, crit: true, label: "BULLSEYE! YOU WIN!" };
           SoundFX.killChord();
-          spawnWorldPopup(dtx, duel.targetY + 0.9, duel.targetZ, "★ WINNER!", true);
+          spawnWorldPopup(duel.targetX, duel.targetY + 0.9, dtz, "★ WINNER!", true);
           markMissionObjectiveReady(duel.missionId);
+          break;
+        }
+      }
+    }
+
+    // 1C. Check Rope-Cut Rescue Taut Rope Target!
+    if (!hitSomething) {
+      for (const rope of combat.ropeRescues) {
+        if (rope.cut) continue;
+        if (segmentHitsSphere(px, py, pz, a.x, a.y, a.z, rope.ropeX, rope.ropeY, rope.ropeZ, rope.ropeRadius + 0.3)) {
+          rope.cut = true;
+          hitSomething = true;
+          state.stats.shotsHit += 1;
+          combat.hitMarker = { timer: 0.35, crit: true, label: "✂ ROPE SNAPPED!" };
+          SoundFX.killChord();
+          spawnWorldPopup(rope.ropeX, rope.ropeY + 0.8, rope.ropeZ, "✂ CAPTIVE FREED!", true);
+          // Clear guards tied to this rope rescue so they scatter cleanly
+          combat.entities = combat.entities.filter((e) => e.ropeMissionId !== rope.missionId);
+          markMissionObjectiveReady(rope.missionId);
+          break;
+        }
+      }
+    }
+
+    // 1D. Check Silent Sabotage Wagon Targets (Wheel Spoke & Hanging Lantern)!
+    if (!hitSomething) {
+      for (const sab of combat.sabotages) {
+        for (const st of sab.targets) {
+          if (st.hit) continue;
+          if (segmentHitsSphere(px, py, pz, a.x, a.y, a.z, st.wx, st.wy, st.wz, st.radius + 0.3)) {
+            st.hit = true;
+            hitSomething = true;
+            state.stats.shotsHit += 1;
+            combat.hitMarker = { timer: 0.30, crit: true, label: "SABOTAGED!" };
+            SoundFX.hit(true);
+            spawnWorldPopup(st.wx, st.wy + 0.8, st.wz, "CRACK!", true);
+            const left = sab.targets.filter((x) => !x.hit).length;
+            if (left === 0) {
+              combat.entities = combat.entities.filter((e) => e.sabotageMissionId !== sab.missionId);
+              markMissionObjectiveReady(sab.missionId);
+            } else {
+              toast(`Clean hit! ${left} wagon sabotage target left (don't hurt the guards!).`);
+            }
+            break;
+          }
+        }
+        if (hitSomething) break;
+      }
+    }
+
+    // 1E. Check Fast-Flying Golden Message-Hawk!
+    if (!hitSomething) {
+      for (const bc of combat.birdCouriers) {
+        if (bc.dead) continue;
+        if (segmentHitsSphere(px, py, pz, a.x, a.y, a.z, bc.wx, bc.wy, bc.wz, bc.radius + 0.45)) {
+          bc.dead = true;
+          hitSomething = true;
+          state.stats.shotsHit += 1;
+          combat.hitMarker = { timer: 0.35, crit: true, label: "🦅 HAWK INTERCEPTED!" };
+          SoundFX.killChord();
+          spawnWorldPopup(bc.wx, bc.wy + 0.9, bc.wz, "★ INTERCEPTED!", true);
+          markMissionObjectiveReady(bc.missionId);
           break;
         }
       }
@@ -6221,11 +6952,20 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
     }
   }
 
-  // Detect attacking wild animals inside any village -> Village Defense kicks in & grants +1.0s friendly-fire immunity!
+  // Detect attacking wild animals OR active Village Siege raiders inside any village -> Village Defense kicks in & grants +1.0s friendly-fire immunity!
   villageAnimalTargets.clear();
   if (!isIntroIsolated()) {
     for (const e of combat.entities) {
-      if (!e.isAnimal || e.state === "dead" || e.damage <= 0) continue;
+      if (e.state === "dead") continue;
+      if (e.isSiegeRaider && e.siegeVillageKey) {
+        const prev = villageAnimalTargets.get(e.siegeVillageKey);
+        if (!prev || Math.hypot(e.wx - player.x, e.wz - player.z) < Math.hypot(prev.wx - player.x, prev.wz - player.z)) {
+          villageAnimalTargets.set(e.siegeVillageKey, e);
+        }
+        villageAnimalGrace.set(e.siegeVillageKey, 1.5);
+        continue;
+      }
+      if (!e.isAnimal || e.damage <= 0) continue;
       const dToPlayer = Math.hypot(e.wx - player.x, e.wz - player.z);
       const isAttacking = e.state === "chase" || (!cloaked && e.aggroRange > 0 && dToPlayer <= e.aggroRange);
       if (!isAttacking) continue;
@@ -6505,31 +7245,37 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
       duel.npcDrawTimer -= rawDt;
       if (duel.npcDrawTimer <= 0) {
         // Rowan fires a real 3D ballistic arrow using Sparrow's EXACT bowStats (speed, gravity, spreadDeg)!
+        // Iterative exact ballistic solution so Rowan actually compensates for arrow drop at ANY bow tier!
         const ox = duel.lineX, oy = getHeight(duel.lineX, duel.lineZ) + 1.9, oz = duel.lineZ;
         const speed = bowStats.speed;
         const grav = bowStats.gravity;
-        const estT = Math.hypot(duel.targetX - ox, duel.targetZ - oz) / Math.max(12, speed);
-        const swayAtImpact = Math.sin((nowSec + estT) * duel.swayFreq + duel.phase) * duel.swayAmp;
-        const aimX = duel.targetX + swayAtImpact;
-        const aimY = duel.targetY;
-        const aimZ = duel.targetZ;
+        const horiz0 = Math.hypot(duel.targetX - ox, duel.targetZ - oz) || 1;
+        let estT = horiz0 / Math.max(12, speed);
+        let basePitch = 0.08;
+        let aimX = duel.targetX, aimZ = duel.targetZ;
+        for (let iter = 0; iter < 4; iter++) {
+          const swayAtImpact = Math.sin((nowSec + estT) * duel.swayFreq + duel.phase) * duel.swayAmp;
+          aimX = duel.targetX;
+          aimZ = duel.targetZ + swayAtImpact;
+          const hDist = Math.hypot(aimX - ox, aimZ - oz) || 1;
+          basePitch = Math.atan2((duel.targetY - oy) + 0.5 * grav * estT * estT, hDist);
+          const cosP = Math.max(0.25, Math.cos(basePitch));
+          estT = hDist / Math.max(10, speed * cosP);
+        }
         const dx = aimX - ox, dz = aimZ - oz;
-        const dy = aimY - oy + 0.5 * grav * estT * estT;
-        const len = Math.hypot(dx, dy, dz) || 1;
-        // Fair skill spread: matched bow spread + slight human aim variance that tightens each round!
-        const skillDeg = Math.max(0.45, 1.95 - (duel.round - 1) * 0.35) + bowStats.spreadDeg * 0.45;
+        // Fair round-tightening skill spread: Rowan misses often on Round 1, gets sharper on Rounds 2-4!
+        const skillDeg = Math.max(0.22, 1.45 - (duel.round - 1) * 0.42) + bowStats.spreadDeg * 0.16;
         const spRad = (skillDeg * Math.PI) / 180;
         const jYaw = (Math.random() - 0.5) * 2 * spRad;
         const jPitch = (Math.random() - 0.5) * 2 * spRad;
-        const baseYaw = Math.atan2(dx, dz) + jYaw;
-        const horiz = Math.hypot(dx, dz) || 1;
-        const basePitch = Math.atan2(dy, horiz) + jPitch;
-        const cp = Math.cos(basePitch);
+        const finalYaw = Math.atan2(dx, dz) + jYaw;
+        const finalPitch = basePitch + jPitch;
+        const cp = Math.cos(finalPitch);
         duel.npcArrow = {
           x: ox, y: oy, z: oz,
-          vx: Math.sin(baseYaw) * cp * speed,
-          vy: Math.sin(basePitch) * speed,
-          vz: Math.cos(baseYaw) * cp * speed,
+          vx: Math.sin(finalYaw) * cp * speed,
+          vy: Math.sin(finalPitch) * speed,
+          vz: Math.cos(finalYaw) * cp * speed,
           gravity: grav,
           legendary: bowStats.bowTier === 4,
           life: 6.0,
@@ -6546,12 +7292,12 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
       a.z += a.vz * rawDt;
       a.life -= rawDt;
       const sway = Math.sin(nowSec * duel.swayFreq + duel.phase) * duel.swayAmp;
-      const dtx = duel.targetX + sway;
-      if (segmentHitsSphere(px, py, pz, a.x, a.y, a.z, dtx, duel.targetY, duel.targetZ, duel.radius + 0.15)) {
+      const dtz = duel.targetZ + sway;
+      if (segmentHitsSphere(px, py, pz, a.x, a.y, a.z, duel.targetX, duel.targetY, dtz, duel.radius + 0.15)) {
         duel.npcArrow = null;
         duel.turn = "done";
         SoundFX.hurt();
-        spawnWorldPopup(dtx, duel.targetY + 0.9, duel.targetZ, `${duel.npcName} HIT!`, true);
+        spawnWorldPopup(duel.targetX, duel.targetY + 0.9, dtz, `${duel.npcName} HIT!`, true);
         const dm = getMissionById(duel.missionId);
         openBetaModal(
           `🎯 ${duel.npcName.toUpperCase()} HIT THE BULLSEYE FIRST!`,
@@ -6570,10 +7316,11 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
               },
             },
             {
-              label: "Step Away for Now",
+              label: "Step Away & Return to Oakhaven",
               className: "hud-btn",
               onClick: () => {
                 closeBetaModal(true);
+                finishDuelReturnToTown(duel);
                 if (dm) {
                   state.activeMissions = state.activeMissions.filter((id) => id !== dm.id);
                   clearMissionSpawns(dm.id);
@@ -6639,6 +7386,85 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
       } else if (!amb.warnedOut) {
         amb.warnedOut = true;
         toast("⚠ You stepped out of the ambush overlook—return to the glowing ring to resume waiting!");
+      }
+    }
+  }
+
+  // Night-Signal Smugglers: spawn smugglers when NIGHT falls!
+  for (const ns of combat.nightSignals) {
+    if (!ns.smugglersSpawned && player.isNight) {
+      ns.smugglersSpawned = true;
+      toast("🌙 Night has fallen! Blinking blue smuggler lanterns lit up in the western woods!");
+      for (let i = 0; i < 2; i++) {
+        const sx = ns.wx + (i === 0 ? -5 : 5), sz = ns.wz + (i === 0 ? 4 : -4);
+        combat.entities.push(makeEnemyEntity(`${ns.missionId}_smug_${i}`, {
+          kind: "bandit_mixed", name: i === 0 ? "Night Smuggler Captain" : "Night Smuggler Archer",
+          wx: sx, wy: getHeight(sx, sz), wz: sz,
+          missionId: ns.missionId,
+          hp: 76, speed: 6.8, damage: 14, isArcher: i === 1,
+          attackRange: i === 1 ? 48 : 2.8, aggroRange: 44,
+          model: "cloaked_assassin", coinDrop: 12,
+        }));
+      }
+    }
+  }
+
+  // Moving Golden Message-Hawk Flight Simulation!
+  for (const bc of combat.birdCouriers) {
+    if (bc.dead) continue;
+    bc.wingPhase += worldDt * 12;
+    if (!bc.started) {
+      if (Math.hypot(player.x - bc.wx, player.z - bc.wz) <= 85) {
+        bc.started = true;
+        SoundFX.birdChirp();
+        toast("🦅 THE GOLDEN MESSAGE-HAWK LAUNCHED! Chase it across the valley before it reaches Sunreach Gate!");
+      }
+      continue;
+    }
+    const dx = bc.destX - bc.wx, dz = bc.destZ - bc.wz;
+    const d = Math.hypot(dx, dz) || 0.01;
+    if (d < 8.0) {
+      failMission(bc.missionId, "The Golden Message-Hawk reached Sunreach Gate with the sealed scroll!");
+      continue;
+    }
+    bc.wx += (dx / d) * bc.speed * worldDt;
+    bc.wz += (dz / d) * bc.speed * worldDt;
+    bc.wy = getHeight(bc.wx, bc.wz) + 11.5 + Math.sin(nowSec * 2.2) * 1.1;
+    bc.yaw = Math.atan2(dx, dz);
+  }
+
+  // Defend the Village Gate: 3-Wave Siege Spawner Timer!
+  for (const vs of combat.villageSieges) {
+    if (vs.done || vs.waveTimer <= 0) continue;
+    vs.waveTimer -= worldDt;
+    if (vs.waveTimer <= 0) {
+      spawnNextVillageSiegeWave(vs);
+    }
+  }
+
+  // Outer-Map Lost Child Following Player (Matches Sparrow's Exact Speed!)
+  if (state.activeLostChild && !isIntroIsolated()) {
+    const ch = LOST_CHILDREN.find((c) => c.id === state.activeLostChild);
+    if (ch) {
+      const dx = player.x - ch.wx, dz = player.z - ch.wz;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 45) {
+        // Fast-traveled or jumped down a cliff -> teleport gently right behind Sparrow!
+        ch.wx = player.x + Math.sin(player.yaw) * 3.5;
+        ch.wz = player.z + Math.cos(player.yaw) * 3.5;
+        ch.wy = getHeight(ch.wx, ch.wz);
+      } else if (dist > 3.5) {
+        const matchSpd = Math.max(12.8, (player.moveSpeed || 13.5) * 1.06);
+        const step = Math.min(dist - 3.0, matchSpd * rawDt);
+        ch.wx += (dx / dist) * step;
+        ch.wz += (dz / dist) * step;
+        ch.wy = getHeight(ch.wx, ch.wz);
+        ch.yaw = Math.atan2(dx, dz);
+        ch.walkPhase += rawDt * (matchSpd > 16 ? 15 : 10);
+      }
+      // Auto-reunite when walking right up to the waiting parent!
+      if (Math.hypot(player.x - ch.parentWx, player.z - ch.parentWz) <= 8.5) {
+        openNpcDialogue({ kind: "lost_parent", childId: ch.id });
       }
     }
   }
@@ -7100,6 +7926,12 @@ function frame(now) {
       updateDemonBossSession(ds, rawDt, worldDt, nowSec, player, bowStats, {
         onBossCast: () => SoundFX.bowShoot(0.8, true),
         onPhaseShift: () => SoundFX.killChord(),
+        onBossDisintegrate: () => {
+          SoundFX.killChord();
+          killFlashOverlay.classList.add("active");
+          setTimeout(() => killFlashOverlay.classList.remove("active"), 450);
+          toast("★ MALVEX IS DISINTEGRATING INTO ETHEREAL STARDUST!");
+        },
         onHit: (crit, label, hx, hy, hz) => {
           state.stats.shotsHit += 1;
           if (crit) state.stats.headshots += 1;
@@ -7136,7 +7968,7 @@ function frame(now) {
     chRealmBadge.textContent = "MIREHOLLOW MONOLITH RIFT";
     chRealmBadge.style.borderColor = "#ff6b8b";
     chRealmBadge.style.color = "#ff9bb0";
-    chWaveNum.textContent = b.stunTimer > 0 ? "★ STUNNED!" : `PHASE ${["", "I", "II", "III"][b.phase]}`;
+    chWaveNum.textContent = ds.disintegrating ? "★ SHATTERING!" : b.stunTimer > 0 ? "★ STUNNED!" : `PHASE ${["", "I", "II", "III"][b.phase]}`;
     chTwistTag.textContent = b.shielded ? "🟣 SHATTER 3 SOUL-LANTERNS" : "DODGE OR SHOOT ORBS";
     chWaveTitle.textContent = "👹 MALVEX — FLOATING DEMON SPIRIT";
     chScoreVal.textContent = `${b.hp} / ${b.maxHp}`;
@@ -7415,6 +8247,7 @@ function frame(now) {
       const len = Math.hypot(fwd, strafe); fwd /= len; strafe /= len;
       const drawSlowWalk = combat.bow.drawing ? 0.62 : 1.0;
       const speed = (keys[settings.keys.jog] && !combat.bow.drawing ? 23.0 : 13.5) * drawSlowWalk;
+      player.moveSpeed = speed;
       const sinY = Math.sin(player.yaw), cosY = Math.cos(player.yaw);
       const nx = Math.max(-HALF + 16, Math.min(HALF - 16, player.x + (-sinY * fwd + cosY * strafe) * speed * rawDt));
       const nz = Math.max(-HALF + 16, Math.min(HALF - 16, player.z + (-cosY * fwd - sinY * strafe) * speed * rawDt));
@@ -7435,6 +8268,8 @@ function frame(now) {
         const stB = getBiomeWeightsD(player.x * DIORAMA_SCALE, player.z * DIORAMA_SCALE);
         SoundFX.footstep(Boolean(keys[settings.keys.jog]), stB.wMire > 0.35);
       }
+    } else {
+      player.moveSpeed = 0;
     }
 
     const groundY = getHeight(player.x, player.z);
@@ -7572,6 +8407,12 @@ function frame(now) {
     bowNameTag.textContent = `${bowStats.bowName}${slowMoActive ? " • SLOW-MO" : ""} • ∞ Arrows`;
 
     // Live Mission Status Widget (keyed to tracked mission!)
+    const activeChildObj = state.activeLostChild ? LOST_CHILDREN.find((c) => c.id === state.activeLostChild) : null;
+    const activeRopeHud = combat.ropeRescues.find((r) => r.missionId === state.trackedMission && !r.cut);
+    const activeNightHud = combat.nightSignals.find((x) => x.missionId === state.trackedMission);
+    const activeSabHud = combat.sabotages.find((s) => s.missionId === state.trackedMission);
+    const activeHawkHud = combat.birdCouriers.find((b) => b.missionId === state.trackedMission && !b.dead);
+    const activeSiegeHud = combat.villageSieges.find((s) => s.missionId === state.trackedMission && !s.done);
     const activeDuelHud = combat.duels.find((d) => d.missionId === state.trackedMission) || combat.duels[0];
     const activeInvHud = combat.investigations.find((x) => x.missionId === state.trackedMission) || combat.investigations[0];
     const activeAmbHud = combat.ambushes.find((a) => a.missionId === state.trackedMission) || combat.ambushes[0];
@@ -7579,7 +8420,36 @@ function frame(now) {
     const activePi = combat.piTails.find((p) => p.missionId === state.trackedMission) || combat.piTails[0];
     const activeEsc = combat.escorts.find((e) => e.missionId === state.trackedMission) || combat.escorts[0];
     const activeScouts = combat.scoutPoints.filter((s) => s.missionId === state.trackedMission);
-    if (activeDuelHud && state.trackedMission === activeDuelHud.missionId && activeDuelHud.turn !== "done") {
+    if (activeChildObj) {
+      const remD = Math.round(Math.hypot(player.x - activeChildObj.parentWx, player.z - activeChildObj.parentWz));
+      missionStatusBox.classList.remove("hidden");
+      missionStatusBox.innerHTML = `<div class="ms-title">💛 ESCORTING ${activeChildObj.name.toUpperCase()} HOME</div>
+        <div>Following at your pace! Lead to <strong>${activeChildObj.parentName}</strong> in <strong>${activeChildObj.homeVillage}</strong> (${remD}m)</div>`;
+    } else if (activeRopeHud) {
+      missionStatusBox.classList.remove("hidden");
+      missionStatusBox.innerHTML = `<div class="ms-title">✂ THE ROPE-CUT RESCUE</div>
+        <div>Snipe the <strong>single glowing taut rope</strong> above the hanging cage to free the captive instantly!</div>`;
+    } else if (activeNightHud) {
+      const smugLeft = combat.entities.filter((e) => e.missionId === activeNightHud.missionId && e.state !== "dead").length;
+      missionStatusBox.classList.remove("hidden");
+      missionStatusBox.innerHTML = `<div class="ms-title">🌙 NIGHT-SIGNAL SMUGGLERS</div>
+        <div>${!player.isNight ? `<strong style="color:#9beeff;">Press [T] to switch to NIGHT</strong> so the blue signal lanterns ignite!` : `Follow blinking blue lights — Smugglers left: <strong>${smugLeft}</strong>`}</div>`;
+    } else if (activeSabHud) {
+      const leftT = activeSabHud.targets.filter((t) => !t.hit).length;
+      missionStatusBox.classList.remove("hidden");
+      missionStatusBox.innerHTML = `<div class="ms-title">🔧 SILENT SABOTAGE (${2 - leftT}/2)</div>
+        <div>Shoot the glowing Wheel Spoke &amp; Oil Lantern — <strong style="color:#ff9e94;">DO NOT hurt either guard!</strong></div>`;
+    } else if (activeHawkHud) {
+      const distGate = Math.round(Math.hypot(activeHawkHud.destX - activeHawkHud.wx, activeHawkHud.destZ - activeHawkHud.wz));
+      missionStatusBox.classList.remove("hidden");
+      missionStatusBox.innerHTML = `<div class="ms-title">🦅 INTERCEPT THE MESSAGE-HAWK</div>
+        <div>${activeHawkHud.started ? `<strong>IN FLIGHT!</strong> Look up &amp; shoot it before Sunreach Gate (${distGate}m left)!` : `Approach ridge to launch the Golden Message-Hawk!`}</div>`;
+    } else if (activeSiegeHud) {
+      const rLeft = combat.entities.filter((e) => e.missionId === activeSiegeHud.missionId && e.state !== "dead").length;
+      missionStatusBox.classList.remove("hidden");
+      missionStatusBox.innerHTML = `<div class="ms-title">🛡 DEFEND ${activeSiegeHud.village.toUpperCase()} GATE — WAVE ${activeSiegeHud.wave}/${activeSiegeHud.maxWaves}</div>
+        <div>Raiders Left: <strong>${rLeft}</strong> &bull; Allied villagers are immune to your arrows!</div>`;
+    } else if (activeDuelHud && state.trackedMission === activeDuelHud.missionId && activeDuelHud.turn !== "done") {
       const distT = Math.round(Math.hypot(activeDuelHud.targetX - activeDuelHud.lineX, activeDuelHud.targetZ - activeDuelHud.lineZ));
       const turnText = activeDuelHud.turn === "approach"
         ? `Walk up beside ${activeDuelHud.npcName} to start!`
@@ -7955,12 +8825,12 @@ function frame(now) {
   for (const duel of combat.duels) {
     if (duel.turn === "done") continue;
     const sway = Math.sin(nowSec * duel.swayFreq + duel.phase) * duel.swayAmp;
-    const bx = duel.targetX + sway, by = duel.targetY, bz = duel.targetZ;
-    // Tall timber post + glowing concentric red/white/gold bullseye target!
-    dyn.addBox(duel.targetX, duel.groundY + 2.4, duel.targetZ, 0.36, 4.8, 0.36, [0.42, 0.26, 0.14]);
-    dyn.addSphere(bx, by, bz, duel.radius, duel.radius, 0.28, [0.94, 0.18, 0.18], 0.95);
-    dyn.addSphere(bx, by, bz, duel.radius * 0.65, duel.radius * 0.65, 0.34, [0.98, 0.96, 0.92], 0.85);
-    dyn.addSphere(bx, by, bz, duel.radius * 0.32, duel.radius * 0.32, 0.40, [1.0, 0.84, 0.16], 1.45);
+    const bx = duel.targetX, by = duel.targetY, bz = duel.targetZ + sway;
+    // Tall timber post + glowing concentric red/white/gold bullseye target facing East toward firing line!
+    dyn.addBox(duel.targetX, duel.groundY + 1.9, duel.targetZ, 0.36, 3.8, 0.36, [0.42, 0.26, 0.14]);
+    dyn.addSphere(bx, by, bz, 0.28, duel.radius, duel.radius, [0.94, 0.18, 0.18], 0.95);
+    dyn.addSphere(bx, by, bz, 0.34, duel.radius * 0.65, duel.radius * 0.65, [0.98, 0.96, 0.92], 0.85);
+    dyn.addSphere(bx, by, bz, 0.40, duel.radius * 0.32, duel.radius * 0.32, [1.0, 0.84, 0.16], 1.45);
     dyn.addPyramid(bx, by + duel.radius + 0.9 + Math.sin(nowSec * 4) * 0.2, bz, 0.36, 0.85, 4, [1.0, 0.88, 0.25], 1.6);
     if (duel.npcArrow) addArrowMesh(dyn, duel.npcArrow, false);
   }
@@ -7984,6 +8854,85 @@ function frame(now) {
     const ringCol = amb.phase === "active" ? [1.0, 0.28, 0.24] : amb.phase === "waiting" ? [1.0, 0.84, 0.26] : [0.35, 0.92, 1.0];
     dyn.addDisc(amb.wx, amb.wy + 0.12, amb.wz, 3.4, 3.4, 16, ringCol, 0.45);
     dyn.addPyramid(amb.wx, amb.wy + 2.8 + Math.sin(nowSec * 3.2) * 0.25, amb.wz, 0.34, 0.78, 4, ringCol, 1.35);
+  }
+
+  // Rope-Cut Rescue: Tall Wooden Gibbet Frame + Suspended Bog Cage + Captive + Glowing Taut Rope!
+  for (const rope of combat.ropeRescues) {
+    if (rope.cut) continue;
+    const gx = rope.wx, gy = rope.groundY, gz = rope.wz;
+    dyn.addBox(gx - 2.6, gy + 3.6, gz, 0.42, 7.2, 0.42, [0.36, 0.22, 0.12]);
+    dyn.addBox(gx - 1.0, gy + 7.1, gz, 3.6, 0.42, 0.42, [0.36, 0.22, 0.12]);
+    // Glowing Snipable Rope!
+    dyn.addBox(rope.ropeX, rope.ropeY, rope.ropeZ, 0.18, 2.2, 0.18, [1.0, 0.90, 0.28], 1.85);
+    dyn.addSphere(rope.ropeX, rope.ropeY, rope.ropeZ, 0.42, 0.42, 0.42, [1.0, 0.45, 0.18], 1.75);
+    // Suspended Cage & Captive
+    dyn.addBox(gx, gy + 3.1, gz, 1.8, 2.2, 1.8, [0.28, 0.26, 0.30], 0.15);
+    dyn.addBox(gx, gy + 3.1, gz, 0.8, 1.6, 0.8, [0.32, 0.88, 0.56], 0.35);
+  }
+
+  // Night-Signal Smugglers: 4 Blinking Electric-Blue Lantern Posts!
+  for (const ns of combat.nightSignals) {
+    for (const lt of ns.lanterns) {
+      const blink = player.isNight ? (0.45 + 0.55 * Math.max(0, Math.sin(nowSec * 4.5 + lt.phase))) : 0.08;
+      dyn.addBox(lt.wx, lt.wy - 1.7, lt.wz, 0.24, 3.4, 0.24, [0.24, 0.18, 0.14]);
+      dyn.addSphere(lt.wx, lt.wy, lt.wz, 0.52, 0.62, 0.52, player.isNight ? [0.22, 0.82, 1.0] : [0.24, 0.32, 0.38], blink * 2.0);
+    }
+  }
+
+  // Silent Sabotage: Rival Supply Wagon + Glowing Wheel Spoke & Hanging Lantern!
+  for (const sab of combat.sabotages) {
+    const gx = sab.wx, gy = sab.groundY, gz = sab.wz;
+    dyn.addBox(gx, gy + 1.6, gz, 4.4, 1.8, 2.4, [0.46, 0.28, 0.15], 0.05);
+    dyn.addBox(gx, gy + 2.8, gz, 4.0, 1.1, 2.2, [0.78, 0.72, 0.58], 0.05);
+    for (const st of sab.targets) {
+      if (st.hit) continue;
+      dyn.addSphere(st.wx, st.wy, st.wz, 0.58, 0.58, 0.58, [1.0, 0.78, 0.20], 1.85);
+    }
+  }
+
+  // Moving Golden Message-Hawk (Flapping Golden Wings + Crimson Scroll!)
+  for (const bc of combat.birdCouriers) {
+    if (bc.dead) continue;
+    const flap = Math.sin(bc.wingPhase) * 0.95;
+    const cosH = Math.cos(bc.yaw), sinH = Math.sin(bc.yaw);
+    dyn.addBox(bc.wx, bc.wy, bc.wz, 0.65, 0.45, 1.65, [1.0, 0.82, 0.22], 1.65, -bc.yaw);
+    dyn.addBox(bc.wx - cosH * 1.55, bc.wy + flap, bc.wz + sinH * 1.55, 2.35, 0.16, 0.95, [1.0, 0.90, 0.38], 1.75, -bc.yaw);
+    dyn.addBox(bc.wx + cosH * 1.55, bc.wy + flap, bc.wz - sinH * 1.55, 2.35, 0.16, 0.95, [1.0, 0.90, 0.38], 1.75, -bc.yaw);
+    dyn.addBox(bc.wx, bc.wy - 0.45, bc.wz, 0.35, 0.35, 0.95, [1.0, 0.22, 0.28], 1.85, -bc.yaw); // Crimson scroll!
+  }
+
+  // Outer-Map Lost Children (Child-Scale 0.64 + Campfire / Waiting Parent!)
+  if (!isIntroIsolated()) {
+    for (const ch of LOST_CHILDREN) {
+      if ((state.rescuedChildren || []).includes(ch.id)) continue;
+      const isFollowing = state.activeLostChild === ch.id;
+      if (Math.hypot(camX - ch.wx, camZ - ch.wz) < 160) {
+        const mesh = GLB_CACHE[ch.model];
+        const hop = isFollowing ? Math.abs(Math.sin(ch.walkPhase)) * 0.16 : Math.abs(Math.sin(nowSec * 3.5)) * 0.18;
+        if (mesh) glbQueue.push({ mesh, mat: mat4Character(ch.wx, ch.wy + hop, ch.wz, ch.yaw, 0.64, 0.64, 0.64, 0) });
+        else dyn.addBox(ch.wx, ch.wy + 0.9 + hop, ch.wz, 0.6, 1.6, 0.6, [0.42, 0.86, 1.0], 0.3);
+        if (!isFollowing) {
+          dyn.addPyramid(ch.wx + 1.5, ch.wy + 0.25, ch.wz + 1.2, 0.42, 1.0 + Math.sin(nowSec * 9) * 0.22, 5, [1.0, 0.56, 0.14], 1.45);
+          dyn.addPyramid(ch.wx, ch.wy + 2.5 + Math.sin(nowSec * 4) * 0.22, ch.wz, 0.32, 0.72, 4, [1.0, 0.86, 0.32], 1.55);
+        }
+      }
+      if (isFollowing && Math.hypot(camX - ch.parentWx, camZ - ch.parentWz) < 170) {
+        const pmesh = GLB_CACHE[ch.parentModel];
+        if (pmesh) glbQueue.push({ mesh: pmesh, mat: mat4Character(ch.parentWx, ch.parentWy, ch.parentWz, Math.atan2(player.x - ch.parentWx, player.z - ch.parentWz), 1, 1, 1, 0) });
+        dyn.addPyramid(ch.parentWx, ch.parentWy + 3.6 + Math.sin(nowSec * 4) * 0.3, ch.parentWz, 0.52, 1.05, 4, [1.0, 0.86, 0.22], 1.85);
+      }
+    }
+
+    // Desolate-Area Wild Gold Nuggets (Gleaming Rotating Gold Crystals!)
+    for (const nug of GOLD_NUGGETS) {
+      if ((state.collectedNuggets || []).includes(nug.id)) continue;
+      if (Math.hypot(camX - nug.wx, camZ - nug.wz) > 130) continue;
+      const bob = Math.sin(nowSec * 2.6 + nug.phase) * 0.14;
+      const rot = nowSec * 1.4 + nug.phase;
+      dyn.addBox(nug.wx, nug.wy + 0.45 + bob, nug.wz, 0.62, 0.52, 0.56, [1.0, 0.84, 0.18], 1.45, rot);
+      dyn.addPyramid(nug.wx, nug.wy + 0.78 + bob, nug.wz, 0.38, 0.65, 5, [1.0, 0.94, 0.48], 1.85);
+      dyn.addPyramid(nug.wx + Math.cos(rot * 2) * 0.55, nug.wy + 1.15 + bob, nug.wz + Math.sin(rot * 2) * 0.55, 0.12, 0.24, 4, [1.0, 0.98, 0.72], 2.0);
+    }
   }
 
   // Protected Allies (for 'protect' missions — green shield beacon & 3D character!)
@@ -8270,10 +9219,11 @@ function frame(now) {
   for (const e of combat.entities) {
     if (e.state === "dead") continue;
     const pct = Math.max(0, Math.min(100, (e.hp / e.maxHp) * 100));
+    const isPackTarget = Boolean(e.missionId && e.isAnimal);
     projectObjectiveTag(
       e.id, e.wx, e.wy + (e.height || 2.4) + 0.7, e.wz,
-      `${e.name}<div class="enemy-hp-bar"><div class="enemy-hp-fill" style="width:${pct.toFixed(0)}%"></div></div>`,
-      "enemy-tag" + (e.isBoss ? " boss" : ""), 105
+      `${isPackTarget ? "★ " : ""}${e.name}<div class="enemy-hp-bar"><div class="enemy-hp-fill" style="width:${pct.toFixed(0)}%"></div></div>`,
+      "enemy-tag" + (e.isBoss || isPackTarget ? " boss" : ""), 105
     );
   }
   for (const t of combat.treeTargets) {
@@ -8314,7 +9264,7 @@ function frame(now) {
   for (const duel of combat.duels) {
     if (duel.turn === "done") continue;
     const sway = Math.sin(nowSec * duel.swayFreq + duel.phase) * duel.swayAmp;
-    projectObjectiveTag(`duel_${duel.missionId}`, duel.targetX + sway, duel.targetY + duel.radius + 1.8, duel.targetZ, `🎯 DUEL TARGET (${Math.round(Math.hypot(duel.targetX - player.x, duel.targetZ - player.z))}m)`, "enemy-tag boss", 160);
+    projectObjectiveTag(`duel_${duel.missionId}`, duel.targetX, duel.targetY + duel.radius + 1.8, duel.targetZ + sway, `🎯 DUEL TARGET (${Math.round(Math.hypot(duel.targetX - player.x, duel.targetZ - player.z))}m)`, "enemy-tag boss", 160);
   }
   for (const inv of combat.investigations) {
     const ld = inv.leads[inv.stageIdx];
@@ -8326,6 +9276,42 @@ function frame(now) {
     if (amb.phase === "done") continue;
     const lbl = amb.phase === "travel" ? "⏳ AMBUSH OVERLOOK (Stand Here)" : amb.phase === "waiting" ? `🎯 HOLDING AMBUSH (${Math.floor(amb.waited)}s)` : "👁 TARGET IN PASS!";
     projectObjectiveTag(`amb_${amb.missionId}`, amb.wx, amb.wy + 3.9, amb.wz, lbl, "enemy-tag boss", 150);
+  }
+  for (const rope of combat.ropeRescues) {
+    if (rope.cut) continue;
+    projectObjectiveTag(`rope_${rope.missionId}`, rope.ropeX, rope.ropeY + 1.2, rope.ropeZ, "✂ SNIPE ROPE (FREE CAPTIVE!)", "enemy-tag boss", 130);
+  }
+  for (const sab of combat.sabotages) {
+    for (const st of sab.targets) {
+      if (st.hit) continue;
+      projectObjectiveTag(st.id, st.wx, st.wy + 1.1, st.wz, `🔧 ${st.label}`, "enemy-tag boss", 110);
+    }
+  }
+  for (const bc of combat.birdCouriers) {
+    if (bc.dead) continue;
+    projectObjectiveTag(`hawk_${bc.missionId}`, bc.wx, bc.wy + 1.8, bc.wz, "🦅 GOLDEN MESSAGE-HAWK (SHOOT!)", "enemy-tag boss", 220);
+  }
+  if (!isIntroIsolated()) {
+    for (const ch of LOST_CHILDREN) {
+      if ((state.rescuedChildren || []).includes(ch.id)) continue;
+      const isFollowing = state.activeLostChild === ch.id;
+      projectObjectiveTag(
+        `child_${ch.id}`, ch.wx, ch.wy + 2.7, ch.wz,
+        isFollowing ? `💛 ${ch.name} (Following)` : `😢 Lost Child: ${ch.name} [E]`,
+        isFollowing ? "enemy-tag protectee" : "enemy-tag boss", 72
+      );
+      if (isFollowing) {
+        projectObjectiveTag(`parent_${ch.id}`, ch.parentWx, ch.parentWy + 4.7, ch.parentWz, `<div class="turnin-star-lbl">💛 ${ch.parentName.toUpperCase()} (WAITING FOR ${ch.name.toUpperCase()})</div>`, "turnin-beacon-tag", 150);
+      }
+    }
+    for (const nug of GOLD_NUGGETS) {
+      if ((state.collectedNuggets || []).includes(nug.id)) continue;
+      projectObjectiveTag(`nug_${nug.id}`, nug.wx, nug.wy + 1.8, nug.wz, "✨ Wild Gold Nugget [E]", "enemy-tag boss", 34);
+    }
+    const gxTag = getGoldExchangeTargetPos();
+    if (gxTag) {
+      projectObjectiveTag("gold_exchange_tag", gxTag.wx, gxTag.wy + 4.8, gxTag.wz, `<div class="turnin-star-lbl">🪙 EXCHANGE GOLD WITH ${gxTag.name.toUpperCase()} (+${state.player.goldNuggets * GOLD_NUGGET_VALUE} COIN)</div>`, "turnin-beacon-tag", 150);
+    }
   }
 
   for (const [id, el] of enemyTagEls.entries()) {

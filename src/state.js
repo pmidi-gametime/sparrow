@@ -22,6 +22,7 @@ export function createDefaultState(slot = 1) {
       coins: 0,
       meat: 0,
       tonics: 1,
+      goldNuggets: 0,
     },
     conduit: {
       highestWaveCleared: 0,
@@ -55,6 +56,10 @@ export function createDefaultState(slot = 1) {
     villageOffenses: {},          // { oakhaven: 0=Trusted, 1=Wary/Redeemable, 2=Exiled! }
     villageGoodDone: {},          // { oakhaven: 2, ... } — Good deeds earn Village Letters of Recommendation
     recommendedVillages: [],      // Villages where Sparrow earned a Letter of Recommendation
+    rescuedChildren: [],          // Outer-map Lost Children escorted safely home
+    activeLostChild: null,        // Currently following Lost Child ID (null | string)
+    collectedNuggets: [],         // Desolate-area Wild Gold Nugget IDs collected
+    goldExchange: null,           // { npcId, npcName, village, villageKey, isVillager }
     waypoint: null,
     endingReached: null,    // null | "good" | "evil"
     stats: {
@@ -99,6 +104,10 @@ export function migrateSave(raw, slot = 1) {
     villageOffenses: { ...(raw.villageOffenses || {}) },
     villageGoodDone: { ...(raw.villageGoodDone || {}) },
     recommendedVillages: Array.isArray(raw.recommendedVillages) ? raw.recommendedVillages : [],
+    rescuedChildren: Array.isArray(raw.rescuedChildren) ? raw.rescuedChildren : [],
+    activeLostChild: raw.activeLostChild || null,
+    collectedNuggets: Array.isArray(raw.collectedNuggets) ? raw.collectedNuggets : [],
+    goldExchange: raw.goldExchange || null,
     stats: { ...base.stats, ...(raw.stats || {}) },
   };
 }

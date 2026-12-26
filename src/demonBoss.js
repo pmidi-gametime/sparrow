@@ -17,6 +17,10 @@ export function createDemonBossSession() {
     t: 0,
     finished: false,
     victory: false,
+    disintegrating: false,
+    disintegrateT: 0,
+    disintegrateDuration: 2.8,
+    disintegrateParticles: [],
     boss: {
       name: "MALVEX, THE FLOATING DEMON SPIRIT",
       hp: 460,
@@ -58,6 +62,38 @@ function spawnSoulLanterns(session) {
 
 export function updateDemonBossSession(session, rawDt, worldDt, nowSec, player, bowStats, hooks) {
   if (!session || session.finished) return;
+
+  // Dramatic 2.8-second Boss Particle Disintegration Victory Animation before the Victory Modal!
+  if (session.disintegrating) {
+    session.disintegrateT += rawDt;
+    const dt = rawDt;
+    for (const p of session.disintegrateParticles) {
+      if (session.disintegrateT < p.delay) continue;
+      p.age += dt;
+      // Swirl outward & rise up into cosmic stardust
+      const ang = Math.atan2(p.vx, p.vz) + p.swirl * dt;
+      const spd = Math.hypot(p.vx, p.vz) * (1 - Math.min(0.6, dt * 0.55));
+      p.vx = Math.sin(ang) * spd;
+      p.vz = Math.cos(ang) * spd;
+      p.vy += 2.6 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      p.rot += p.rotSpd * dt;
+    }
+    for (let i = session.bursts.length - 1; i >= 0; i--) {
+      session.bursts[i].t += rawDt;
+      if (session.bursts[i].t > 0.75) session.bursts.splice(i, 1);
+    }
+    if (session.disintegrateT >= session.disintegrateDuration) {
+      session.disintegrating = false;
+      session.finished = true;
+      session.victory = true;
+      if (hooks.onVictory) hooks.onVictory(session);
+    }
+    return;
+  }
+
   session.t += worldDt;
   const b = session.boss;
   if (b.hitFlash > 0) b.hitFlash = Math.max(0, b.hitFlash - rawDt * 4.5);
@@ -207,10 +243,41 @@ export function updateDemonBossSession(session, rawDt, worldDt, nowSec, player, 
           session.bursts.push({ x: a.x, y: a.y, z: a.z, t: 0, col: isCrit ? [1.0, 0.88, 0.34] : [1.0, 0.32, 0.45], scale: isCrit ? 2.4 : 1.6 });
           if (hooks.onHit) hooks.onHit(isCrit, isCrit ? `CRIT -${dmg}!` : `-${dmg}`, a.x, a.y + 0.8, a.z);
           if (b.hp <= 0) {
-            session.finished = true;
-            session.victory = true;
-            session.bursts.push({ x: b.x, y: b.y, z: b.z, t: 0, col: [0.42, 0.98, 1.0], scale: 6.5 });
-            if (hooks.onVictory) hooks.onVictory(session);
+            // Trigger 2.8-second disintegration particle animation before Victory Modal!
+            session.disintegrating = true;
+            session.disintegrateT = 0;
+            session.orbs = [];
+            session.lanterns = [];
+            b.shielded = false;
+            b.hitFlash = 1.0;
+            session.bursts.push({ x: b.x, y: b.y + 0.8, z: b.z, t: 0, col: [0.42, 0.98, 1.0], scale: 5.5 });
+            session.bursts.push({ x: b.x, y: b.y + 1.4, z: b.z, t: 0, col: [1.0, 0.88, 0.36], scale: 4.2 });
+            const palette = [
+              [1.0, 0.88, 0.38], [0.36, 0.96, 1.0], [0.96, 0.24, 0.48], [0.76, 0.32, 1.0], [1.0, 0.98, 0.92],
+            ];
+            session.disintegrateParticles = [];
+            for (let k = 0; k < 120; k++) {
+              const a = (k / 120) * Math.PI * 2 * 5 + (k % 7) * 0.3;
+              const elev = ((k % 13) - 6) * 0.85;
+              const rOff = (k % 5) * 0.65;
+              const spd = 5.5 + (k % 9) * 2.2;
+              session.disintegrateParticles.push({
+                x: b.x + Math.cos(a) * rOff,
+                y: b.y + elev,
+                z: b.z + Math.sin(a) * rOff,
+                vx: Math.cos(a) * spd,
+                vy: ((k % 11) - 3) * 1.65,
+                vz: Math.sin(a) * spd,
+                swirl: (k % 2 ? 1 : -1) * (1.2 + (k % 4) * 0.4),
+                size: 0.28 + (k % 5) * 0.14,
+                col: palette[k % palette.length],
+                rot: a,
+                rotSpd: 3.5 + (k % 5) * 1.1,
+                delay: k < 40 ? 0.0 : k < 85 ? 0.28 : 0.55,
+                age: 0,
+              });
+            }
+            if (hooks.onBossDisintegrate) hooks.onBossDisintegrate(session);
           }
         }
         consumed = true;
@@ -260,17 +327,24 @@ export function buildDemonBossMeshes(dyn, session, nowSec) {
     dyn.addBox(mx, my + 4, mz, 3.45, 1.6, 3.45, i % 2 ? [0.24, 0.90, 0.95] : accent, 1.45, a);
   }
 
-  // 3. MALVEX — THE FLOATING DEMON SPIRIT!
-  if (b.hp > 0) {
+  // 3. MALVEX — THE FLOATING DEMON SPIRIT! (Shudders & dissolves during initial 0.65s of disintegration!)
+  const showBossMesh = b.hp > 0 || (session.disintegrating && session.disintegrateT < 0.65);
+  if (showBossMesh) {
+    const disU = session.disintegrating ? session.disintegrateT / 0.65 : 0;
+    const jx = session.disintegrating ? Math.sin(nowSec * 65) * 0.65 * disU : 0;
+    const jy = session.disintegrating ? Math.cos(nowSec * 52) * 0.45 * disU : 0;
+    const bx0 = b.x + jx, by0 = b.y + jy, bz0 = b.z;
     const c = Math.cos(b.yaw), s = Math.sin(b.yaw);
-    const toW = (lx, ly, lz) => [b.x + lx * c + lz * s, b.y + ly, b.z - lx * s + lz * c];
-    const em = b.hitFlash > 0 ? 2.0 : 1.3;
-    const bodyCol = b.hitFlash > 0 ? [1.0, 0.95, 0.85] : b.stunTimer > 0 ? [0.46, 0.64, 0.95] : [0.16, 0.07, 0.22];
-    const coreCol = rage ? [1.0, 0.86, 0.28] : [1.0, 0.24, 0.44];
+    const toW = (lx, ly, lz) => [bx0 + lx * c + lz * s, by0 + ly, bz0 - lx * s + lz * c];
+    const em = (b.hitFlash > 0 || session.disintegrating) ? 2.0 : 1.3;
+    const bodyCol = session.disintegrating
+      ? [1.0, 0.92 - disU * 0.2, 0.85 + disU * 0.15]
+      : b.hitFlash > 0 ? [1.0, 0.95, 0.85] : b.stunTimer > 0 ? [0.46, 0.64, 0.95] : [0.16, 0.07, 0.22];
+    const coreCol = session.disintegrating ? [0.42, 0.98, 1.0] : rage ? [1.0, 0.86, 0.28] : [1.0, 0.24, 0.44];
 
     // Tapered Spectral Floating Torso & Wispy Tail (no legs — ghostly floating demon!)
-    dyn.addPyramid(b.x, b.y - 0.2, b.z, 2.2, 3.2, 6, bodyCol, 0.55);
-    dyn.addPyramid(b.x, b.y - 0.2, b.z, 2.0, -4.4 + Math.sin(nowSec * 5) * 0.4, 6, [0.28, 0.08, 0.34], 0.95);
+    dyn.addPyramid(bx0, by0 - 0.2, bz0, 2.2 * (1 - disU * 0.3), 3.2 * (1 - disU * 0.25), 6, bodyCol, session.disintegrating ? 2.0 : 0.55);
+    dyn.addPyramid(bx0, by0 - 0.2, bz0, 2.0 * (1 - disU * 0.4), -4.4 + Math.sin(nowSec * 5) * 0.4, 6, session.disintegrating ? [0.42, 0.98, 1.0] : [0.28, 0.08, 0.34], session.disintegrating ? 2.0 : 0.95);
 
     // Blazing Exposed Soul-Core Heart (CRIT Weak-Point!)
     const heart = toW(0, 0.45, 1.25);
@@ -340,6 +414,26 @@ export function buildDemonBossMeshes(dyn, session, nowSec) {
       const ka = (k / 8) * Math.PI * 2 + u * 2.2;
       const ky = ((k % 3) - 1) * spread * 0.6;
       dyn.addBox(bu.x + Math.cos(ka) * spread, bu.y + ky, bu.z + Math.sin(ka) * spread, sz, sz, sz, bu.col, 1.9);
+    }
+  }
+
+  // 7. Boss Disintegration Victory Animation (Shockwave Rings + 120 Spiraling Spirit Shards!)
+  if (session.disintegrating) {
+    const u = Math.min(1, session.disintegrateT / session.disintegrateDuration);
+    if (u < 0.75) {
+      const rRing = 2.0 + u * 36.0;
+      const ringSz = Math.max(0.14, (1 - u / 0.75) * 0.95);
+      for (let k = 0; k < 18; k++) {
+        const ra = (k / 18) * Math.PI * 2 + u * 3.5;
+        dyn.addBox(b.x + Math.cos(ra) * rRing, b.y + 0.8 + Math.sin(ra * 3) * 1.4, b.z + Math.sin(ra) * rRing, ringSz, ringSz * 0.5, ringSz * 2.2, k % 2 ? [0.42, 0.98, 1.0] : [1.0, 0.88, 0.36], 2.0, -ra);
+      }
+    }
+    for (const p of session.disintegrateParticles) {
+      if (session.disintegrateT < p.delay) continue;
+      const lifeRatio = Math.min(1, p.age / Math.max(0.4, session.disintegrateDuration - p.delay));
+      const sz = Math.max(0.04, p.size * (1 - lifeRatio * 0.92));
+      if (sz <= 0.05) continue;
+      dyn.addPyramid(p.x, p.y, p.z, sz, sz * 1.8, 4, p.col, 2.0);
     }
   }
 }
