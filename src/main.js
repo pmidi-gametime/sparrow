@@ -4553,11 +4553,13 @@ function beginBowDrawInput() {
 
 function releaseBowDrawInput() {
   if (!combat.bow.drawing) return;
-  if (!isUiBlocking()) {
+  // Bow only fires once fully drawn (charge >= 0.98); releasing early cancels cleanly!
+  if (!isUiBlocking() && combat.bow.charge >= 0.98) {
     firePlayerArrow();
   } else {
     combat.bow.drawing = false;
     combat.bow.charge = 0;
+    SoundFX.tick(240);
   }
 }
 
@@ -5576,7 +5578,7 @@ function frame(now) {
 
     const retSpread = Math.max(4, (bowStats.spreadDeg * 5.2 + 8) * (1 - combat.bow.charge * 0.72));
     bowReticle.style.setProperty("--spread", `${retSpread.toFixed(1)}px`);
-    bowReticle.classList.toggle("full", combat.bow.charge >= 0.95);
+    bowReticle.classList.toggle("full", combat.bow.charge >= 0.98);
     bowReticle.classList.toggle("legendary", bowStats.bowTier === 4);
     dropTicks.classList.toggle("hidden", !bowStats.dropGuide || !combat.bow.drawing);
     hitMarkerEl.classList.toggle("hidden", combat.hitMarker.timer <= 0);
@@ -5819,7 +5821,7 @@ function frame(now) {
 
     const retSpread = Math.max(4, (bowStats.spreadDeg * 5.2 + 8) * (1 - combat.bow.charge * 0.72));
     bowReticle.style.setProperty("--spread", `${retSpread.toFixed(1)}px`);
-    bowReticle.classList.toggle("full", combat.bow.charge >= 0.95);
+    bowReticle.classList.toggle("full", combat.bow.charge >= 0.98);
     bowReticle.classList.toggle("legendary", bowStats.bowTier === 4);
     dropTicks.classList.toggle("hidden", !bowStats.dropGuide || !combat.bow.drawing);
     hitMarkerEl.classList.toggle("hidden", combat.hitMarker.timer <= 0);
@@ -6139,7 +6141,7 @@ function frame(now) {
         railSubText.textContent = missedTutShot
           ? "Take your time—aim slightly above the boar and hold until full!"
           : "Keep holding until the charge bar fills up";
-        if (combat.bow.drawing && combat.bow.charge >= 0.78) {
+        if (combat.bow.drawing && combat.bow.charge >= 0.98) {
           state.tutorialStep = 3;
           SoundFX.chime(640, 0.18);
         }
@@ -6221,7 +6223,7 @@ function frame(now) {
     // Bow Reticle & Draw Bar
     const retSpread = Math.max(4, (bowStats.spreadDeg * 5.2 + 8) * (1 - combat.bow.charge * 0.72));
     bowReticle.style.setProperty("--spread", `${retSpread.toFixed(1)}px`);
-    bowReticle.classList.toggle("full", combat.bow.charge >= 0.95);
+    bowReticle.classList.toggle("full", combat.bow.charge >= 0.98);
     bowReticle.classList.toggle("legendary", bowStats.bowTier === 4);
     dropTicks.classList.toggle("hidden", !bowStats.dropGuide || !combat.bow.drawing);
     hitMarkerEl.classList.toggle("hidden", combat.hitMarker.timer <= 0);

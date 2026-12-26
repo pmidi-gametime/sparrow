@@ -200,7 +200,7 @@ export function computeBowStats(state, upgradeCatalog) {
   let meleeDamage = 18;
   let speed = 34;          // m/s
   let gravity = 18.5;      // m/s^2 (steep arc on homemade bow!)
-  let drawTime = 1.15;     // seconds for full draw
+  let drawTime = 0.92;     // seconds for full draw (-20% faster than 1.15s!)
   let spreadDeg = 3.4;     // homemade crooked arrows drift noticeably
   let swayAmp = 1.0;       // visual/aim sway multiplier
   let slowMo = 1.0;        // 1.0 = no slow-mo
@@ -227,7 +227,7 @@ export function computeBowStats(state, upgradeCatalog) {
     bowName = bestBow.name;
     damage += bestBow.effects.damage || 0;
     speed += bestBow.effects.speed || 0;
-    drawTime = Math.max(0.38, drawTime * (1 - (bestBow.effects.drawSpeed || 0) * 0.65));
+    drawTime = Math.max(0.30, drawTime * (1 - (bestBow.effects.drawSpeed || 0) * 0.65));
     spreadDeg *= bestBow.effects.spreadMult || 1;
   }
   if (bestFlight) {
@@ -257,7 +257,7 @@ export function computeBowStats(state, upgradeCatalog) {
     meleeDamage = Math.max(meleeDamage + 18, 52);
     speed = Math.max(speed + 26, 128);
     gravity = Math.min(gravity * 0.45, 3.2);
-    drawTime = Math.min(drawTime, 0.36);
+    drawTime = Math.min(drawTime, 0.29);
     spreadDeg = Math.min(spreadDeg, 0.12);
     swayAmp = Math.min(swayAmp, 0.04);
     critMult = Math.max(critMult + 0.4, 2.6);

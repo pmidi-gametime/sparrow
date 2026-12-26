@@ -170,10 +170,10 @@ export const CONDUIT_WAVES = [
   {
     wave: 14, realm: 3, isTrain: false,
     title: "Astrolabe Owls",
-    duration: 40, totalTargets: 10, passQuota: 8, coinReward: 75,
+    duration: 40, totalTargets: 10, passQuota: 7, coinReward: 75,
     requiredUpgrades: [...TIER1_ALL, "bow_recurve", "flight_bodkin"],
     twistTag: "FIGURE-8 GIANT OWLS",
-    desc: "Seven giant translucent Solar Owls weave along wide figure-8 flights behind rotating astrolabe beams while crimson decoys guard the center.",
+    desc: "Ten giant translucent Solar Owls weave along wide figure-8 flights behind rotating astrolabe beams while crimson decoys guard the center.",
   },
   {
     wave: 15, realm: 3, isTrain: false,
@@ -220,7 +220,7 @@ export const CONDUIT_WAVES = [
   {
     wave: 20, realm: 4, isMoving: true, glideSpeed: 40,
     title: "ASTRAL DRIFT II: The Nebula Passage",
-    duration: 45, totalTargets: 16, passQuota: 12, coinReward: 115,
+    duration: 45, totalTargets: 16, passQuota: 11, coinReward: 115,
     requiredUpgrades: TIER2_ALL,
     twistTag: "✦ HIGH-SPEED PLATFORM • EAGLES",
     desc: "Glide swiftly on your floating astral platform through luminous nebula arches! Shatter mirror prisms, bypass red blockers, and drop twin giant diving Golden Eagles.",
@@ -257,7 +257,7 @@ export const CONDUIT_WAVES = [
     duration: 40, totalTargets: 12, passQuota: 9, coinReward: 110,
     requiredUpgrades: [...TIER2_ALL, "bow_warbow", "flight_windpiercer"],
     twistTag: "INCOMING DIVE-BOMBERS",
-    desc: "Eight luminous holographic Storm Ravens dive straight down toward your platform alongside crimson lightning decoys—track their closing depth!",
+    desc: "Twelve luminous holographic Storm Ravens dive straight down toward your platform alongside crimson lightning decoys—track their closing depth!",
   },
   {
     wave: 25, realm: 5, isTrain: false,
@@ -283,7 +283,7 @@ export const CONDUIT_WAVES = [
     duration: 42, totalTargets: 12, passQuota: 9, coinReward: 125,
     requiredUpgrades: [...TIER2_ALL, "bow_warbow", "flight_windpiercer", "acc_master", "pow_tempered"],
     twistTag: "🔥 TWIN GIANT PHOENIXES",
-    desc: "Two colossal flaming-gold Holographic Phoenixes spiral upward around the Singularity, shedding glowing feather-sparks mid-flight!",
+    desc: "Two colossal flaming-gold Holographic Phoenixes spiral upward around the Singularity, shedding ten glowing feather-sparks mid-flight!",
   },
   {
     wave: 28, realm: 6, isTrain: false,
@@ -304,7 +304,7 @@ export const CONDUIT_WAVES = [
   {
     wave: 30, realm: 6, isMoving: true, glideSpeed: 52,
     title: "ASTRAL DRIFT III: THE SINGULARITY VOYAGE",
-    duration: 45, totalTargets: 18, passQuota: 14, coinReward: 200,
+    duration: 45, totalTargets: 20, passQuota: 14, coinReward: 200,
     requiredUpgrades: ALL_15_UPGRADES,
     twistTag: "✦ GRAND FINALE • THUNDERBIRD BOSS",
     desc: "Soar at full speed on a floating cosmic platform through collapsing prism arches! Blast speed-gates & prisms, then fell the Colossal 6-Part Holographic Thunderbird soaring overhead to shatter the Conduit Seal!",
@@ -594,11 +594,11 @@ function buildWaveSchedule(def) {
       });
     }
   } else if (w === 14) {
-    // Astrolabe Owls: 7 giant Solar Owls in figure-8 flight + 3 crimson decoys
-    for (let i = 0; i < 7; i++) {
+    // Astrolabe Owls: 10 giant Solar Owls in figure-8 flight + 3 crimson decoys (10 valid targets for goal 7!)
+    for (let i = 0; i < 10; i++) {
       push({
         kind: "bird", birdSpecies: "owl", birdScale: 2.8, move: "figure8",
-        spawnAt: 0.8 + i * 4.7, life: 6.6,
+        spawnAt: 0.7 + i * 3.3, life: 6.6,
         bx: (i % 2 ? 1 : -1) * 10, by: 12 + (i % 3) * 3.5, bz: -48 - (i % 3) * 9,
         ampX: 24, ampY: 4.5, freq: 0.72, phase: i * 1.1, radius: 2.6, label: "SOLAR OWL",
       });
@@ -683,11 +683,11 @@ function buildWaveSchedule(def) {
       });
     }
   } else if (w === 20) {
-    // TRAIN RIDE III: The Nebula Viaduct (6 crystal gates + 4 prisms [=12 hits w/ shards] + 2 giant diving Golden Eagles + red switches)
-    for (let i = 0; i < 6; i++) {
+    // ASTRAL DRIFT II: The Nebula Passage (8 crystal gates + 2 prisms [=6 hits w/ shards] + 2 giant Golden Eagles = 16 valid + 4 decoys)
+    for (let i = 0; i < 8; i++) {
       const side = i % 2 === 0 ? -1 : 1;
       push({
-        kind: "ring", move: "train_pass", spawnAt: 0.9 + i * 6.0, life: 4.5,
+        kind: "ring", move: "train_pass", spawnAt: 0.8 + i * 4.6, life: 4.5,
         bx: side * (13 + (i % 2) * 5), by: 5.5 + (i % 3) * 2.5, bz: -78, vz: 25, radius: 2.0,
       });
     }
@@ -764,12 +764,12 @@ function buildWaveSchedule(def) {
       });
     }
   } else if (w === 24) {
-    // Dive-Bomber Gauntlet: 8 Storm Ravens diving straight toward platform + 4 red decoys
-    for (let i = 0; i < 8; i++) {
+    // Dive-Bomber Gauntlet: 12 Storm Ravens diving straight toward platform + 4 red decoys (12 valid for goal 9!)
+    for (let i = 0; i < 12; i++) {
       const ang = -0.75 + (i % 4) * 0.5;
       push({
         kind: "bird", birdSpecies: "raven", birdScale: 2.3, move: "dive_in",
-        spawnAt: 0.8 + i * 4.1, life: 4.2,
+        spawnAt: 0.7 + i * 2.9, life: 4.3,
         bx: Math.sin(ang) * 74, by: 26 + (i % 2) * 5, bz: -Math.cos(ang) * 74,
         vx: -Math.sin(ang) * 14.5, vy: -4.8, vz: Math.cos(ang) * 14.5, radius: 2.25,
         label: "STORM RAVEN",
@@ -823,19 +823,19 @@ function buildWaveSchedule(def) {
       });
     }
   } else if (w === 27) {
-    // Twin Phoenix Ascent: 2 colossal 3-HP Holographic Phoenixes + 6 drifting fiery feather-sparks
+    // Twin Phoenix Ascent: 2 colossal 3-HP Holographic Phoenixes + 10 drifting fiery feather-sparks (12 valid for goal 9!)
     for (let p = 0; p < 2; p++) {
-      const t0 = 1.2 + p * 17.5;
+      const t0 = 1.0 + p * 17.0;
       push({
         kind: "bird", birdSpecies: "phoenix", birdScale: 4.2, hp: 3, move: "figure8",
         spawnAt: t0, life: 15.0,
         bx: p === 0 ? -8 : 8, by: 16, bz: -52, ampX: 28, ampY: 6.5, freq: 0.58, phase: p * 3.1,
         radius: 3.4, label: "SINGULARITY PHOENIX (3 HP)",
       });
-      for (let f = 0; f < 3; f++) {
+      for (let f = 0; f < 5; f++) {
         push({
-          kind: "ring", move: "geyser", spawnAt: t0 + 3.2 + f * 3.4, life: 4.5,
-          bx: -14 + f * 14, by: 6, bz: -44 - f * 4, vy: 9.5, radius: 1.65,
+          kind: "ring", move: "geyser", spawnAt: t0 + 2.2 + f * 2.8, life: 4.5,
+          bx: -18 + f * 9, by: 6, bz: -44 - (f % 3) * 4, vy: 9.5, radius: 1.65,
           col: [1.0, 0.56, 0.16], label: "PHOENIX FEATHER",
         });
       }
@@ -1109,8 +1109,10 @@ export function updateConduitSession(session, rawDt, worldDt, nowSec, player, bo
   // Update Wave 30 Colossal Holographic Thunderbird Boss
   const boss = session.boss;
   if (boss && !boss.defeated) {
-    if (!boss.spawned && session.t >= boss.spawnAt) {
+    const preBossAllDone = !session.targets.some((t) => !t.isDecoy && !t.dead);
+    if (!boss.spawned && (session.t >= boss.spawnAt || (preBossAllDone && session.t > 16.0))) {
       boss.spawned = true;
+      boss.spawnAt = session.t;
       if (hooks.onToast) hooks.onToast("⚡ THE COLOSSAL HOLOGRAPHIC THUNDERBIRD DESCENDS OVER YOUR PLATFORM!");
     }
     if (boss.spawned) {
@@ -1300,12 +1302,14 @@ export function updateConduitSession(session, rawDt, worldDt, nowSec, player, bo
     if (session.bursts[i].t > 0.55) session.bursts.splice(i, 1);
   }
 
-  // Check early completion (all targets done & boss defeated) OR timer expiry
+  // End wave IMMEDIATELY the instant the goal is met (or when all targets/timer expire)!
   const anyLive = session.targets.some((t) => !t.isDecoy && !t.dead);
   const bossDone = !boss || boss.defeated;
-  if (session.t >= session.duration || (!anyLive && bossDone && session.t > 4.0)) {
+  const goalMet = session.score >= session.def.passQuota && bossDone;
+  if (goalMet || session.t >= session.duration || (!anyLive && bossDone && session.t > 4.0)) {
+    if (goalMet && !boss) session.score = session.def.passQuota;
     session.finished = true;
-    session.passed = session.score >= session.def.passQuota && (!boss || boss.defeated);
+    session.passed = goalMet;
     if (hooks.onWaveEnd) hooks.onWaveEnd(session);
   }
 }
