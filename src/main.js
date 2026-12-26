@@ -9,7 +9,7 @@ import {
 import {
   CONDUIT_WAVES, ETHEREAL_REALMS, ALL_15_UPGRADES, getWaveDef,
   createConduitSession, updateConduitSession, buildConduitSceneMeshes,
-} from "./conduitWaves.js?v=20";
+} from "./conduitWaves.js?v=21";
 import {
   createDemonBossSession, updateDemonBossSession, buildDemonBossMeshes,
 } from "./demonBoss.js?v=20";

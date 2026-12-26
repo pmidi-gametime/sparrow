@@ -288,10 +288,10 @@ export const CONDUIT_WAVES = [
   {
     wave: 28, realm: 6, isTrain: false,
     title: "Still-World Lightning",
-    duration: 38, totalTargets: 14, passQuota: 11, coinReward: 130,
+    duration: 40, totalTargets: 17, passQuota: 10, coinReward: 130,
     requiredUpgrades: ALL_15_UPGRADES,
-    twistTag: "⏱ SLOW-MO III • 3s WINDOWS",
-    desc: "Rapid 3.0–3.5s astral stars flash across 240° while streaking comet-birds blaze past—Still-World Trance (0.24× Slow-Mo) turns chaos into calm!",
+    twistTag: "⏱ SLOW-MO III • RAPID STARS",
+    desc: "Twelve rapid astral stars flash across a wide forward panorama while five streaking comet-birds blaze past—Still-World Trance (0.24× Slow-Mo) turns chaos into calm!",
   },
   {
     wave: 29, realm: 6, isTrain: false,
@@ -484,12 +484,12 @@ function buildWaveSchedule(def) {
       });
     }
   } else if (w === 8) {
-    // Flanking Shadows: 12 targets across 200° arc + 4 crimson decoys
+    // Flanking Shadows: 12 targets across wide forward ±67° flanks + 4 crimson decoys
     for (let i = 0; i < 12; i++) {
-      const ang = -1.65 + (i % 5) * 0.82 + (sr(i * 19) - 0.5) * 0.25;
+      const ang = -1.16 + (i % 5) * 0.58 + (sr(i * 19) - 0.5) * 0.16;
       const dist = 34 + (i % 3) * 9;
       push({
-        kind: "ring", move: "bob", spawnAt: 0.8 + i * 2.8, life: 5.2,
+        kind: "ring", move: "bob", spawnAt: 0.8 + i * 2.8, life: 5.4,
         bx: Math.sin(ang) * dist, by: 5 + (i % 3) * 3.5, bz: -Math.cos(ang) * dist, ampY: 0.9, radius: 1.85,
       });
     }
@@ -841,21 +841,21 @@ function buildWaveSchedule(def) {
       }
     }
   } else if (w === 28) {
-    // Still-World Lightning: 10 crisp 3.2-3.5s stars across 240° + 4 streaking comet-birds
-    for (let i = 0; i < 10; i++) {
-      const ang = -1.9 + (i % 5) * 0.95;
-      const dist = 42 + (i % 3) * 14;
+    // Still-World Lightning: 12 crisp forward-panorama astral stars (±60°, 4.0s) + 5 streaking comet-birds (17 valid for goal 10!)
+    for (let i = 0; i < 12; i++) {
+      const ang = -1.04 + (i % 5) * 0.52;
+      const dist = 38 + (i % 3) * 12;
       push({
-        kind: "ring", move: "bob", spawnAt: 0.7 + i * 3.1, life: 3.4,
-        bx: Math.sin(ang) * dist, by: 6 + (i % 4) * 3.5, bz: -Math.cos(ang) * dist, ampY: 0.8, radius: 1.7,
+        kind: "ring", move: "bob", spawnAt: 0.7 + i * 2.85, life: 4.1,
+        bx: Math.sin(ang) * dist, by: 6 + (i % 4) * 3.2, bz: -Math.cos(ang) * dist, ampY: 0.8, radius: 1.8,
       });
     }
-    for (let c = 0; c < 4; c++) {
+    for (let c = 0; c < 5; c++) {
       const fromL = c % 2 === 0;
       push({
-        kind: "bird", birdSpecies: "swallow", birdScale: 2.5, move: "arc_bird",
-        spawnAt: 4.5 + c * 7.8, life: 3.4,
-        bx: fromL ? -46 : 46, by: 14 + (c % 2) * 5, bz: -48, vx: fromL ? 27 : -27, ampY: 3.2, radius: 2.2,
+        kind: "bird", birdSpecies: "swallow", birdScale: 2.6, move: "arc_bird",
+        spawnAt: 3.5 + c * 6.8, life: 4.3,
+        bx: fromL ? -44 : 44, by: 13 + (c % 2) * 5, bz: -46, vx: fromL ? 21.5 : -21.5, ampY: 2.8, radius: 2.3,
         label: "COMET BIRD",
       });
     }
