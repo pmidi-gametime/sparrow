@@ -327,5 +327,45 @@
     "isShop": false,
     "missionId": "evil_elder",
     "bio": "Meets killers at the rural Hollow Pines Coven to offer the biggest assassination contract in the Ring."
+  },
+  {
+    "id": "rowan_archer",
+    "name": "Rowan Quickdraw",
+    "village": "Oakhaven",
+    "role": "Traveling Marksman",
+    "model": "hooded_adventurer",
+    "dx": 24,
+    "dz": 78,
+    "alignment": "neutral",
+    "isShop": false,
+    "missionId": "duel_longshot",
+    "bio": "A cocky rival bowman camped at the edge of Oakhaven's meadow, challenging archers to side-by-side target duels using matched bows."
+  },
+  {
+    "id": "gideon_ranger",
+    "name": "Ranger Gideon",
+    "village": "Ring Road",
+    "role": "Wandering Road Warden",
+    "model": "soldier",
+    "dx": 28,
+    "dz": 48,
+    "isRural": true,
+    "alignment": "good",
+    "isShop": false,
+    "missionId": "coven_dilemma",
+    "bio": "A solitary good-hearted ranger patrolling the wilderness roads far outside any village, hunting the ruthless outlaw covens."
+  },
+  {
+    "id": "silus_broker",
+    "name": "Bounty Broker Silus",
+    "village": "Frostspire",
+    "role": "Neutral Contract Broker",
+    "model": "hooded_stranger",
+    "dx": -10,
+    "dz": -108,
+    "alignment": "neutral",
+    "isShop": false,
+    "missionId": "ambush_courier",
+    "bio": "Hires patient snipers to stake out mountain passes and intercept rival mercenaries passing through—pure business, no politics."
   }
 ]

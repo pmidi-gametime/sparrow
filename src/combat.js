@@ -36,6 +36,10 @@ export function createCombatState() {
     piTails: [],       // Active PI tailing suspects (array!)
     scoutPoints: [],   // Active telescope scout banners
     deliverPoints: [], // Active courier/deliver or find markers (array!)
+    duels: [],         // Active side-by-side target-shooting competitions!
+    covenChoices: [],  // Active wandering-good-NPC vs evil-coven betrayal dilemmas!
+    investigations: [],// Active multi-lead investigation chains!
+    ambushes: [],      // Active patient sniper ambush wait zones!
     popups: [],        // Floating world-space damage numbers
   };
 }

@@ -18,7 +18,7 @@ import { renderArcheryShopModal } from "./shopUI.js?v=22";
 import {
   createCombatState, buildBowViewmodel, addAnimalMesh, addTreeTargetMesh,
   addArrowMesh, addNpcWeaponMesh, segmentHitsSphere, makeEnemyEntity,
-} from "./combat.js?v=22";
+} from "./combat.js?v=23";
 
 const canvas = document.getElementById("glCanvas");
 canvas.tabIndex = 0;
@@ -32,8 +32,8 @@ if (!gl) {
 // Load Sparrow Data (cache-busted so browsers always get fresh NPCs, Covens, Missions & Prices)
 const [UPGRADES, NPCS, MISSIONS] = await Promise.all([
   fetch("./data/upgrades.json?v=24").then((r) => r.json()),
-  fetch("./data/npcs.json?v=24").then((r) => r.json()),
-  fetch("./data/missions.json?v=24").then((r) => r.json()),
+  fetch("./data/npcs.json?v=25").then((r) => r.json()),
+  fetch("./data/missions.json?v=25").then((r) => r.json()),
 ]);
 
 let state = createDefaultState(1);
@@ -1369,8 +1369,8 @@ function normVillage(v) {
 }
 
 function getWeaponForNamedNpc(n) {
-  if (n.isShop || ["hal", "freya", "scout_tor", "nadia", "shade", "sable_bog"].includes(n.id)) return "bow";
-  if (["kael", "finn", "carter", "corvus", "vex", "malakor"].includes(n.id)) return "sword";
+  if (n.isShop || ["hal", "freya", "scout_tor", "nadia", "shade", "sable_bog", "rowan_archer", "gideon_ranger"].includes(n.id)) return "bow";
+  if (["kael", "finn", "carter", "corvus", "vex", "malakor", "silus_broker"].includes(n.id)) return "sword";
   if (["maren", "vespera", "yara", "zahir", "lina", "tamsin"].includes(n.id)) return "staff";
   return "fists";
 }
@@ -1389,11 +1389,12 @@ const NPC_WORLD = NPCS.map((n, idx) => {
   const weapon = getWeaponForNamedNpc(n);
   return {
     ...n,
-    villageKey: normVillage(n.village),
+    isRural: Boolean(n.isRural),
+    villageKey: n.isRural ? null : normVillage(n.village),
     weapon,
     wx, wy: getHeight(wx, wz), wz,
     homeX: wx, homeZ: wz,
-    wanderR: n.isShop ? 0 : 6.0,
+    wanderR: n.isShop ? 0 : (n.isRural ? 18.0 : 6.0),
     yaw: hash2(idx, 5) * Math.PI * 2,
     targetX: wx, targetZ: wz,
     wait: 1.2 + hash2(idx, 7) * 2.5,
@@ -2222,6 +2223,10 @@ function clearMissionSpawns(missionId) {
   combat.piTails = combat.piTails.filter((p) => p.missionId !== missionId);
   combat.scoutPoints = combat.scoutPoints.filter((s) => s.missionId !== missionId);
   combat.deliverPoints = combat.deliverPoints.filter((d) => d.missionId !== missionId);
+  combat.duels = combat.duels.filter((d) => d.missionId !== missionId);
+  combat.covenChoices = combat.covenChoices.filter((c) => c.missionId !== missionId);
+  combat.investigations = combat.investigations.filter((inv) => inv.missionId !== missionId);
+  combat.ambushes = combat.ambushes.filter((a) => a.missionId !== missionId);
 }
 
 function hasLiveSpawnsForMission(missionId) {
@@ -2231,7 +2236,11 @@ function hasLiveSpawnsForMission(missionId) {
     combat.escorts.some((e) => e.missionId === missionId) ||
     combat.piTails.some((p) => p.missionId === missionId) ||
     combat.scoutPoints.some((s) => s.missionId === missionId && !s.scanned) ||
-    combat.deliverPoints.some((d) => d.missionId === missionId)
+    combat.deliverPoints.some((d) => d.missionId === missionId) ||
+    combat.duels.some((d) => d.missionId === missionId) ||
+    combat.covenChoices.some((c) => c.missionId === missionId) ||
+    combat.investigations.some((inv) => inv.missionId === missionId) ||
+    combat.ambushes.some((a) => a.missionId === missionId)
   );
 }
 
@@ -2449,6 +2458,98 @@ function spawnMissionWorldObjects(m) {
       wx: tx, wy: getHeight(tx, tz), wz: tz,
       model: m.type === "find" ? "adventurer" : null,
     });
+  } else if (m.type === "duel_shoot") {
+    // Side-by-side target shooting competition with matched bow setup!
+    const rowan = NPC_WORLD.find((n) => n.id === m.giver);
+    const lx = rowan ? rowan.homeX : player.x;
+    const lz = rowan ? rowan.homeZ : player.z;
+    const dx = tx - lx, dz = tz - lz;
+    const len = Math.hypot(dx, dz) || 1;
+    const rightX = -dz / len, rightZ = dx / len;
+    const pSpotX = lx + rightX * 2.8;
+    const pSpotZ = lz + rightZ * 2.8;
+    const tgGround = getHeight(tx, tz);
+    if (rowan) {
+      rowan.wx = lx; rowan.wz = lz; rowan.wy = getHeight(lx, lz);
+      rowan.yaw = Math.atan2(tx - lx, tz - lz);
+    }
+    combat.duels.push({
+      missionId: m.id,
+      npcId: m.giver,
+      npcName: rowan ? rowan.name : "Rowan Quickdraw",
+      lineX: lx, lineZ: lz,
+      playerSpotX: pSpotX, playerSpotZ: pSpotZ,
+      targetX: tx, groundY: tgGround, targetY: tgGround + 4.8, targetZ: tz,
+      radius: 1.05,
+      swayAmp: 1.45,
+      swayFreq: 1.45,
+      phase: 0,
+      turn: "approach", // "approach" -> "player" -> "player_flight" -> "npc_draw" -> "npc_flight" -> "done"
+      round: 1,
+      npcDrawTimer: 0,
+      npcArrow: null,
+      lastResult: "",
+    });
+  } else if (m.type === "coven_choice") {
+    // Wandering Good NPC asks to wipe out evil coven; approaching coven auto-pops betrayal counter-offer!
+    const cnt = m.count || 4;
+    for (let i = 0; i < cnt; i++) {
+      const ang = (i / cnt) * Math.PI * 2 + 0.35;
+      const wx = tx + Math.cos(ang) * 9.5;
+      const wz = tz + Math.sin(ang) * 9.5;
+      const isSpeaker = i === 0;
+      combat.entities.push(makeEnemyEntity(`${m.id}_cov_${i}`, {
+        kind: "bandit_mixed",
+        name: isSpeaker ? "Mordecai (Coven Speaker)" : (i % 2 ? "Coven Archer" : "Coven Cultist"),
+        wx, wy: getHeight(wx, wz), wz,
+        missionId: m.id,
+        hp: isSpeaker ? 90 : 72,
+        speed: i % 2 ? 5.2 : 7.4,
+        damage: 14,
+        isArcher: i % 2 === 1,
+        attackRange: i % 2 === 1 ? 52 : 2.8,
+        aggroRange: 44,
+        model: isSpeaker ? "evil_wizard" : (i % 2 ? "cloaked_assassin" : "ghoul"),
+        covenHoldFire: true,
+        coinDrop: 10,
+      }));
+    }
+    combat.covenChoices.push({
+      missionId: m.id,
+      giverId: m.giver,
+      covenX: tx, covenZ: tz,
+      stage: "approach_coven", // "approach_coven" -> "kill_coven" | "kill_gideon"
+      choice: null,            // null | "good" | "evil"
+    });
+  } else if (m.type === "investigate" && Array.isArray(m.leads)) {
+    // Multi-lead investigation chain: Lead #1 -> Lead #2 -> Target Search Area -> Return to Giver!
+    combat.investigations.push({
+      missionId: m.id,
+      stageIdx: 0,
+      leads: m.leads.map((ld, idx) => {
+        const [wx, wz] = toWorld(ld.dx, ld.dz);
+        return { ...ld, idx, wx, wy: getHeight(wx, wz), wz };
+      }),
+    });
+  } else if (m.type === "ambush_wait") {
+    // Patient sniper ambush: reach pass overlook, wait 45-160s, kill neutral target passing through!
+    const waitMin = m.waitMin || 45;
+    const waitMax = m.waitMax || 160;
+    const waitTotal = waitMin + Math.random() * (waitMax - waitMin);
+    const startX = tx - 48, startZ = tz - 34;
+    const endX = tx + 52, endZ = tz + 38;
+    combat.ambushes.push({
+      missionId: m.id,
+      wx: tx, wy: getHeight(tx, tz), wz: tz,
+      radius: 24,
+      startX, startZ,
+      endX, endZ,
+      phase: "travel", // "travel" -> "waiting" -> "active" -> "done"
+      waitTotal,
+      waited: 0,
+      targetId: `${m.id}_amb_target`,
+      warnedOut: false,
+    });
   }
 }
 
@@ -2516,8 +2617,92 @@ function failMission(missionId, reason) {
   );
 }
 
+function openCovenBetrayalDialogue(cc, m) {
+  if (!cc || cc.stage !== "approach_coven") return;
+  cc.stage = "dialog_open";
+  dialogueOpen = true;
+  combat.bow.drawing = false;
+  combat.bow.charge = 0;
+  if (document.pointerLockElement === canvas) document.exitPointerLock();
+  SoundFX.chime(340, 0.28);
+
+  dlgNameplate.textContent = "MORDECAI — COVEN SPEAKER";
+  dlgText.textContent = `"Hold your bowstring, Sparrow! Wandering Ranger Gideon hired you to slaughter us for a measly ${m.reward} Coin? He's the tyrant shaking down road travelers! Turn around, put an arrow through Gideon out on the Ring Road instead, and our Coven will pay you ${m.evilReward || 265} Coin—nearly DOUBLE!"`;
+  dlgChoices.innerHTML = "";
+  dlgContinue.classList.add("hidden");
+
+  const stayGoodBtn = document.createElement("button");
+  stayGoodBtn.className = "choice-btn";
+  stayGoodBtn.innerHTML = `<span class="keycap">1</span> <span class="lever-tag lever-EMPATHETIC">[LOYAL • GOOD]</span> "Not a chance. I'm finishing Gideon's contract!" (${m.reward} Coin, +${m.alignDelta} Good)`;
+  stayGoodBtn.addEventListener("click", () => {
+    cc.stage = "kill_coven";
+    cc.choice = "good";
+    for (const e of combat.entities) {
+      if (e.missionId === m.id) {
+        e.covenHoldFire = false;
+        e.state = "chase";
+      }
+    }
+    closeDialogue();
+    SoundFX.melee();
+    toast("⚔ The Coven attacks! Wipe out all 4 cultists!");
+  });
+
+  const betrayBtn = document.createElement("button");
+  betrayBtn.className = "choice-btn";
+  betrayBtn.innerHTML = `<span class="keycap">2</span> <span class="lever-tag lever-HOSTILE">[BETRAY • EVIL]</span> "Double the coin? Deal—I'll hunt down Ranger Gideon." (${m.evilReward || 265} Coin, ${m.evilAlignDelta || -30} Evil)`;
+  betrayBtn.addEventListener("click", () => {
+    cc.stage = "kill_gideon";
+    cc.choice = "evil";
+    // Coven lowers weapons & steps aside peacefully!
+    combat.entities = combat.entities.filter((e) => e.missionId !== m.id);
+    const gid = NPC_WORLD.find((n) => n.id === cc.giverId);
+    const gx = gid ? gid.wx : toWorld(28, 48)[0];
+    const gz = gid ? gid.wz : toWorld(28, 48)[1];
+    combat.entities.push(makeEnemyEntity(`${m.id}_gideon_target`, {
+      kind: "guard_target",
+      name: "Ranger Gideon (Betrayed!)",
+      wx: gx, wy: getHeight(gx, gz), wz: gz,
+      missionId: m.id,
+      hp: 135, speed: 7.4, damage: 18,
+      isArcher: true, attackRange: 62, aggroRange: 72,
+      model: gid ? gid.model : "soldier",
+      coinDrop: 15,
+    }));
+    closeDialogue();
+    SoundFX.cloak();
+    toast(`☠ BETRAYAL! Compass now tracks Ranger Gideon—eliminate him for ${m.evilReward || 265} Coin!`);
+  });
+
+  dlgChoices.appendChild(stayGoodBtn);
+  dlgChoices.appendChild(betrayBtn);
+  dialogueOverlay.classList.remove("hidden");
+}
+
+function positionPlayerAtDuelLine(duel) {
+  if (!duel || duel.turn !== "approach") return;
+  const rowan = NPC_WORLD.find((n) => n.id === duel.npcId);
+  if (rowan) {
+    rowan.wx = duel.lineX; rowan.wz = duel.lineZ; rowan.wy = getHeight(duel.lineX, duel.lineZ);
+    rowan.yaw = Math.atan2(duel.targetX - duel.lineX, duel.targetZ - duel.lineZ);
+  }
+  player.x = duel.playerSpotX;
+  player.z = duel.playerSpotZ;
+  player.y = getHeight(player.x, player.z) + 2.4;
+  player.vy = 0; player.onGround = true;
+  player.yaw = Math.atan2(-(duel.targetX - player.x), -(duel.targetZ - player.z));
+  player.pitch = 0.06;
+  duel.turn = "player";
+  duel.round = 1;
+  const bowStats = computeBowStats(state, UPGRADES);
+  toast(`🎯 DUEL BEGINS! Round 1 — YOUR SHOT! (Both using ${bowStats.bowName})`);
+  SoundFX.chime(660, 0.22);
+}
+
 function markMissionObjectiveReady(missionId) {
   if (!state.activeMissions.includes(missionId) || state.readyMissions.includes(missionId)) return;
+  const ccBeforeClear = combat.covenChoices.find((c) => c.missionId === missionId);
+  const choseEvilCoven = ccBeforeClear?.choice === "evil";
   state.readyMissions.push(missionId);
   clearMissionSpawns(missionId);
   const m = getMissionById(missionId);
@@ -2564,13 +2749,41 @@ function markMissionObjectiveReady(missionId) {
     return;
   }
 
+  // Coven Betrayal Choice: if player betrayed Gideon, mark Gideon dead & pay out Coven's double Evil bounty!
+  if (m?.type === "coven_choice" && choseEvilCoven) {
+    if (!state.deadNpcs.includes(m.giver)) state.deadNpcs.push(m.giver);
+    const evilOverride = {
+      ...m,
+      reward: m.evilReward || 265,
+      alignDelta: m.evilAlignDelta || -30,
+      alignment: "evil",
+      completeLine: m.evilCompleteLine || "Ranger Gideon is silenced. Here is your double blood payout!",
+    };
+    completeMissionTurnIn(evilOverride);
+    return;
+  }
+
+  // Target-Shooting Duel pays out immediately right next to Rowan!
+  if (m?.type === "duel_shoot") {
+    completeMissionTurnIn(m);
+    return;
+  }
+
+  // ~15% of missions require returning to the original NPC in town for payment!
+  if (m && m.returnToGiver) {
+    const giver = NPC_WORLD.find((n) => n.id === m.giver);
+    toast(`★ Objective Complete! Return to ${giver ? giver.name : "Client"} (${m.village}) for 🪙 ${m.reward} Coin!`);
+    autoSave();
+    return;
+  }
+
   // One-Way Destination & Exploration Missions pay immediately at the destination — NO backtracking!
   if (m && ["deliver", "escort", "find", "shrines"].includes(m.type)) {
     completeMissionTurnIn(m);
     return;
   }
 
-  // Field-Complete Combat / Hunt / Tree-Shoot / Protect / Assassinate / Scout Missions:
+  // Field-Complete Combat / Hunt / Tree-Shoot / Protect / Assassinate / Scout / Ambush Missions:
   // A local runner/client sprints in from out of frame & pays you right on-site!
   if (m) {
     startFieldPayoffRunner(m, false);
@@ -3135,6 +3348,8 @@ function showMissionStartPopup(m, isDynamic = false) {
     const unatt = VILLAGE_SHRINES.filter((sr) => !(state.unlockedShrines || []).includes(sr.id));
     const nearSr = unatt.length ? nearestOf(unatt) : VILLAGE_SHRINES[0];
     tx = nearSr.wx; tz = nearSr.wz;
+  } else if (m.type === "investigate" && Array.isArray(m.leads) && m.leads.length > 0) {
+    [tx, tz] = toWorld(m.leads[0].dx, m.leads[0].dz);
   } else if (m.type === "tail") {
     [tx, tz] = toWorld(m.startDx, m.startDz);
   } else {
@@ -3143,16 +3358,38 @@ function showMissionStartPopup(m, isDynamic = false) {
   const { dist, dir } = getBearingLabel(tx, tz);
   const mType = isDynamic ? m.kind : m.type;
   const cnt = m.count || 1;
+  const giverObj = !isDynamic ? NPC_WORLD.find((n) => n.id === m.giver) : null;
+  const returnStep = (!isDynamic && m.returnToGiver)
+    ? `Return to <strong>${giverObj ? giverObj.name : "the client"}</strong> in <strong>${m.village}</strong> to collect <strong>🪙 ${m.reward} Coin</strong>!`
+    : `Once complete, you'll be paid <strong>🪙 ${m.reward} Coin</strong> right on-site!`;
   const steps = [];
 
-  if (mType === "protect") {
+  if (mType === "duel_shoot") {
+    const bowStats = computeBowStats(state, UPGRADES);
+    steps.push(`Stand shoulder-to-shoulder at the firing line beside <strong>Rowan Quickdraw</strong>—both of you use the exact same <strong>${bowStats.bowName}</strong> setup!`);
+    steps.push(`Trade <strong>1 arrow each</strong> at the hard distant swaying bullseye (<strong>Hold ${bowKey}</strong> to full draw &amp; release on your turn).`);
+    steps.push(`Be the <strong>first archer to hit the bullseye</strong> to win <strong>🪙 ${m.reward} Coin</strong>! (You can rematch right away if Rowan beats you.)`);
+  } else if (mType === "coven_choice") {
+    steps.push(`Follow the <strong>★ Gold Star</strong> (<strong>${dist}m ${dir}</strong>) to the evil Coven camp northwest of Oakhaven.`);
+    steps.push(`When you approach the camp, listen closely—the Coven Speaker may step out with a lucrative <strong>betrayal counter-offer</strong>!`);
+    steps.push(`Decide your path: wipe out the 4 Coven cultists for <strong>🪙 ${m.reward} Coin (+Good)</strong>, OR betray Ranger Gideon for <strong>🪙 ${m.evilReward || 265} Coin (-Evil)</strong>!`);
+  } else if (mType === "investigate") {
+    const lead1 = m.leads?.[0]?.name || "your first lead";
+    steps.push(`Follow the <strong>★ Gold Star</strong> (<strong>${dist}m ${dir}</strong>) and press <strong>[${intKey}]</strong> to question <strong>${lead1}</strong>.`);
+    steps.push(`Each witness gives you a new clue—follow the trail from Lead #1 → Lead #2 → the final search area to locate <strong>${m.findName || "the missing person"}</strong>.`);
+    steps.push(returnStep);
+  } else if (mType === "ambush_wait") {
+    steps.push(`Follow the <strong>★ Gold Star</strong> (<strong>${dist}m ${dir}</strong>) to the marked rocky pass overlook and enter the glowing ambush ring.`);
+    steps.push(`<strong>Hold position and wait patiently (45–160 seconds)</strong>—a neutral Rival Mercenary will walk right through the pass.`);
+    steps.push(`Drop them with your bow before they slip out the far end of the pass to earn <strong>🪙 ${m.reward} Coin</strong> (neutral job—zero morality shift!).`);
+  } else if (mType === "protect") {
     steps.push(`Follow the <strong>★ Gold Star</strong> on your compass (<strong>${dist}m ${dir}</strong>) to find the ambush.`);
     steps.push(`Defeat all <strong>${cnt} ambushers</strong> with your bow (<strong>Hold ${bowKey}</strong> to full draw, release to fire) <strong>before they kill the person you're protecting</strong>!`);
     steps.push(`Keep an eye on their green health bar—once every attacker falls, you'll be paid <strong>🪙 ${m.reward} Coin</strong> right on-site!`);
   } else if (mType === "tree_shoot") {
     steps.push(`Follow the <strong>★ Gold Star</strong> (<strong>${dist}m ${dir}</strong>) to the marked trees or ridge.`);
     steps.push(`<strong>LOOK UP</strong> high in the branches/sky and shoot down all <strong>${cnt} glowing hanging targets</strong> (<strong>Hold ${bowKey}</strong> to full draw &amp; release).`);
-    steps.push(`Once all ${cnt} targets are shattered, a runner will sprint over and pay you <strong>🪙 ${m.reward} Coin</strong> right there!`);
+    steps.push(returnStep);
   } else if (mType === "escort") {
     steps.push(`Walk with your escorted ally (stay within <strong>20m</strong> so they keep moving toward the glowing <strong>cyan Destination Pillar</strong>).`);
     steps.push(`Ambushers will attack your ally along the road—use your bow (<strong>${bowKey}</strong>) to drop them fast before they hurt your charge!`);
@@ -3160,11 +3397,11 @@ function showMissionStartPopup(m, isDynamic = false) {
   } else if (mType === "tail") {
     steps.push(`Follow the <strong>★ Gold Star</strong> (<strong>${dist}m ${dir}</strong>) and get within <strong>44m</strong> of the suspect to begin tailing.`);
     steps.push(`Stay discreetly <strong>12m – 48m behind</strong> them as they walk—getting too close or falling too far back raises suspicion!`);
-    steps.push(`Follow them all the way to their secret destination to earn <strong>🪙 ${m.reward} Coin</strong>!`);
+    steps.push(returnStep);
   } else if (mType === "scout") {
     steps.push(`Head toward the <strong>★ Gold Star</strong> (<strong>${dist}m ${dir}</strong>) to get a clear view of the raider camps.`);
     steps.push(`Hold <strong>[${zoomKey}] Telescope Scope</strong> and aim directly at each <strong>glowing red camp banner</strong> until it scans to 100%.`);
-    steps.push(`Scout all <strong>${cnt} camps</strong> to earn <strong>🪙 ${m.reward} Coin</strong> right on-site!`);
+    steps.push(returnStep);
   } else if (mType === "deliver") {
     steps.push(`Follow the <strong>★ Gold Star</strong> on your compass (<strong>${dist}m ${dir}</strong>) to <strong>${m.deliverLabel || "the drop-off point"}</strong>.`);
     steps.push(`Look for the glowing cyan delivery beacon and press <strong>[${intKey}]</strong> when you arrive.`);
@@ -3172,7 +3409,7 @@ function showMissionStartPopup(m, isDynamic = false) {
   } else if (mType === "find") {
     steps.push(`Follow the <strong>★ Gold Star</strong> (<strong>${dist}m ${dir}</strong>) to locate <strong>${m.findName || "the missing person"}</strong>.`);
     steps.push(`Look for their warm signal campfire and glowing beacon, then press <strong>[${intKey}]</strong> to speak with them.`);
-    steps.push(`Complete the rescue to collect <strong>🪙 ${m.reward} Coin</strong> immediately!`);
+    steps.push(returnStep);
   } else if (mType === "shrines") {
     const doneS = (state.unlockedShrines || []).length;
     steps.push(`Follow the <strong>★ Gold Star</strong> to each of the <strong>5 glowing cyan Village Sanctuary Shrines</strong> (${doneS}/5 attuned so far).`);
@@ -3185,7 +3422,7 @@ function showMissionStartPopup(m, isDynamic = false) {
   } else {
     steps.push(`Follow the <strong>★ Gold Star</strong> on your bottom compass (<strong>${dist}m ${dir}</strong>) to find your target${cnt > 1 ? "s" : ""}.`);
     steps.push(`Defeat all <strong>${cnt} target${cnt > 1 ? "s" : ""}</strong> (<strong>Hold ${bowKey}</strong> to full draw &amp; release to fire—headshots deal huge critical damage!).`);
-    steps.push(`Once cleared, you'll be paid <strong>🪙 ${m.reward} Coin</strong> right on-site!`);
+    steps.push(returnStep);
   }
 
   const badges = [
@@ -3194,6 +3431,7 @@ function showMissionStartPopup(m, isDynamic = false) {
   ];
   if (!isDynamic && m.alignDelta > 0) badges.push(`<span class="mc-badge good">☀ Good (+${m.alignDelta})</span>`);
   if (!isDynamic && m.alignDelta < 0) badges.push(`<span class="mc-badge evil">☠ Evil (${m.alignDelta})</span>`);
+  if (!isDynamic && m.returnToGiver) badges.push(`<span class="mc-badge">↩ Return to ${giverObj ? giverObj.name : "Client"}</span>`);
 
   const theme = !isDynamic && m.act4Path ? "mc-finale" : (!isDynamic && m.alignment === "evil" ? "mc-evil" : "mc-start");
   const eyebrow = isDynamic
@@ -3210,6 +3448,13 @@ function showMissionStartPopup(m, isDynamic = false) {
     bodyHtml: `<p>${m.desc}</p>`,
     stepsHtml: `<div class="mc-steps-hdr">WHAT TO DO</div><ol class="mc-step-list">${steps.map((s, idx) => `<li class="mc-step-item"><span class="mc-step-num">${idx + 1}</span><span>${s}</span></li>`).join("")}</ol>`,
     footerText: "Click anywhere or press Space to begin!",
+    onClose: mType === "duel_shoot" ? () => {
+      const duel = combat.duels.find((d) => d.missionId === m.id);
+      if (duel && Math.hypot(player.x - duel.lineX, player.z - duel.lineZ) < 26) {
+        positionPlayerAtDuelLine(duel);
+      }
+      relockPointer();
+    } : null,
   });
 }
 
@@ -3416,6 +3661,40 @@ function openNpcDialogue(target) {
     } else {
       markMissionObjectiveReady(mid);
     }
+    return;
+  }
+
+  // Multi-Lead Investigation NPC interaction (Lead #1 -> Lead #2 -> Missing Person -> Return to Client!)
+  if (target.kind === "investigate_lead") {
+    const inv = combat.investigations.find((x) => x.missionId === target.missionId);
+    if (!inv) return;
+    const ld = inv.leads[inv.stageIdx];
+    if (!ld) return;
+    dialogueOpen = true;
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
+    dlgNameplate.textContent = `${ld.name.toUpperCase()} — ${ld.role.toUpperCase()}`;
+    dlgText.textContent = ld.line;
+    dlgChoices.innerHTML = "";
+    dlgContinue.classList.add("hidden");
+    const nextBtn = document.createElement("button");
+    nextBtn.className = "choice-btn";
+    const hasNext = inv.stageIdx + 1 < inv.leads.length;
+    nextBtn.innerHTML = hasNext
+      ? `<span class="keycap">1</span> <span class="lever-tag lever-PRAGMATIC">[FOLLOW CLUE]</span> Thanks—I'll head to ${inv.leads[inv.stageIdx + 1].name}!`
+      : `<span class="keycap">1</span> <span class="lever-tag lever-EMPATHETIC">[REPORT BACK]</span> Hang tight—I'll tell Scholar Darius right away!`;
+    nextBtn.addEventListener("click", () => {
+      closeDialogue();
+      SoundFX.chime(660, 0.25);
+      if (hasNext) {
+        inv.stageIdx += 1;
+        const nextLd = inv.leads[inv.stageIdx];
+        toast(`🔎 New Lead! Follow ★ on your compass to ${nextLd.name}!`);
+      } else {
+        markMissionObjectiveReady(inv.missionId);
+      }
+    });
+    dlgChoices.appendChild(nextBtn);
+    dialogueOverlay.classList.remove("hidden");
     return;
   }
 
@@ -3871,6 +4150,11 @@ function firePlayerArrow() {
     return;
   }
 
+  const activeDuel = combat.duels.find((d) => d.turn === "player" && Math.hypot(player.x - d.lineX, player.z - d.lineZ) < 18);
+  if (activeDuel) {
+    activeDuel.turn = "player_flight";
+  }
+
   combat.arrows.push({
     x: camX + fx * 0.9,
     y: camY + fy * 0.9 - 0.08,
@@ -3884,6 +4168,7 @@ function firePlayerArrow() {
     legendary: bowStats.bowTier === 4,
     life: 6.0,
     isTutShot: isTutActive,
+    duelMissionId: activeDuel ? activeDuel.missionId : null,
   });
 
   state.stats.shotsFired += 1;
@@ -4083,6 +4368,17 @@ function applyDamageToEntity(ent, dmg, isCrit, mode = false, byAlly = false) {
 
   if (ent.fleeWhenHit) ent.state = "flee";
   else if (ent.state === "idle") ent.state = "chase";
+  // If player attacks a holding-fire Coven cultist early, immediately lock into the Good wipe-out fight!
+  if (ent.covenHoldFire && ent.missionId) {
+    const cc = combat.covenChoices.find((c) => c.missionId === ent.missionId);
+    if (cc && cc.stage === "approach_coven") {
+      cc.stage = "kill_coven";
+      cc.choice = "good";
+    }
+    for (const other of combat.entities) {
+      if (other.missionId === ent.missionId) { other.covenHoldFire = false; other.state = "chase"; }
+    }
+  }
 
   if (ent.hp <= 0 && ent.state !== "dead") {
     const wasAttackingInVillage = ent.isAnimal && (ent.damage > 0 || ent.state === "chase");
@@ -4198,9 +4494,25 @@ function getNearbyTarget() {
       }
     }
   }
+  for (const inv of combat.investigations) {
+    const ld = inv.leads[inv.stageIdx];
+    if (!ld) continue;
+    if (isAimedAt(ld.wx, ld.wz, 10.5)) {
+      const d = Math.hypot(player.x - ld.wx, player.z - ld.wz);
+      if (d < bestD) {
+        bestD = d;
+        best = {
+          kind: "investigate_lead",
+          name: ld.isFinal ? `Speak to ${ld.name} (Found!)` : `Question ${ld.name} (Lead #${inv.stageIdx + 1})`,
+          missionId: inv.missionId,
+        };
+      }
+    }
+  }
   for (const npc of NPC_WORLD) {
     if (isIntroIsolated() && npc.id !== "hal") continue;
     if (npc.id === "hal" && state.tutorialStep < 4) continue;
+    if (combat.covenChoices.some((c) => c.stage === "kill_gideon" && c.giverId === npc.id)) continue;
     if (state.deadNpcs.includes(npc.id)) continue;
     if (!isAimedAt(npc.wx, npc.wz, bestD)) continue;
     const d = Math.hypot(player.x - npc.wx, player.z - npc.wz);
@@ -4255,6 +4567,38 @@ function getActiveObjectiveForNav() {
         if (g) return { label: `Turn in to ${g.name}: ${m.title}`, wx: g.wx, wz: g.wz };
       }
       ensureMissionSpawned(m);
+
+      // 0A. Target-Shooting Duel: Guide to Firing Line, then to Distant Swaying Bullseye!
+      const duel = combat.duels.find((d) => d.missionId === m.id);
+      if (duel) {
+        if (duel.turn === "approach") return { label: `Meet ${duel.npcName} at Firing Line`, wx: duel.playerSpotX, wz: duel.playerSpotZ };
+        return { label: `Duel Target (Round ${duel.round} • ${duel.turn === "player" ? "YOUR SHOT!" : `${duel.npcName}'s Turn`})`, wx: duel.targetX, wz: duel.targetZ };
+      }
+
+      // 0B. Multi-Lead Investigation: Guide to Current Witness Lead or Final Search Area!
+      const inv = combat.investigations.find((x) => x.missionId === m.id);
+      if (inv) {
+        const ld = inv.leads[inv.stageIdx];
+        if (ld) {
+          return {
+            label: ld.isFinal ? `Search Canyon Shelf: Find ${ld.name} [E]` : `Lead #${inv.stageIdx + 1}: Question ${ld.name} [E]`,
+            wx: ld.wx, wz: ld.wz,
+          };
+        }
+      }
+
+      // 0C. Patient Sniper Ambush Wait: Guide to Ambush Overlook, then Live Target Passing Through!
+      const amb = combat.ambushes.find((a) => a.missionId === m.id);
+      if (amb) {
+        if (amb.phase === "active") {
+          const tgt = combat.entities.find((e) => e.id === amb.targetId && e.state !== "dead");
+          if (tgt) return { label: `AMBUSH! Drop ${tgt.name} Before Escape!`, wx: tgt.wx, wz: tgt.wz };
+        }
+        return {
+          label: amb.phase === "waiting" ? `Hold Ambush Position (Waiting ${Math.floor(amb.waited)}s...)` : `Go to Ambush Overlook Pass`,
+          wx: amb.wx, wz: amb.wz,
+        };
+      }
 
       // 1. Escort: Guide to Ally if >18m away, else to Destination Pillar
       const esc = combat.escorts.find((e) => e.missionId === m.id);
@@ -4501,6 +4845,10 @@ function resetWorldForState() {
   combat.piTails = [];
   combat.scoutPoints = [];
   combat.deliverPoints = [];
+  combat.duels = [];
+  combat.covenChoices = [];
+  combat.investigations = [];
+  combat.ambushes = [];
   hostileVillages.clear();
   shrineCooldowns.clear();
   villageAnimalGrace.clear();
@@ -4740,6 +5088,51 @@ function buildTestBench() {
     resetWorldForState();
     toast("Click or press [E] on the glowing Mirehollow Monolith to enter the Demon Spirit Rift!");
     relockPointer();
+  });
+
+  addCard("15. 🎯 Target-Shooting Duel vs Rowan Quickdraw", "Side-by-side 1-shot-each duel at a hard target with matched bow gear!", () => {
+    state = createDefaultState(1);
+    state.tutorialStep = 5;
+    state.upgrades = ["bow_ash", "flight_goose", "acc_bracer"];
+    const rowan = NPC_WORLD.find((n) => n.id === "rowan_archer");
+    player.x = (rowan ? rowan.homeX : 72) + 3; player.z = (rowan ? rowan.homeZ : 234) + 3;
+    player.y = getHeight(player.x, player.z) + 2.4;
+    resetWorldForState();
+    acceptMission(getMissionById("duel_longshot"));
+  });
+
+  addCard("16. ⚖ Wandering Ranger vs Evil Coven Betrayal", "Walk up to Hollow Pines Coven for the auto-popup betrayal counter-offer!", () => {
+    state = createDefaultState(1);
+    state.tutorialStep = 5;
+    state.upgrades = ["bow_ash", "bow_recurve", "flight_goose", "acc_bracer", "pow_iron"];
+    const [wx, wz] = toWorld(-22, 68);
+    player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4;
+    const [tx, tz] = toWorld(-38, 60);
+    player.yaw = Math.atan2(-(tx - wx), -(tz - wz));
+    resetWorldForState();
+    acceptMission(getMissionById("coven_dilemma"));
+  });
+
+  addCard("17. 🔎 Multi-Lead Investigation (Lost Cartographer)", "Trace Lead #1 (Joren) → Lead #2 (Bram) → Elena → Return to Darius", () => {
+    state = createDefaultState(1);
+    state.tutorialStep = 5;
+    const [wx, wz] = toWorld(-82, -8);
+    player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4;
+    const [tx, tz] = toWorld(-78, -6);
+    player.yaw = Math.atan2(-(tx - wx), -(tz - wz));
+    resetWorldForState();
+    acceptMission(getMissionById("find_explorer"));
+  });
+
+  addCard("18. ⏳ Sniper Ambush Wait (The Long Wait)", "Sit in ambush at the rocky pass (45–160s wait) for neutral target!", () => {
+    state = createDefaultState(1);
+    state.tutorialStep = 5;
+    state.upgrades = ["bow_ash", "bow_recurve", "flight_bodkin", "acc_sight", "focus_breath"];
+    const [wx, wz] = toWorld(-24, -36);
+    player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4;
+    player.yaw = 0.6;
+    resetWorldForState();
+    acceptMission(getMissionById("ambush_courier"));
   });
 }
 openTestBenchBtn.addEventListener("click", () => { buildTestBench(); testBenchModal.classList.remove("hidden"); });
@@ -5147,6 +5540,11 @@ document.addEventListener("pointerlockchange", () => {
 
 function beginBowDrawInput() {
   if (state.tutorialStep === 1) return; // On-rails Step 1: spot boar first!
+  const waitDuel = combat.duels.find((d) => d.turn !== "approach" && d.turn !== "player" && d.turn !== "done" && Math.hypot(player.x - d.lineX, player.z - d.lineZ) < 18);
+  if (waitDuel) {
+    toast(`Hold fire! Wait for ${waitDuel.npcName}'s shot to finish...`);
+    return;
+  }
   if (combat.bow.meleeTimer <= 0 && !combat.bow.drawing) {
     combat.bow.drawing = true;
     SoundFX.bowDraw();
@@ -5455,6 +5853,25 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
       }
     }
 
+    // 1B. Check Target-Shooting Duel Bullseye!
+    if (!hitSomething) {
+      for (const duel of combat.duels) {
+        if (duel.turn === "done") continue;
+        const sway = Math.sin(nowSec * duel.swayFreq + duel.phase) * duel.swayAmp;
+        const dtx = duel.targetX + sway;
+        if (segmentHitsSphere(px, py, pz, a.x, a.y, a.z, dtx, duel.targetY, duel.targetZ, duel.radius + 0.25)) {
+          hitSomething = true;
+          duel.turn = "done";
+          state.stats.shotsHit += 1;
+          combat.hitMarker = { timer: 0.35, crit: true, label: "BULLSEYE! YOU WIN!" };
+          SoundFX.killChord();
+          spawnWorldPopup(dtx, duel.targetY + 0.9, duel.targetZ, "★ WINNER!", true);
+          markMissionObjectiveReady(duel.missionId);
+          break;
+        }
+      }
+    }
+
     // 2. Check Combat Entities & Wildlife (Headshot Crit + Body Capsule)
     if (!hitSomething) {
       for (const e of combat.entities) {
@@ -5525,6 +5942,14 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
       if (a.y <= gh + 0.1 || a.life <= 0 || Math.abs(a.x) > HALF || Math.abs(a.z) > HALF) {
         if (a.isTutShot && (state.tutorialStep === 2 || state.tutorialStep === 3)) {
           missedTutShot = true;
+        }
+        if (a.duelMissionId) {
+          const duel = combat.duels.find((d) => d.missionId === a.duelMissionId && d.turn === "player_flight");
+          if (duel) {
+            duel.turn = "npc_draw";
+            duel.npcDrawTimer = bowStats.drawTime + 0.55;
+            toast(`Missed! Now it's ${duel.npcName}'s shot (matched ${bowStats.bowName})...`);
+          }
         }
         if (a.y <= gh + 0.15) {
           combat.stuckArrows.push({ x: a.x, y: gh + 0.12, z: a.z, vx: a.vx, vy: a.vy, vz: a.vz, legendary: a.legendary, life: 7.0 });
@@ -5698,6 +6123,30 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
           SoundFX.melee();
         }
       }
+      continue;
+    }
+
+    // Hold fire peacefully if Coven Speaker hasn't offered the betrayal dialogue yet!
+    if (e.covenHoldFire) {
+      e.yaw = Math.atan2(dxP, dzP);
+      continue;
+    }
+
+    // Ambush Target walking steadily through the pass (runs/fights if hit, fails mission if it escapes!)
+    if (e.isAmbushTarget) {
+      const dxE = e.ambushEndX - e.wx, dzE = e.ambushEndZ - e.wz;
+      const dEnd = Math.hypot(dxE, dzE) || 0.01;
+      if (dEnd < 6.0) {
+        failMission(e.missionId, `${e.name} escaped through the pass before you stopped them!`);
+        continue;
+      }
+      const wounded = e.hp < e.maxHp;
+      const spd = wounded ? e.speed * 1.42 : e.speed;
+      e.wx += (dxE / dEnd) * spd * worldDt;
+      e.wz += (dzE / dEnd) * spd * worldDt;
+      e.wy = getHeight(e.wx, e.wz);
+      e.yaw = Math.atan2(dxE, dzE);
+      e.walkPhase += worldDt * (wounded ? 12.0 : 8.0);
       continue;
     }
 
@@ -6034,6 +6483,162 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
           toast(rem === 0 ? "All raider camps scouted! Report back." : `Scouted ${sp.label}! (${rem} left)`);
           if (rem === 0) markMissionObjectiveReady(sp.missionId);
         }
+      }
+    }
+  }
+
+  // Target-Shooting Duel Simulation (Side-by-Side, Matched Bow Stats, 1 Shot Each!)
+  for (const duel of combat.duels) {
+    if (duel.turn === "done") continue;
+    const rowan = NPC_WORLD.find((n) => n.id === duel.npcId);
+    if (rowan) {
+      rowan.wx = duel.lineX; rowan.wz = duel.lineZ; rowan.wy = getHeight(duel.lineX, duel.lineZ);
+      rowan.yaw = Math.atan2(duel.targetX - duel.lineX, duel.targetZ - duel.lineZ);
+    }
+    if (duel.turn === "approach") {
+      if (Math.hypot(player.x - duel.lineX, player.z - duel.lineZ) < 12) {
+        positionPlayerAtDuelLine(duel);
+      }
+      continue;
+    }
+    if (duel.turn === "npc_draw") {
+      duel.npcDrawTimer -= rawDt;
+      if (duel.npcDrawTimer <= 0) {
+        // Rowan fires a real 3D ballistic arrow using Sparrow's EXACT bowStats (speed, gravity, spreadDeg)!
+        const ox = duel.lineX, oy = getHeight(duel.lineX, duel.lineZ) + 1.9, oz = duel.lineZ;
+        const speed = bowStats.speed;
+        const grav = bowStats.gravity;
+        const estT = Math.hypot(duel.targetX - ox, duel.targetZ - oz) / Math.max(12, speed);
+        const swayAtImpact = Math.sin((nowSec + estT) * duel.swayFreq + duel.phase) * duel.swayAmp;
+        const aimX = duel.targetX + swayAtImpact;
+        const aimY = duel.targetY;
+        const aimZ = duel.targetZ;
+        const dx = aimX - ox, dz = aimZ - oz;
+        const dy = aimY - oy + 0.5 * grav * estT * estT;
+        const len = Math.hypot(dx, dy, dz) || 1;
+        // Fair skill spread: matched bow spread + slight human aim variance that tightens each round!
+        const skillDeg = Math.max(0.45, 1.95 - (duel.round - 1) * 0.35) + bowStats.spreadDeg * 0.45;
+        const spRad = (skillDeg * Math.PI) / 180;
+        const jYaw = (Math.random() - 0.5) * 2 * spRad;
+        const jPitch = (Math.random() - 0.5) * 2 * spRad;
+        const baseYaw = Math.atan2(dx, dz) + jYaw;
+        const horiz = Math.hypot(dx, dz) || 1;
+        const basePitch = Math.atan2(dy, horiz) + jPitch;
+        const cp = Math.cos(basePitch);
+        duel.npcArrow = {
+          x: ox, y: oy, z: oz,
+          vx: Math.sin(baseYaw) * cp * speed,
+          vy: Math.sin(basePitch) * speed,
+          vz: Math.cos(baseYaw) * cp * speed,
+          gravity: grav,
+          legendary: bowStats.bowTier === 4,
+          life: 6.0,
+        };
+        duel.turn = "npc_flight";
+        SoundFX.bowShoot(1.0, bowStats.bowTier === 4);
+      }
+    } else if (duel.turn === "npc_flight" && duel.npcArrow) {
+      const a = duel.npcArrow;
+      const px = a.x, py = a.y, pz = a.z;
+      a.vy -= a.gravity * rawDt;
+      a.x += a.vx * rawDt;
+      a.y += a.vy * rawDt;
+      a.z += a.vz * rawDt;
+      a.life -= rawDt;
+      const sway = Math.sin(nowSec * duel.swayFreq + duel.phase) * duel.swayAmp;
+      const dtx = duel.targetX + sway;
+      if (segmentHitsSphere(px, py, pz, a.x, a.y, a.z, dtx, duel.targetY, duel.targetZ, duel.radius + 0.15)) {
+        duel.npcArrow = null;
+        duel.turn = "done";
+        SoundFX.hurt();
+        spawnWorldPopup(dtx, duel.targetY + 0.9, duel.targetZ, `${duel.npcName} HIT!`, true);
+        const dm = getMissionById(duel.missionId);
+        openBetaModal(
+          `🎯 ${duel.npcName.toUpperCase()} HIT THE BULLSEYE FIRST!`,
+          `<p style="font-size:18px;"><strong>${duel.npcName}</strong> nailed the distant swaying target on Round ${duel.round} using the same <strong>${bowStats.bowName}</strong>!</p>
+           <p class="beta-note">Ready for a rematch? Stand right back on the firing line and claim the 145 Coin prize!</p>`,
+          [
+            {
+              label: "↻ Rematch Right Now!",
+              className: "start-btn",
+              onClick: () => {
+                closeBetaModal(true);
+                duel.turn = "approach";
+                duel.round = 1;
+                positionPlayerAtDuelLine(duel);
+                relockPointer();
+              },
+            },
+            {
+              label: "Step Away for Now",
+              className: "hud-btn",
+              onClick: () => {
+                closeBetaModal(true);
+                if (dm) {
+                  state.activeMissions = state.activeMissions.filter((id) => id !== dm.id);
+                  clearMissionSpawns(dm.id);
+                  if (state.trackedMission === dm.id) state.trackedMission = state.activeMissions[0] || null;
+                  autoSave();
+                }
+              },
+            },
+          ]
+        );
+      } else if (a.y <= getHeight(a.x, a.z) + 0.1 || a.life <= 0) {
+        duel.npcArrow = null;
+        duel.round += 1;
+        duel.turn = "player";
+        SoundFX.tick(420);
+        toast(`🎯 ${duel.npcName} missed! Round ${duel.round} — YOUR TURN! Take your shot!`);
+      }
+    }
+  }
+
+  // Wandering Good NPC -> Evil Coven Auto-Popup Betrayal Trigger!
+  for (const cc of combat.covenChoices) {
+    if (cc.stage !== "approach_coven") continue;
+    if (Math.hypot(player.x - cc.covenX, player.z - cc.covenZ) <= 38) {
+      const m = getMissionById(cc.missionId);
+      if (m) openCovenBetrayalDialogue(cc, m);
+    }
+  }
+
+  // Patient Sniper Ambush Wait Mission (45-160s real-time wait in ambush position!)
+  for (const amb of combat.ambushes) {
+    if (amb.phase === "done") continue;
+    const dPos = Math.hypot(player.x - amb.wx, player.z - amb.wz);
+    if (amb.phase === "travel") {
+      if (dPos <= amb.radius) {
+        amb.phase = "waiting";
+        amb.warnedOut = false;
+        SoundFX.chime(560, 0.2);
+        toast("🎯 IN AMBUSH POSITION! Sit tight and watch the pass—your target will arrive soon...");
+      }
+    } else if (amb.phase === "waiting") {
+      if (dPos <= amb.radius + 5) {
+        amb.waited += rawDt;
+        amb.warnedOut = false;
+        if (amb.waited >= amb.waitTotal) {
+          amb.phase = "active";
+          SoundFX.chime(760, 0.35);
+          toast("👁 TARGET SPOTTED! The Rival Mercenary is entering the pass—drop them before they escape!");
+          combat.entities.push(makeEnemyEntity(amb.targetId, {
+            kind: "bandit",
+            name: "Rival Mercenary (Target)",
+            wx: amb.startX, wy: getHeight(amb.startX, amb.startZ), wz: amb.startZ,
+            missionId: amb.missionId,
+            hp: 95, speed: 6.2, damage: 12,
+            aggroRange: 0,
+            model: "hooded_adventurer",
+            isAmbushTarget: true,
+            ambushEndX: amb.endX,
+            ambushEndZ: amb.endZ,
+            coinDrop: 12,
+          }));
+        }
+      } else if (!amb.warnedOut) {
+        amb.warnedOut = true;
+        toast("⚠ You stepped out of the ambush overlook—return to the glowing ring to resume waiting!");
       }
     }
   }
@@ -6967,10 +7572,50 @@ function frame(now) {
     bowNameTag.textContent = `${bowStats.bowName}${slowMoActive ? " • SLOW-MO" : ""} • ∞ Arrows`;
 
     // Live Mission Status Widget (keyed to tracked mission!)
+    const activeDuelHud = combat.duels.find((d) => d.missionId === state.trackedMission) || combat.duels[0];
+    const activeInvHud = combat.investigations.find((x) => x.missionId === state.trackedMission) || combat.investigations[0];
+    const activeAmbHud = combat.ambushes.find((a) => a.missionId === state.trackedMission) || combat.ambushes[0];
+    const activeCovenHud = combat.covenChoices.find((c) => c.missionId === state.trackedMission) || combat.covenChoices[0];
     const activePi = combat.piTails.find((p) => p.missionId === state.trackedMission) || combat.piTails[0];
     const activeEsc = combat.escorts.find((e) => e.missionId === state.trackedMission) || combat.escorts[0];
     const activeScouts = combat.scoutPoints.filter((s) => s.missionId === state.trackedMission);
-    if (activePi && state.trackedMission === activePi.missionId) {
+    if (activeDuelHud && state.trackedMission === activeDuelHud.missionId && activeDuelHud.turn !== "done") {
+      const distT = Math.round(Math.hypot(activeDuelHud.targetX - activeDuelHud.lineX, activeDuelHud.targetZ - activeDuelHud.lineZ));
+      const turnText = activeDuelHud.turn === "approach"
+        ? `Walk up beside ${activeDuelHud.npcName} to start!`
+        : activeDuelHud.turn === "player"
+          ? `<strong style="color:#7dffb0;">YOUR TURN — Take 1 Shot!</strong>`
+          : activeDuelHud.turn === "player_flight"
+            ? `<strong style="color:#ffe49c;">Arrow in flight...</strong>`
+            : `<strong style="color:#ff9e94;">${activeDuelHud.npcName}'s Turn — Hold Fire!</strong>`;
+      missionStatusBox.classList.remove("hidden");
+      missionStatusBox.innerHTML = `<div class="ms-title">🎯 MARKSMAN DUEL — ROUND ${activeDuelHud.round} (${distT}m)</div>
+        <div>${turnText}</div>
+        <div style="font-size:12px;color:#b8d4f0;margin-top:3px;">Matched Gear: ${bowStats.bowName} • First hit wins!</div>`;
+    } else if (activeInvHud && state.trackedMission === activeInvHud.missionId) {
+      const ld = activeInvHud.leads[activeInvHud.stageIdx];
+      missionStatusBox.classList.remove("hidden");
+      missionStatusBox.innerHTML = `<div class="ms-title">🔎 INVESTIGATION — CLUE ${activeInvHud.stageIdx + 1} OF ${activeInvHud.leads.length}</div>
+        <div>${ld?.isFinal ? `Search Canyon Shelf: Find <strong>${ld.name} [E]</strong>` : `Question <strong>${ld?.name || "Lead"} [E]</strong>`}</div>
+        <div class="ms-bar-track"><div class="ms-bar-fill" style="width:${Math.round(((activeInvHud.stageIdx) / activeInvHud.leads.length) * 100)}%;background:#52e4ff;"></div></div>`;
+    } else if (activeAmbHud && state.trackedMission === activeAmbHud.missionId) {
+      const inZone = Math.hypot(player.x - activeAmbHud.wx, player.z - activeAmbHud.wz) <= activeAmbHud.radius + 5;
+      missionStatusBox.classList.remove("hidden");
+      missionStatusBox.innerHTML = `<div class="ms-title">⏳ SNIPER AMBUSH — THE LONG WAIT</div>
+        <div>${activeAmbHud.phase === "travel"
+          ? `Travel to the rocky pass overlook (${Math.round(Math.hypot(player.x - activeAmbHud.wx, player.z - activeAmbHud.wz))}m)`
+          : activeAmbHud.phase === "waiting"
+            ? (inZone ? `<strong style="color:#ffe49c;">Holding Ambush...</strong> Watched: <strong>${Math.floor(activeAmbHud.waited)}s</strong> (Watch the pass!)` : `<strong style="color:#ff8e86;">Return to Ambush Ring!</strong>`)
+            : `<strong style="color:#ff7878;">TARGET IN THE PASS!</strong> Drop them before they escape!`}</div>`;
+    } else if (activeCovenHud && state.trackedMission === activeCovenHud.missionId) {
+      missionStatusBox.classList.remove("hidden");
+      missionStatusBox.innerHTML = `<div class="ms-title">⚖ THE HOLLOW PACT</div>
+        <div>${activeCovenHud.stage === "approach_coven"
+          ? `Approach the Hollow Pines Coven camp (${Math.round(Math.hypot(player.x - activeCovenHud.covenX, player.z - activeCovenHud.covenZ))}m)`
+          : activeCovenHud.stage === "kill_gideon"
+            ? `<strong style="color:#ff8080;">BETRAYAL:</strong> Hunt down Ranger Gideon for 265 Coin!`
+            : `<strong style="color:#7dffb0;">LOYAL TO GIDEON:</strong> Eliminate all 4 Coven cultists!`}</div>`;
+    } else if (activePi && state.trackedMission === activePi.missionId) {
       const d = Math.round(Math.hypot(player.x - activePi.wx, player.z - activePi.wz));
       const goodBand = d >= 12 && d <= 48;
       missionStatusBox.classList.remove("hidden");
@@ -7204,13 +7849,15 @@ function frame(now) {
     }
   }
 
-  // Named NPCs (hidden during opening intro except Tanner Hal after boar kill; show weapon when fighting or defending!)
+  // Named NPCs (hidden during opening intro except Tanner Hal after boar kill; show weapon when fighting, defending, or dueling!)
   for (const npc of NPC_WORLD) {
     if (state.deadNpcs.includes(npc.id) || npc.knockedOutTimer > 0) continue;
     if (isIntroIsolated() && npc.id !== "hal") continue;
     if (npc.id === "hal" && state.tutorialStep < 4) continue;
+    if (combat.covenChoices.some((c) => c.stage === "kill_gideon" && c.giverId === npc.id)) continue;
+    const activeDuelNpc = combat.duels.find((d) => d.npcId === npc.id && d.turn !== "done");
     const isFighting = npc.provoked || (!npc.isShop && npc.alignment !== "evil" && (isTownsHostile(state) || hostileVillages.has(npc.villageKey) || isVillageHot(state, npc.villageKey)));
-    if (canMove && !isFighting && !npc.defendingAnimal) updateWanderer(npc, worldDt, dialogueOpen && activeDialogNpc?.id === npc.id);
+    if (canMove && !isFighting && !npc.defendingAnimal && !activeDuelNpc) updateWanderer(npc, worldDt, dialogueOpen && activeDialogNpc?.id === npc.id);
     if (Math.hypot(camX - npc.wx, camZ - npc.wz) < 190) {
       const mesh = GLB_CACHE[npc.model];
       const halRunning = introSeq?.phase === "hal_run_in" && npc.id === "hal";
@@ -7221,6 +7868,9 @@ function frame(now) {
       if (isFighting) {
         addNpcWeaponMesh(dyn, npc, nowSec);
         dyn.addPyramid(npc.wx, npc.wy + 3.25, npc.wz, 0.28, 0.60, 4, [1.0, 0.22, 0.22], 1.3);
+      } else if (activeDuelNpc) {
+        addNpcWeaponMesh(dyn, npc, nowSec);
+        dyn.addPyramid(npc.wx, npc.wy + 3.35, npc.wz, 0.30, 0.65, 4, [1.0, 0.86, 0.26], 1.4);
       } else if (npc.defendingAnimal) {
         addNpcWeaponMesh(dyn, npc, nowSec);
         dyn.addPyramid(npc.wx, npc.wy + 3.25, npc.wz, 0.30, 0.62, 4, [0.30, 0.94, 1.0], 1.35);
@@ -7299,6 +7949,41 @@ function frame(now) {
   // Shootable Tree / Swaying Targets
   for (const t of combat.treeTargets) {
     if (!t.hit) addTreeTargetMesh(dyn, t, nowSec);
+  }
+
+  // Target-Shooting Duel Bullseye Stand + Rowan's Flying Arrow!
+  for (const duel of combat.duels) {
+    if (duel.turn === "done") continue;
+    const sway = Math.sin(nowSec * duel.swayFreq + duel.phase) * duel.swayAmp;
+    const bx = duel.targetX + sway, by = duel.targetY, bz = duel.targetZ;
+    // Tall timber post + glowing concentric red/white/gold bullseye target!
+    dyn.addBox(duel.targetX, duel.groundY + 2.4, duel.targetZ, 0.36, 4.8, 0.36, [0.42, 0.26, 0.14]);
+    dyn.addSphere(bx, by, bz, duel.radius, duel.radius, 0.28, [0.94, 0.18, 0.18], 0.95);
+    dyn.addSphere(bx, by, bz, duel.radius * 0.65, duel.radius * 0.65, 0.34, [0.98, 0.96, 0.92], 0.85);
+    dyn.addSphere(bx, by, bz, duel.radius * 0.32, duel.radius * 0.32, 0.40, [1.0, 0.84, 0.16], 1.45);
+    dyn.addPyramid(bx, by + duel.radius + 0.9 + Math.sin(nowSec * 4) * 0.2, bz, 0.36, 0.85, 4, [1.0, 0.88, 0.25], 1.6);
+    if (duel.npcArrow) addArrowMesh(dyn, duel.npcArrow, false);
+  }
+
+  // Multi-Lead Investigation NPCs (Current active lead + warm campfire for Elena!)
+  for (const inv of combat.investigations) {
+    const ld = inv.leads[inv.stageIdx];
+    if (!ld) continue;
+    const mesh = GLB_CACHE[ld.model];
+    if (mesh) glbQueue.push({ mesh, mat: mat4Character(ld.wx, ld.wy, ld.wz, Math.atan2(player.x - ld.wx, player.z - ld.wz), 1, 1, 1, 0) });
+    else dyn.addBox(ld.wx, ld.wy + 1.3, ld.wz, 0.9, 2.5, 0.9, [0.28, 0.72, 0.92], 0.2);
+    if (ld.isFinal) {
+      dyn.addPyramid(ld.wx + 2.0, ld.wy + 0.3, ld.wz + 1.4, 0.55, 1.3 + Math.sin(nowSec * 9) * 0.28, 5, [1.0, 0.58, 0.14], 1.45);
+    }
+    dyn.addPyramid(ld.wx, ld.wy + 3.5 + Math.sin(nowSec * 3.5) * 0.28, ld.wz, 0.46, 1.0, 4, [0.38, 0.95, 1.0], 1.65);
+  }
+
+  // Patient Sniper Ambush Overlook Ring & Tactical Marker!
+  for (const amb of combat.ambushes) {
+    if (amb.phase === "done") continue;
+    const ringCol = amb.phase === "active" ? [1.0, 0.28, 0.24] : amb.phase === "waiting" ? [1.0, 0.84, 0.26] : [0.35, 0.92, 1.0];
+    dyn.addDisc(amb.wx, amb.wy + 0.12, amb.wz, 3.4, 3.4, 16, ringCol, 0.45);
+    dyn.addPyramid(amb.wx, amb.wy + 2.8 + Math.sin(nowSec * 3.2) * 0.25, amb.wz, 0.34, 0.78, 4, ringCol, 1.35);
   }
 
   // Protected Allies (for 'protect' missions — green shield beacon & 3D character!)
@@ -7459,7 +8144,7 @@ function frame(now) {
 
   for (const { npc, el } of npcTagPool) {
     const dist = Math.hypot(player.x - npc.wx, player.z - npc.wz);
-    if (hideTags || dist > 55 || state.deadNpcs.includes(npc.id) || npc.knockedOutTimer > 0 || (isIntroIsolated() && npc.id !== "hal") || (npc.id === "hal" && state.tutorialStep < 4)) { el.style.display = "none"; continue; }
+    if (hideTags || dist > 55 || state.deadNpcs.includes(npc.id) || npc.knockedOutTimer > 0 || (isIntroIsolated() && npc.id !== "hal") || (npc.id === "hal" && state.tutorialStep < 4) || combat.covenChoices.some((c) => c.stage === "kill_gideon" && c.giverId === npc.id)) { el.style.display = "none"; continue; }
     const vClip = mulMat4Vec4(proj, mulMat4Vec4(view, [npc.wx, npc.wy + 3.2, npc.wz, 1]));
     if (vClip[3] <= 0.2) { el.style.display = "none"; continue; }
     const nx = vClip[0] / vClip[3], ny = vClip[1] / vClip[3];
@@ -7625,6 +8310,22 @@ function frame(now) {
     if (sp.scanned) continue;
     const pct = Math.round(sp.scanProg * 100);
     projectObjectiveTag(sp.id, sp.wx, sp.wy + 2.2, sp.wz, `🔭 Hold [Z] Scout: ${sp.label}${pct > 0 ? ` (${pct}%)` : ""}`, "enemy-tag boss", 240);
+  }
+  for (const duel of combat.duels) {
+    if (duel.turn === "done") continue;
+    const sway = Math.sin(nowSec * duel.swayFreq + duel.phase) * duel.swayAmp;
+    projectObjectiveTag(`duel_${duel.missionId}`, duel.targetX + sway, duel.targetY + duel.radius + 1.8, duel.targetZ, `🎯 DUEL TARGET (${Math.round(Math.hypot(duel.targetX - player.x, duel.targetZ - player.z))}m)`, "enemy-tag boss", 160);
+  }
+  for (const inv of combat.investigations) {
+    const ld = inv.leads[inv.stageIdx];
+    if (!ld) continue;
+    const lbl = ld.isFinal ? `★ [E] ${ld.name} (FOUND!)` : `🔎 [E] Question ${ld.name} (Lead #${inv.stageIdx + 1})`;
+    projectObjectiveTag(`inv_${inv.missionId}`, ld.wx, ld.wy + 4.4, ld.wz, lbl, "enemy-tag shop", 130);
+  }
+  for (const amb of combat.ambushes) {
+    if (amb.phase === "done") continue;
+    const lbl = amb.phase === "travel" ? "⏳ AMBUSH OVERLOOK (Stand Here)" : amb.phase === "waiting" ? `🎯 HOLDING AMBUSH (${Math.floor(amb.waited)}s)` : "👁 TARGET IN PASS!";
+    projectObjectiveTag(`amb_${amb.missionId}`, amb.wx, amb.wy + 3.9, amb.wz, lbl, "enemy-tag boss", 150);
   }
 
   for (const [id, el] of enemyTagEls.entries()) {
