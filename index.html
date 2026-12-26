@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Crimson+Pro:ital,wght@0,500;0,600;0,700;1,500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=11" />
+  <link rel="stylesheet" href="styles.css?v=12" />
 </head>
 <body>
   <canvas id="glCanvas"></canvas>
@@ -249,6 +249,18 @@
     </div>
   </div>
 
+  <!-- Large Click-Anywhere Mission Briefing (Start) & Mission Complete (Payout) Popup -->
+  <div id="missionCardModal" class="modal-backdrop mission-card-backdrop hidden">
+    <div id="missionCardBox" class="mission-popup-card">
+      <div id="mcEyebrow" class="mc-eyebrow">NEW CONTRACT</div>
+      <h2 id="mcTitle" class="mc-title">MISSION TITLE</h2>
+      <div id="mcBadgeRow" class="mc-badge-row"></div>
+      <div id="mcBody" class="mc-body"></div>
+      <div id="mcStepsBox" class="mc-steps-box"></div>
+      <div id="mcFooterHint" class="mc-footer-hint">Click anywhere or press Space to continue</div>
+    </div>
+  </div>
+
   <!-- Unified 5-Tab Pause Menu (Map, Missions, Contacts & Morality, Bow & Pack, Settings) -->
   <div id="pauseOverlay" class="modal-backdrop hidden">
     <div class="pause-card">
@@ -350,6 +362,6 @@
     </div>
   </div>
 
-  <script type="module" src="src/main.js?v=26"></script>
+  <script type="module" src="src/main.js?v=27"></script>
 </body>
 </html>

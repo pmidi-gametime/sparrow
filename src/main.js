@@ -205,6 +205,15 @@ const betaBody = document.getElementById("betaBody");
 const betaActions = document.getElementById("betaActions");
 const betaCloseBtn = document.getElementById("betaCloseBtn");
 
+const missionCardModal = document.getElementById("missionCardModal");
+const missionCardBox = document.getElementById("missionCardBox");
+const mcEyebrow = document.getElementById("mcEyebrow");
+const mcTitle = document.getElementById("mcTitle");
+const mcBadgeRow = document.getElementById("mcBadgeRow");
+const mcBody = document.getElementById("mcBody");
+const mcStepsBox = document.getElementById("mcStepsBox");
+const mcFooterHint = document.getElementById("mcFooterHint");
+
 const pauseOverlay = document.getElementById("pauseOverlay");
 const pauseCloseBtn = document.getElementById("pauseCloseBtn");
 const pauseTabBtns = document.querySelectorAll(".pause-tab-btn");
@@ -1632,6 +1641,9 @@ function isIntroIsolated() {
 let dialogueOpen = false;
 let pauseOpen = false;
 let betaModalOpen = false;
+let missionCardOpen = false;
+let missionCardOnClose = null;
+let missionCardOpenedAt = 0;
 let tutorialOpen = false;
 let shopOpen = false;
 let currentShopNpc = null;
@@ -1647,7 +1659,7 @@ let savedTestUpgrades = null;
 let fieldPayoffSeq = null;   // Field completion sprint-in runner who runs up & pays you on-site!
 
 function isUiBlocking() {
-  return dialogueOpen || pauseOpen || betaModalOpen || tutorialOpen || shopOpen || Boolean(introSeq) || Boolean(portalWarp) || Boolean(fieldPayoffSeq) || !startOverlay.classList.contains("hidden");
+  return dialogueOpen || pauseOpen || betaModalOpen || missionCardOpen || tutorialOpen || shopOpen || Boolean(introSeq) || Boolean(portalWarp) || Boolean(fieldPayoffSeq) || !startOverlay.classList.contains("hidden");
 }
 
 function getVillageKeyFromName(name) {
@@ -1732,8 +1744,17 @@ function finishDynamicMissionPayoff(dm) {
   state.dynamicMission = null;
   SoundFX.chime(700, 0.28);
   const left = Math.max(0, VILLAGE_SIDE_JOB_CAP - state.villageSideJobsDone[vKey]);
-  toast(`✓ Side Contract Complete! (+${dm.reward} Coin)${left === 0 ? ` — Work in this village has dried up; try ${suggestNextVillageName(vKey)}!` : ""}`);
+  const nextV = suggestNextVillageName(vKey);
+  toast(`✓ Side Contract Complete! (+${dm.reward} Coin)`);
   autoSave();
+  showMissionCompletePopup({
+    eyebrow: "✦ VILLAGER SIDE CONTRACT COMPLETE",
+    title: dm.title,
+    reward: dm.reward,
+    conclusion: `${dm.giverName || "The villager"} thanks you warmly and hands over your pouch of coin.${left === 0 ? ` Work around this village has dried up for now—travel to <strong>${nextV}</strong> for fresh contracts!` : ""}`,
+    badges: left === 0 ? [{ cls: "dir", text: `🧭 Try ${nextV} Next` }] : [],
+    theme: "mc-complete",
+  });
 }
 
 function getUpgradeById(id) {
@@ -1782,6 +1803,10 @@ function exitConduitToOverworld() {
     player.yaw = 0; player.pitch = 0;
   }
   player.vy = 0; player.onGround = true;
+  // Auto-launch Crossroads or Act IV Finale if player just conquered all 30 Conduit Waves!
+  if (hasClearedAllConduitWaves(state) && !state.endingReached) {
+    if (checkAutoStartFinale({ fromConduitExit: true })) return;
+  }
   relockPointer();
 }
 
@@ -1880,6 +1905,10 @@ function exitDemonBossToOverworld() {
     player.yaw = 0; player.pitch = 0;
   }
   player.vy = 0; player.onGround = true;
+  // Auto-launch Crossroads or Act IV Finale if player just conquered all 30 Conduit Waves!
+  if (hasClearedAllConduitWaves(state) && !state.endingReached) {
+    if (checkAutoStartFinale({ fromConduitExit: true })) return;
+  }
   relockPointer();
 }
 
@@ -1971,7 +2000,7 @@ function showDemonBossVictory(session) {
   const monM = getMissionById("mire_demon_monolith");
   const firstClear = monM && !state.completedMissions.includes(monM.id);
   if (firstClear) {
-    completeMissionTurnIn(monM);
+    completeMissionTurnIn(monM, { suppressPopup: true });
   }
 
   openBetaModal(
@@ -2075,13 +2104,16 @@ function showConduitWaveResult(session) {
 
   // Wave 30 Grand Victory!
   if (session.passed && def.wave === 30) {
+    const finaleHint = state.chosenPath
+      ? `Returning to the Overworld will <strong>automatically launch your next Act IV Finale mission</strong>!`
+      : `Returning to the Overworld will immediately open the <strong>Good vs. Evil Crossroads</strong> and launch the <strong>Act IV Finale</strong>!`;
     openBetaModal(
       "★ WAVE 30 CLEARED — THE CONDUIT SEAL IS SHATTERED! ★",
       `<p style="font-size:17px;color:#ffe69b;"><strong>You conquered the Singularity Voyage and felled the Colossal Holographic Thunderbird!</strong></p>
        <p>Score: <strong>${session.score} / ${def.passQuota} Goal</strong> &bull; Best Combo: <strong>×${session.bestCombo}</strong>${earnedCoin ? ` &bull; Reward: <strong>+🪙 ${earnedCoin} Coin</strong>` : ""}</p>
-       <p class="beta-note">All 30 Ethereal Trials are complete! The Act IV Grand Finale (<strong>Siege of the Conduit</strong> / <strong>The Crimson Coronation</strong>) is now UNSEALED in the overworld!</p>`,
+       <p class="beta-note">All 30 Ethereal Trials are complete! ${finaleHint}</p>`,
       [
-        { label: "✦ Return to Overworld (Finale Unlocked!)", className: "start-btn", onClick: () => { closeBetaModal(true); exitConduitToOverworld(); } },
+        { label: "★ Return to Overworld & Launch Finale!", className: "start-btn", onClick: () => { closeBetaModal(true); exitConduitToOverworld(); } },
         { label: "↻ Replay Wave 30 ✦", className: "hud-btn", onClick: () => { closeBetaModal(true); startConduitWaveDirect(30, { testMode: session.testMode, autoUpgrades: session.autoUpgrades }); } },
       ]
     );
@@ -2420,7 +2452,7 @@ function spawnMissionWorldObjects(m) {
   }
 }
 
-function acceptMission(m) {
+function acceptMission(m, { skipPopup = false } = {}) {
   if (state.activeMissions.includes(m.id) || state.completedMissions.includes(m.id)) return;
   // Act IV Grand Finale Gate: Must have beaten all 30 Center Conduit Waves!
   if (m.isGrandFinale && !hasClearedAllConduitWaves(state)) {
@@ -2430,7 +2462,7 @@ function acceptMission(m) {
       "⚡ CONDUIT SEAL LOCKED — COMPLETE ALL 30 ETHEREAL TRIALS",
       `<p>Before you can launch the Grand Finale (<strong>${m.title}</strong>), you must prove your bow mastery inside the <strong>Great Conduit Portal</strong> at the center of the Ring.</p>
        <p style="font-size:18px;color:#9beeff;"><strong>Conduit Progress: ${doneW} / 30 Waves Cleared</strong></p>
-       <p class="beta-note">Travel to the <strong>Center Crater (0, 0)</strong>, step through the Ethereal Portal, conquer all 30 waves (including the 4 Moving Train Rides on Waves 1, 10, 20, and 30), and shatter the Conduit Seal!</p>`,
+       <p class="beta-note">Travel to the <strong>Center Crater (0, 0)</strong>, step through the Ethereal Portal, and conquer all 30 waves (including the 3 Moving Astral Platforms on Waves 10, 20, and 30). The moment you beat Wave 30 and return to the Overworld, the Grand Finale will <strong>auto-start</strong>!</p>`,
       [
         {
           label: "♠ Set Waypoint to Center Conduit Crater",
@@ -2455,6 +2487,9 @@ function acceptMission(m) {
   toast(`Mission Started: ${m.title}`);
   SoundFX.chime(540, 0.2);
   autoSave();
+  if (!skipPopup && m.id !== "tut_boar") {
+    showMissionStartPopup(m, false);
+  }
 }
 
 function failMission(missionId, reason) {
@@ -2524,9 +2559,8 @@ function markMissionObjectiveReady(missionId) {
   }
 
   if (m?.isGrandFinale) {
-    // Complete Grand Finale immediately on boss victory!
-    completeMissionTurnIn(m);
-    showEndingEpilogue(state.chosenPath);
+    // Complete Grand Finale immediately on boss victory -> payout popup -> Victory Epilogue!
+    completeMissionTurnIn(m, { onClose: () => showEndingEpilogue(state.chosenPath) });
     return;
   }
 
@@ -2548,7 +2582,68 @@ function markMissionObjectiveReady(missionId) {
   autoSave();
 }
 
-function completeMissionTurnIn(m) {
+function getNextFinaleMission() {
+  if (!state?.chosenPath) return null;
+  const order = state.chosenPath === "good"
+    ? ["fin_good_1", "fin_good_2", "fin_good_3", "fin_good_4"]
+    : ["fin_evil_1", "fin_evil_2", "fin_evil_3", "fin_evil_4"];
+  for (const id of order) {
+    if (!state.completedMissions.includes(id)) {
+      return getMissionById(id);
+    }
+  }
+  return null;
+}
+
+function checkAutoStartFinale({ fromConduitExit = false } = {}) {
+  if (!state || state.endingReached || state.tutorialStep < 5) return false;
+  // Don't interrupt if an Act IV Finale mission is already active!
+  if (state.activeMissions.some((id) => id.startsWith("fin_"))) return false;
+
+  const nonAct4Completed = state.completedMissions.filter((id) => !id.startsWith("fin_")).length;
+  const allWavesDone = hasClearedAllConduitWaves(state);
+
+  // 1) If player reached 3/4 Point of No Return OR cleared all 30 Conduit Waves without picking a path -> Open Crossroads!
+  if (!state.chosenPath && (nonAct4Completed >= POINT_OF_NO_RETURN_COUNT || allWavesDone)) {
+    openCrossroadsModal();
+    return true;
+  }
+
+  // 2) If path is chosen -> Auto-start the next Finale mission in the chain (I -> II -> III -> Grand Showdown)!
+  if (state.chosenPath) {
+    const nextFin = getNextFinaleMission();
+    if (!nextFin) return false;
+    if (nextFin.isGrandFinale) {
+      if (allWavesDone) {
+        acceptMission(nextFin);
+        return true;
+      }
+      if (!fromConduitExit) {
+        const doneW = state.conduit?.highestWaveCleared || 0;
+        state.waypoint = { wx: 0, wz: 0 };
+        autoSave();
+        openBetaModal(
+          "⚡ ONE FINAL STEP BEFORE THE GRAND FINALE!",
+          `<p style="font-size:18px;">You've completed all three Act IV Finale contracts! Only the <strong>Conduit Seal</strong> remains before <strong>${nextFin.title}</strong> begins.</p>
+           <p style="font-size:20px;color:#9beeff;"><strong>Conduit Trials Progress: ${doneW} / 30 Waves Cleared</strong></p>
+           <p class="beta-note">A <strong>♠ Waypoint</strong> has been set to the <strong>Center Conduit Crater (0, 0)</strong>. Step through the portal and clear all 30 waves—the moment you beat Wave 30 and return to the overworld, <strong>${nextFin.title}</strong> will <strong>auto-start</strong>!</p>`,
+          [
+            { label: "⚡ View All 30 Waves", className: "choice-btn", onClick: () => { closeBetaModal(true); openPauseMenu("waves"); } },
+            { label: "Head to the Center Crater ▸", className: "start-btn", onClick: () => closeBetaModal(true) },
+          ]
+        );
+        return true;
+      }
+      return false;
+    }
+    // Auto-start Finale I, II, or III immediately!
+    acceptMission(nextFin);
+    return true;
+  }
+  return false;
+}
+
+function completeMissionTurnIn(m, { suppressPopup = false, onClose = null } = {}) {
   state.activeMissions = state.activeMissions.filter((id) => id !== m.id);
   state.readyMissions = state.readyMissions.filter((id) => id !== m.id);
   if (!state.completedMissions.includes(m.id)) state.completedMissions.push(m.id);
@@ -2563,6 +2658,9 @@ function completeMissionTurnIn(m) {
     state.alignment = Math.max(-100, Math.min(100, state.alignment + m.alignDelta));
   }
 
+  const extraBadges = [];
+  const extraNotes = [];
+
   // Regional Heat (Evil contracts heat up the local village, pushing you toward Mirehollow / Sunreach!)
   if (m.alignDelta < 0) {
     if (!state.villageHeat) state.villageHeat = {};
@@ -2570,24 +2668,32 @@ function completeMissionTurnIn(m) {
     state.villageHeat[vKey] = Math.min(100, prevH + 25);
     if (prevH < VILLAGE_HEAT_HOSTILE && state.villageHeat[vKey] >= VILLAGE_HEAT_HOSTILE) {
       hostileVillages.set(vKey, 120);
-      toast(`⚠ ${m.village} Watch is hunting you for your dark deeds! Lay low in ${suggestNextVillageName(vKey)}!`);
+      const nextV = suggestNextVillageName(vKey);
+      toast(`⚠ ${m.village} Watch is hunting you for your dark deeds! Lay low in ${nextV}!`);
+      extraNotes.push(`⚠ <strong>${m.village} Watch is now hunting you!</strong> Lay low in ${nextV}.`);
     }
   }
 
   // Good Path Redemption (clears Wary village standing!) + Letters of Recommendation
+  let civicBonus = 0;
   if (m.alignDelta > 0) {
     if (isVillageWary(state, vKey)) {
       state.villageOffenses[vKey] = 0;
       toast(`✦ REDEEMED! ${m.village} forgives your past offense and trusts you once more!`);
+      extraBadges.push({ cls: "good", text: `✦ ${m.village} Redeemed!` });
     }
     if (!state.villageGoodDone) state.villageGoodDone = {};
     if (!state.recommendedVillages) state.recommendedVillages = [];
     state.villageGoodDone[vKey] = (state.villageGoodDone[vKey] || 0) + 1;
     if (state.villageGoodDone[vKey] >= 2 && !state.recommendedVillages.includes(vKey)) {
       state.recommendedVillages.push(vKey);
+      civicBonus = 30;
       state.player.coins += 30;
       state.stats.coinsEarned += 30;
-      toast(`✦ LETTER OF RECOMMENDATION earned in ${m.village}! (+30 Coin Civic Bonus — word spreads to ${suggestNextVillageName(vKey)}!)`);
+      const nextV = suggestNextVillageName(vKey);
+      toast(`✦ LETTER OF RECOMMENDATION earned in ${m.village}! (+30 Coin Civic Bonus)`);
+      extraBadges.push({ cls: "coin", text: "✦ Letter of Recommendation (+30 Coin)" });
+      extraNotes.push(`Word of your good deeds in ${m.village} has reached <strong>${nextV}</strong>!`);
     }
   }
 
@@ -2596,21 +2702,47 @@ function completeMissionTurnIn(m) {
   }
 
   SoundFX.chime(660, 0.28);
-  toast(`✓ Mission Complete: ${m.title} (+${m.reward} Coin)`);
-  if (m.alignDelta < 0) toast(`Reputation shifted EVIL (${m.alignDelta}) — people are hearing whispers...`);
-  if (m.alignDelta > 0) toast(`Reputation shifted GOOD (+${m.alignDelta})`);
+  toast(`✓ Mission Complete: ${m.title} (+${m.reward + civicBonus} Coin)`);
+  if (m.alignDelta < 0) extraBadges.push({ cls: "evil", text: `☠ Evil (${m.alignDelta})` });
+  if (m.alignDelta > 0) extraBadges.push({ cls: "good", text: `☀ Good (+${m.alignDelta})` });
 
   if (!prevHostile && isTownsHostile(state)) {
     toast("⚠ NOTORIOUS VILLAIN! Friendly villagers will now ATTACK ON SIGHT! Archery Shops remain open.");
+    extraNotes.push("☠ <strong>NOTORIOUS VILLAIN!</strong> Friendly villagers will now attack on sight (Archery Shops stay open).");
   }
 
   autoSave();
 
-  // Check 3/4 Point of No Return trigger!
-  const nonAct4Completed = state.completedMissions.filter((id) => !id.startsWith("fin_")).length;
-  if (!state.chosenPath && nonAct4Completed >= POINT_OF_NO_RETURN_COUNT) {
-    setTimeout(() => openCrossroadsModal(), 600);
+  const afterComplete = () => {
+    if (typeof onClose === "function") {
+      onClose();
+      return;
+    }
+    // Automatically check 3/4 Crossroads & Act IV Finale chaining (I -> II -> III -> Grand Showdown)!
+    if (m.id !== "tut_boar") {
+      if (checkAutoStartFinale()) return;
+    }
+    relockPointer();
+  };
+
+  if (suppressPopup || m.id === "tut_boar") {
+    if (m.id !== "tut_boar") setTimeout(afterComplete, 250);
+    return;
   }
+
+  const conclusionHtml = [
+    `<p>${m.completeLine || "Contract fulfilled—well done, Sparrow!"}</p>`,
+    ...extraNotes.map((n) => `<p style="font-size:19px;color:#ffdca0;">${n}</p>`),
+  ].join("");
+
+  showMissionCompletePopup({
+    eyebrow: m.act4Path ? "★ ACT IV FINALE CONTRACT COMPLETE" : "★ CONTRACT COMPLETE",
+    title: m.title,
+    reward: m.reward + civicBonus,
+    conclusion: conclusionHtml,
+    badges: extraBadges,
+    theme: m.act4Path ? "mc-finale" : (m.alignment === "evil" ? "mc-evil" : "mc-complete"),
+  }, afterComplete);
 }
 
 function openCrossroadsModal() {
@@ -2638,9 +2770,9 @@ function openCrossroadsModal() {
           state.chosenPath = "good";
           state.hasSunfeatherBow = true;
           state.alignment = Math.max(state.alignment, 45);
-          closeBetaModal();
+          closeBetaModal(true);
           SoundFX.chime(880, 0.45);
-          toast("★ SUNFEATHER GREATBOW UNLOCKED! Final 4 Heroic Missions are now open!");
+          toast("★ SUNFEATHER GREATBOW UNLOCKED! Act IV Finale begins!");
           const first = getMissionById("fin_good_1");
           if (first) acceptMission(first);
           autoSave();
@@ -2653,9 +2785,9 @@ function openCrossroadsModal() {
           state.chosenPath = "evil";
           state.hasCloak = true;
           state.alignment = Math.min(state.alignment, -68);
-          closeBetaModal();
+          closeBetaModal(true);
           SoundFX.cloak();
-          toast("👁 SHADOW CLOAK [Q] UNLOCKED! Towns are hostile—Final 4 Shadow Missions are open!");
+          toast("👁 SHADOW CLOAK [Q] UNLOCKED! Act IV Shadow Finale begins!");
           const first = getMissionById("fin_evil_1");
           if (first) acceptMission(first);
           autoSave();
@@ -2938,6 +3070,170 @@ function closeBetaModal(skipConduitExit = false) {
 }
 betaCloseBtn.addEventListener("click", () => closeBetaModal(false));
 
+// ---------------------------------------------------------------------------
+// Large Click-Anywhere Mission Briefing (Start) & Mission Complete (Payout) Popups
+// ---------------------------------------------------------------------------
+function openMissionCardPopup({ theme = "mc-start", eyebrow, title, badgesHtml = "", bodyHtml = "", stepsHtml = "", footerText = "Click anywhere or press Space to continue", onClose = null }) {
+  missionCardOpen = true;
+  missionCardOnClose = onClose;
+  missionCardOpenedAt = performance.now();
+  combat.bow.drawing = false;
+  combat.bow.charge = 0;
+  if (document.pointerLockElement === canvas) document.exitPointerLock();
+  missionCardBox.className = `mission-popup-card ${theme}`;
+  mcEyebrow.textContent = eyebrow;
+  mcTitle.textContent = title;
+  mcBadgeRow.innerHTML = badgesHtml;
+  mcBody.innerHTML = bodyHtml;
+  if (stepsHtml) {
+    mcStepsBox.innerHTML = stepsHtml;
+    mcStepsBox.classList.remove("hidden");
+  } else {
+    mcStepsBox.innerHTML = "";
+    mcStepsBox.classList.add("hidden");
+  }
+  mcFooterHint.textContent = footerText;
+  missionCardModal.classList.remove("hidden");
+}
+
+function closeMissionCardPopup() {
+  if (!missionCardOpen) return;
+  missionCardOpen = false;
+  missionCardModal.classList.add("hidden");
+  const cb = missionCardOnClose;
+  missionCardOnClose = null;
+  if (typeof cb === "function") cb();
+  else relockPointer();
+}
+
+missionCardModal.addEventListener("mousedown", (e) => {
+  if (!missionCardOpen) return;
+  if (performance.now() - missionCardOpenedAt < 160) return;
+  e.preventDefault();
+  e.stopPropagation();
+  closeMissionCardPopup();
+});
+
+function getBearingLabel(wx, wz) {
+  const dist = Math.round(Math.hypot(wx - player.x, wz - player.z));
+  const deg = ((Math.atan2(wx - player.x, -(wz - player.z)) * 180) / Math.PI + 360) % 360;
+  const dir = ["North", "NE", "East", "SE", "South", "SW", "West", "NW"][Math.round(deg / 45) % 8];
+  return { dist, dir };
+}
+
+function showMissionStartPopup(m, isDynamic = false) {
+  const bowKey = formatKey(settings.keys.bow);
+  const intKey = formatKey(settings.keys.interact);
+  const zoomKey = formatKey(settings.keys.zoom);
+  const cloakKey = formatKey(settings.keys.cloak);
+  const healKey = formatKey(settings.keys.heal);
+
+  let tx, tz;
+  if (isDynamic) {
+    tx = m.tx; tz = m.tz;
+  } else if (m.type === "shrines") {
+    const unatt = VILLAGE_SHRINES.filter((sr) => !(state.unlockedShrines || []).includes(sr.id));
+    const nearSr = unatt.length ? nearestOf(unatt) : VILLAGE_SHRINES[0];
+    tx = nearSr.wx; tz = nearSr.wz;
+  } else if (m.type === "tail") {
+    [tx, tz] = toWorld(m.startDx, m.startDz);
+  } else {
+    [tx, tz] = toWorld(m.targetDx, m.targetDz);
+  }
+  const { dist, dir } = getBearingLabel(tx, tz);
+  const mType = isDynamic ? m.kind : m.type;
+  const cnt = m.count || 1;
+  const steps = [];
+
+  if (mType === "protect") {
+    steps.push(`Follow the <strong>★ Gold Star</strong> on your compass (<strong>${dist}m ${dir}</strong>) to find the ambush.`);
+    steps.push(`Defeat all <strong>${cnt} ambushers</strong> with your bow (<strong>Hold ${bowKey}</strong> to full draw, release to fire) <strong>before they kill the person you're protecting</strong>!`);
+    steps.push(`Keep an eye on their green health bar—once every attacker falls, you'll be paid <strong>🪙 ${m.reward} Coin</strong> right on-site!`);
+  } else if (mType === "tree_shoot") {
+    steps.push(`Follow the <strong>★ Gold Star</strong> (<strong>${dist}m ${dir}</strong>) to the marked trees or ridge.`);
+    steps.push(`<strong>LOOK UP</strong> high in the branches/sky and shoot down all <strong>${cnt} glowing hanging targets</strong> (<strong>Hold ${bowKey}</strong> to full draw &amp; release).`);
+    steps.push(`Once all ${cnt} targets are shattered, a runner will sprint over and pay you <strong>🪙 ${m.reward} Coin</strong> right there!`);
+  } else if (mType === "escort") {
+    steps.push(`Walk with your escorted ally (stay within <strong>20m</strong> so they keep moving toward the glowing <strong>cyan Destination Pillar</strong>).`);
+    steps.push(`Ambushers will attack your ally along the road—use your bow (<strong>${bowKey}</strong>) to drop them fast before they hurt your charge!`);
+    steps.push(`Reach the Destination Pillar alive to collect <strong>🪙 ${m.reward} Coin</strong> immediately!`);
+  } else if (mType === "tail") {
+    steps.push(`Follow the <strong>★ Gold Star</strong> (<strong>${dist}m ${dir}</strong>) and get within <strong>44m</strong> of the suspect to begin tailing.`);
+    steps.push(`Stay discreetly <strong>12m – 48m behind</strong> them as they walk—getting too close or falling too far back raises suspicion!`);
+    steps.push(`Follow them all the way to their secret destination to earn <strong>🪙 ${m.reward} Coin</strong>!`);
+  } else if (mType === "scout") {
+    steps.push(`Head toward the <strong>★ Gold Star</strong> (<strong>${dist}m ${dir}</strong>) to get a clear view of the raider camps.`);
+    steps.push(`Hold <strong>[${zoomKey}] Telescope Scope</strong> and aim directly at each <strong>glowing red camp banner</strong> until it scans to 100%.`);
+    steps.push(`Scout all <strong>${cnt} camps</strong> to earn <strong>🪙 ${m.reward} Coin</strong> right on-site!`);
+  } else if (mType === "deliver") {
+    steps.push(`Follow the <strong>★ Gold Star</strong> on your compass (<strong>${dist}m ${dir}</strong>) to <strong>${m.deliverLabel || "the drop-off point"}</strong>.`);
+    steps.push(`Look for the glowing cyan delivery beacon and press <strong>[${intKey}]</strong> when you arrive.`);
+    steps.push(`You'll be paid <strong>🪙 ${m.reward} Coin</strong> immediately at the destination—no need to walk back!`);
+  } else if (mType === "find") {
+    steps.push(`Follow the <strong>★ Gold Star</strong> (<strong>${dist}m ${dir}</strong>) to locate <strong>${m.findName || "the missing person"}</strong>.`);
+    steps.push(`Look for their warm signal campfire and glowing beacon, then press <strong>[${intKey}]</strong> to speak with them.`);
+    steps.push(`Complete the rescue to collect <strong>🪙 ${m.reward} Coin</strong> immediately!`);
+  } else if (mType === "shrines") {
+    const doneS = (state.unlockedShrines || []).length;
+    steps.push(`Follow the <strong>★ Gold Star</strong> to each of the <strong>5 glowing cyan Village Sanctuary Shrines</strong> (${doneS}/5 attuned so far).`);
+    steps.push(`Click or press <strong>[${intKey}]</strong> on each shrine to heal, gain a +50 Shield, and permanently unlock <strong>Fast Travel</strong> to that village!`);
+    steps.push(`Attune all 5 shrines across the Ring to earn <strong>🪙 ${m.reward} Coin</strong>!`);
+  } else if (mType === "boss_finale") {
+    steps.push(`Travel to the <strong>Great Conduit Stonehenge Crater (0, 0)</strong> (<strong>${dist}m ${dir}</strong>).`);
+    steps.push(`Defeat the final boss and their elite guard using your ${state.chosenPath === "evil" ? `<strong>Shadow Cloak [${cloakKey}]</strong>` : `<strong>Sunfeather Greatbow ★</strong>`}, Focus slow-mo, and Healing (<strong>[${healKey}]</strong>).`);
+    steps.push(`Win the Grand Showdown to earn <strong>🪙 ${m.reward} Coin</strong> and seal your legend across the Ring!`);
+  } else {
+    steps.push(`Follow the <strong>★ Gold Star</strong> on your bottom compass (<strong>${dist}m ${dir}</strong>) to find your target${cnt > 1 ? "s" : ""}.`);
+    steps.push(`Defeat all <strong>${cnt} target${cnt > 1 ? "s" : ""}</strong> (<strong>Hold ${bowKey}</strong> to full draw &amp; release to fire—headshots deal huge critical damage!).`);
+    steps.push(`Once cleared, you'll be paid <strong>🪙 ${m.reward} Coin</strong> right on-site!`);
+  }
+
+  const badges = [
+    `<span class="mc-badge coin">🪙 Reward: ${m.reward} Coin</span>`,
+    `<span class="mc-badge dir">🧭 ${dist}m ${dir}</span>`,
+  ];
+  if (!isDynamic && m.alignDelta > 0) badges.push(`<span class="mc-badge good">☀ Good (+${m.alignDelta})</span>`);
+  if (!isDynamic && m.alignDelta < 0) badges.push(`<span class="mc-badge evil">☠ Evil (${m.alignDelta})</span>`);
+
+  const theme = !isDynamic && m.act4Path ? "mc-finale" : (!isDynamic && m.alignment === "evil" ? "mc-evil" : "mc-start");
+  const eyebrow = isDynamic
+    ? "📜 VILLAGER SIDE CONTRACT ACCEPTED"
+    : m.act4Path ? "★ ACT IV FINALE MISSION STARTED"
+    : m.alignment === "evil" ? "☠ EVIL SYNDICATE CONTRACT ACCEPTED"
+    : "🏹 NEW CONTRACT ACCEPTED";
+
+  openMissionCardPopup({
+    theme,
+    eyebrow,
+    title: m.title,
+    badgesHtml: badges.join(""),
+    bodyHtml: `<p>${m.desc}</p>`,
+    stepsHtml: `<div class="mc-steps-hdr">WHAT TO DO</div><ol class="mc-step-list">${steps.map((s, idx) => `<li class="mc-step-item"><span class="mc-step-num">${idx + 1}</span><span>${s}</span></li>`).join("")}</ol>`,
+    footerText: "Click anywhere or press Space to begin!",
+  });
+}
+
+function showMissionCompletePopup({ eyebrow = "★ CONTRACT COMPLETE", title, reward, conclusion, badges = [], theme = "mc-complete" }, onClose = null) {
+  const badgesHtml = badges.map((b) => `<span class="mc-badge ${b.cls || ""}">${b.text}</span>`).join("");
+  const payoutHtml = `
+    <div class="mc-payout-banner">
+      <div class="mc-payout-amount">+🪙 ${reward} COIN</div>
+      <div class="mc-payout-purse">Total Purse: 🪙 ${state.player.coins} Coin</div>
+    </div>
+    ${conclusion.startsWith("<") ? conclusion : `<p>${conclusion}</p>`}
+  `;
+  openMissionCardPopup({
+    theme,
+    eyebrow,
+    title,
+    badgesHtml,
+    bodyHtml: payoutHtml,
+    stepsHtml: "",
+    footerText: "Click anywhere or press Space to continue",
+    onClose,
+  });
+}
+
 function getCurrentActiveMissionTitle() {
   if (state.trackedMission && state.activeMissions.includes(state.trackedMission)) {
     const m = getMissionById(state.trackedMission);
@@ -3031,6 +3327,7 @@ function startDynamicVillagerMission(bgNpc) {
   toast(`Side Contract Accepted: ${dm.title} (+${dm.reward} Coin)`);
   SoundFX.chime(520, 0.18);
   autoSave();
+  showMissionStartPopup(dm, true);
 }
 
 function openNpcDialogue(target) {
@@ -3144,8 +3441,9 @@ function openNpcDialogue(target) {
       btn.className = "choice-btn";
       btn.innerHTML = `<span class="keycap">1</span> Collect ${reward} Coin`;
       btn.addEventListener("click", () => {
-        finishDynamicMissionPayoff(state.dynamicMission);
+        const dmDone = state.dynamicMission;
         closeDialogue();
+        finishDynamicMissionPayoff(dmDone);
       });
       dlgChoices.appendChild(btn);
     } else if (isVillageWary(state, vKey)) {
@@ -3278,8 +3576,8 @@ function openNpcDialogue(target) {
     btn.className = "choice-btn";
     btn.innerHTML = `<span class="keycap">1</span> <span class="lever-tag lever-LEVERAGE">[COLLECT ${readyM.reward} COIN]</span> Pleased to help.`;
     btn.addEventListener("click", () => {
-      completeMissionTurnIn(readyM);
       closeDialogue();
+      completeMissionTurnIn(readyM);
     });
     dlgChoices.appendChild(btn);
   } else if (activeM) {
@@ -4265,7 +4563,7 @@ function continueSavedSlot(slot, data) {
   if (state.tutorialStep < 4) runBoarHuntTutorial();
   else {
     toast(`Resumed Slot ${slot} (${state.completedMissions.length} Missions • ${state.player.coins} Coin)`);
-    relockPointer();
+    if (!checkAutoStartFinale()) relockPointer();
   }
 }
 
@@ -4487,8 +4785,60 @@ renderFastTravelList();
 
 function renderMissionsTab() {
   const coreDone = state.completedMissions.filter((id) => !id.startsWith("fin_")).length;
-  missionsSummary.innerHTML = `Completed: <strong>${state.completedMissions.length}</strong> &bull; Point of No Return: <strong>${state.chosenPath ? `${state.chosenPath.toUpperCase()} LOCKED` : `${coreDone}/${POINT_OF_NO_RETURN_COUNT} contracts`}</strong> &bull; Side Jobs Done: <strong>${state.dynamicCompleted}</strong>`;
+  const wavesDone = state.conduit?.highestWaveCleared || 0;
+  missionsSummary.innerHTML = `Completed: <strong>${state.completedMissions.length}</strong> &bull; Point of No Return: <strong>${state.chosenPath ? `${state.chosenPath.toUpperCase()} LOCKED` : `${coreDone}/${POINT_OF_NO_RETURN_COUNT} contracts`}</strong> &bull; Conduit: <strong>${wavesDone}/30 Waves</strong> &bull; Side Jobs: <strong>${state.dynamicCompleted}</strong>`;
   missionsList.innerHTML = "";
+
+  // Clear Act IV Finale Status & Auto-Launch Banner
+  if (!state.endingReached) {
+    const nextFin = getNextFinaleMission();
+    const hasActiveFin = state.activeMissions.some((id) => id.startsWith("fin_"));
+    const readyForCrossroads = !state.chosenPath && (coreDone >= POINT_OF_NO_RETURN_COUNT || wavesDone >= 30);
+    const readyForNextFin = Boolean(state.chosenPath && nextFin && !hasActiveFin && (!nextFin.isGrandFinale || wavesDone >= 30));
+    const banner = document.createElement("div");
+    banner.className = "finale-status-banner";
+    let fTitle = "⚔ ACT IV FINALE PROGRESS";
+    let fSub = "";
+    let fBtnLabel = null;
+    let fBtnAction = null;
+
+    if (readyForCrossroads) {
+      fTitle = "⚖ READY FOR THE ACT IV CROSSROADS & FINALE!";
+      fSub = wavesDone >= 30
+        ? "You cleared all 30 Conduit Waves! Choose your Good or Evil path now to begin the Act IV Finale."
+        : "You reached the 3/4 Point of No Return! Choose your Good or Evil path now to begin the Act IV Finale.";
+      fBtnLabel = "⚖ Choose Path & Launch Finale!";
+      fBtnAction = () => { closePauseMenu(); openCrossroadsModal(); };
+    } else if (readyForNextFin) {
+      fTitle = `★ NEXT FINALE READY: ${nextFin.title.toUpperCase()}`;
+      fSub = nextFin.desc;
+      fBtnLabel = "▶ Launch Finale Now";
+      fBtnAction = () => { closePauseMenu(); acceptMission(nextFin); };
+    } else if (state.chosenPath && nextFin?.isGrandFinale && wavesDone < 30) {
+      fTitle = `⚡ GRAND FINALE SEALED (${wavesDone}/30 CONDUIT WAVES)`;
+      fSub = `Clear all 30 Ethereal Trials at the Center Conduit Crater (0, 0) — ${nextFin.title} will auto-start the moment Wave 30 is beaten!`;
+      fBtnLabel = "⚡ Open 30 Waves Menu";
+      fBtnAction = () => switchPauseTab("waves");
+    } else if (!state.chosenPath) {
+      fSub = `Complete ${Math.max(0, POINT_OF_NO_RETURN_COUNT - coreDone)} more contracts (or clear all 30 Center Conduit Waves) to automatically trigger the Good vs. Evil Crossroads & Act IV Finale!`;
+    } else if (hasActiveFin) {
+      const actId = state.activeMissions.find((id) => id.startsWith("fin_"));
+      const actM = getMissionById(actId);
+      fTitle = `★ ACTIVE FINALE: ${(actM?.title || "ACT IV").toUpperCase()}`;
+      fSub = `${actM?.desc || ""} (Conduit Seal: ${wavesDone}/30 Waves)`;
+    }
+    banner.innerHTML = `<div><div class="finale-status-title">${fTitle}</div><div class="finale-status-sub">${fSub}</div></div>`;
+    if (fBtnLabel && fBtnAction) {
+      const fb = document.createElement("button");
+      fb.className = "start-btn";
+      fb.style.padding = "9px 16px";
+      fb.style.fontSize = "14px";
+      fb.textContent = fBtnLabel;
+      fb.addEventListener("click", fBtnAction);
+      banner.appendChild(fb);
+    }
+    missionsList.appendChild(banner);
+  }
 
   // Show active dynamic side-job if any
   if (state.dynamicMission) {
@@ -4535,7 +4885,7 @@ function renderMissionsTab() {
       const btn = document.createElement("button");
       btn.className = "hud-btn";
       btn.textContent = failed ? "↻ Retry Mission" : "Start Mission";
-      btn.addEventListener("click", () => { acceptMission(m); renderMissionsTab(); });
+      btn.addEventListener("click", () => { closePauseMenu(); acceptMission(m); });
       row.appendChild(btn);
     }
     missionsList.appendChild(row);
@@ -4923,6 +5273,12 @@ timeBtn.addEventListener("click", toggleDayNight);
 
 window.addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
+  if (missionCardOpen) {
+    if ((k === " " || k === "enter" || k === "escape") && performance.now() - missionCardOpenedAt > 160) {
+      closeMissionCardPopup();
+    }
+    return;
+  }
   if (k === "escape") {
     if (shopOpen) { closeArcheryShop(); return; }
     if (betaModalOpen) { closeBetaModal(); return; }
