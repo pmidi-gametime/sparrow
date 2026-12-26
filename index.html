@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Crimson+Pro:ital,wght@0,500;0,600;0,700;1,500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=9" />
+  <link rel="stylesheet" href="styles.css?v=10" />
 </head>
 <body>
   <canvas id="glCanvas"></canvas>
@@ -165,15 +165,15 @@
       <div id="chWaveTitle" class="ch-wave-title">TRAIN RIDE I: The Starlight Express</div>
       <div class="conduit-hud-stats">
         <div class="ch-stat-box">
-          <div class="ch-stat-lbl">SCORE / GOAL</div>
+          <div id="chLbl1" class="ch-stat-lbl">SCORE / GOAL</div>
           <div id="chScoreVal" class="ch-stat-val">0 / 7</div>
         </div>
         <div class="ch-stat-box">
-          <div class="ch-stat-lbl">TIME LEFT</div>
+          <div id="chLbl2" class="ch-stat-lbl">TIME LEFT</div>
           <div id="chTimerVal" class="ch-stat-val">40.0s</div>
         </div>
         <div class="ch-stat-box">
-          <div class="ch-stat-lbl">COMBO</div>
+          <div id="chLbl3" class="ch-stat-lbl">COMBO</div>
           <div id="chComboVal" class="ch-stat-val">×0</div>
         </div>
       </div>
@@ -346,6 +346,6 @@
     </div>
   </div>
 
-  <script type="module" src="src/main.js?v=16"></script>
+  <script type="module" src="src/main.js?v=18"></script>
 </body>
 </html>

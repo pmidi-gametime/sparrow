@@ -822,6 +822,14 @@ body.in-conduit #pirateCompass,
 body.in-conduit #crosshairDist { display: none !important; }
 body.in-conduit .toast-container { top: 156px; }
 
+/* During Mirehollow Monolith Demon Boss: keep HP/Shield bar visible so player can dodge & heal! */
+body.in-demon-boss .compass-panel,
+body.in-demon-boss .hud-top-right,
+body.in-demon-boss .hud-bottom-center,
+body.in-demon-boss #pirateCompass,
+body.in-demon-boss #crosshairDist { display: none !important; }
+body.in-demon-boss .toast-container { top: 162px; }
+
 .conduit-hud {
   position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
   z-index: 26; pointer-events: none; min-width: min(88vw, 490px);

@@ -10,6 +10,9 @@ import {
   CONDUIT_WAVES, ETHEREAL_REALMS, ALL_15_UPGRADES, getWaveDef,
   createConduitSession, updateConduitSession, buildConduitSceneMeshes,
 } from "./conduitWaves.js";
+import {
+  createDemonBossSession, updateDemonBossSession, buildDemonBossMeshes,
+} from "./demonBoss.js";
 import { loadGlbMesh } from "./glbLoader.js?v=45";
 import { renderArcheryShopModal } from "./shopUI.js";
 import {
@@ -147,6 +150,9 @@ const chWaveTitle = document.getElementById("chWaveTitle");
 const chScoreVal = document.getElementById("chScoreVal");
 const chTimerVal = document.getElementById("chTimerVal");
 const chComboVal = document.getElementById("chComboVal");
+const chLbl1 = document.getElementById("chLbl1");
+const chLbl2 = document.getElementById("chLbl2");
+const chLbl3 = document.getElementById("chLbl3");
 const wavesSummaryTitle = document.getElementById("wavesSummaryTitle");
 const waveAutoEquipChk = document.getElementById("waveAutoEquipChk");
 const wavesTestGrid = document.getElementById("wavesTestGrid");
@@ -670,7 +676,7 @@ const VILLAGE_SHRINES = [
 });
 for (const sr of VILLAGE_SHRINES) WORLD_STRUCTURES.push(sr);
 
-// Center Crater Ethereal Conduit Portal (0, 0) — Gateway to all 30 Ethereal Range Waves & 4 Train Rides!
+// Center Crater Ethereal Conduit Portal (0, 0) — Gateway to all 30 Ethereal Range Waves & 3 Moving Platforms!
 const CONDUIT_PORTAL = {
   id: "conduit_portal",
   kind: "conduit_portal",
@@ -679,6 +685,17 @@ const CONDUIT_PORTAL = {
   wy: getHeight(0, 0),
   wz: 0,
 };
+
+// Mirehollow Swamp Cursed Monolith (126, -58) — Clicking opens Ethereal Abyss Boss Battle vs. Malvex, Floating Demon Spirit!
+const MIRE_MONOLITH = (() => {
+  const [wx, wz] = toWorld(126, -58);
+  return {
+    id: "mire_monolith",
+    kind: "mire_monolith",
+    name: "Mirehollow Cursed Monolith",
+    wx, wy: getHeight(wx, wz), wz,
+  };
+})();
 
 const CAMPFIRES = WORLD_STRUCTURES.filter((s) => s.isHealFire);
 
@@ -1544,8 +1561,9 @@ let activeDialogNpc = null;
 let dlgContinueShownAt = 0;
 
 // Center Conduit Ethereal Realm (30 Waves + 3 Moving Platforms) & Myma Space Portal Warp
-let portalWarp = null;       // { t, duration, yaw, pitch, targetWave, opts }
+let portalWarp = null;       // { t, duration, yaw, pitch, mode, targetWave, opts }
 let conduitSession = null;   // active Ethereal Wave session from conduitWaves.js
+let demonSession = null;     // active Mirehollow Monolith Floating Demon Spirit Boss session!
 let savedOverworldPos = null;
 let savedTestUpgrades = null;
 let fieldPayoffSeq = null;   // Field completion sprint-in runner who runs up & pays you on-site!
@@ -1750,13 +1768,158 @@ function enterConduitFromOverworld(waveNum, opts = {}) {
 
 function finishPortalWarp() {
   if (!portalWarp) return;
-  const { targetWave, opts } = portalWarp;
+  const { mode, targetWave, opts } = portalWarp;
   portalWarp = null;
   fadeOverlay.classList.add("active");
   setTimeout(() => {
     fadeOverlay.classList.remove("active");
-    startConduitWaveDirect(targetWave, opts);
+    if (mode === "demon_boss") startDemonBossBattle();
+    else startConduitWaveDirect(targetWave, opts);
   }, 180);
+}
+
+function exitDemonBossToOverworld() {
+  demonSession = null;
+  portalWarp = null;
+  document.body.classList.remove("in-demon-boss");
+  conduitHud.classList.add("hidden");
+  combat.bow.drawing = false;
+  combat.bow.charge = 0;
+  if (savedOverworldPos) {
+    player.x = savedOverworldPos.x;
+    player.z = savedOverworldPos.z;
+    player.y = getHeight(player.x, player.z) + 2.4;
+    player.yaw = savedOverworldPos.yaw;
+    player.pitch = 0;
+    savedOverworldPos = null;
+  } else {
+    player.x = MIRE_MONOLITH.wx - 8;
+    player.z = MIRE_MONOLITH.wz + 8;
+    player.y = getHeight(player.x, player.z) + 2.4;
+    player.yaw = 0; player.pitch = 0;
+  }
+  player.vy = 0; player.onGround = true;
+  relockPointer();
+}
+
+function startDemonBossBattle() {
+  demonSession = createDemonBossSession();
+  player.x = 0;
+  player.z = 3.5;
+  player.y = 2.4;
+  player.vy = 0;
+  player.onGround = true;
+  player.yaw = 0;
+  player.pitch = 0.16;
+  combat.bow.drawing = false;
+  combat.bow.charge = 0;
+  hudEl.classList.remove("hidden");
+  document.body.classList.add("in-demon-boss");
+  conduitHud.classList.remove("hidden");
+  interactPrompt.classList.add("hidden");
+  railBanner.classList.add("hidden");
+  SoundFX.killChord();
+  toast("👹 MALVEX, THE FLOATING DEMON SPIRIT RISES! Aim for its blazing Soul-Core & dodge or shoot its Spirit Orbs!");
+  relockPointer();
+}
+
+function enterDemonBossFromOverworld() {
+  if (!savedOverworldPos) {
+    savedOverworldPos = {
+      x: MIRE_MONOLITH.wx - 8,
+      z: MIRE_MONOLITH.wz + 8,
+      yaw: Math.atan2(-(MIRE_MONOLITH.wx - (MIRE_MONOLITH.wx - 8)), -(MIRE_MONOLITH.wz - (MIRE_MONOLITH.wz + 8))),
+    };
+  }
+  const monM = getMissionById("mire_demon_monolith");
+  if (monM && !state.completedMissions.includes(monM.id) && !state.activeMissions.includes(monM.id)) {
+    state.activeMissions.push(monM.id);
+    state.trackedMission = monM.id;
+    autoSave();
+  }
+  dialogueOpen = false;
+  pauseOpen = false;
+  betaModalOpen = false;
+  pauseOverlay.classList.add("hidden");
+  betaModal.classList.add("hidden");
+  hudEl.classList.add("hidden");
+  conduitHud.classList.add("hidden");
+  interactPrompt.classList.add("hidden");
+  combat.bow.drawing = false;
+  combat.bow.charge = 0;
+  portalWarp = { t: 0, duration: 3.0, yaw: 0, pitch: 0, mode: "demon_boss" };
+  SoundFX.conduitWarp();
+  relockPointer();
+}
+
+function openMireMonolithModal() {
+  const cleared = state.completedMissions.includes("mire_demon_monolith");
+  openBetaModal(
+    cleared ? "✦ PURIFIED MIREHOLLOW MONOLITH — ETHEREAL REMATCH" : "👹 MIREHOLLOW CURSED MONOLITH — ETHEREAL BOSS RIFT",
+    `<p style="font-size:16px;">${cleared
+      ? "The towering monolith hums peacefully since you banished <strong>Malvex, the Floating Demon Spirit</strong>. Step back through the rift anytime for a rematch!"
+      : "An ancient glowing monolith towers over the bog—its surface cracks with crimson lightning. Stepping through tears open an Ethereal Abyss haunted by <strong>Malvex, the Floating Demon Spirit</strong>!"
+    }</p>
+     <div class="beta-note">
+       <div><strong>3-Phase Ethereal Boss Fight:</strong> Strafe across the floating obsidian platform to dodge—or shoot incoming fiery <strong>Spirit Orbs</strong> right out of the sky!</div>
+       <div><strong>Phase II Twist:</strong> Shatter all 3 orbiting <strong>Cursed Soul-Lanterns</strong> to break Malvex's barrier and stun it!</div>
+       <div><strong>Reward:</strong> ${cleared ? "Glory & Practice (Already Cleared)" : "<strong>🪙 220 Coin + 18 Good Reputation</strong>"}</div>
+     </div>`,
+    [
+      {
+        label: cleared ? "👹 Enter Rift — Rematch Malvex" : "👹 Step Through Monolith Rift → Fight Demon Spirit!",
+        className: "start-btn",
+        onClick: () => { closeBetaModal(true); enterDemonBossFromOverworld(); },
+      },
+      { label: "Step Back", className: "hud-btn", onClick: () => closeBetaModal(true) },
+    ]
+  );
+}
+
+function showDemonBossVictory(session) {
+  betaModalOpen = true;
+  pauseOpen = false;
+  pauseOverlay.classList.add("hidden");
+  combat.bow.drawing = false;
+  combat.bow.charge = 0;
+  SoundFX.killChord();
+
+  const monM = getMissionById("mire_demon_monolith");
+  const firstClear = monM && !state.completedMissions.includes(monM.id);
+  if (firstClear) {
+    completeMissionTurnIn(monM);
+  }
+
+  openBetaModal(
+    "★ DEMON SPIRIT BANISHED — MIREHOLLOW MONOLITH PURIFIED! ★",
+    `<p style="font-size:17px;color:#ffe69b;"><strong>You shattered Malvex, the Floating Demon Spirit, and cleansed the Mirehollow Monolith!</strong></p>
+     <p>Spirit Orbs Deflected Mid-Air: <strong>${session.orbsShotDown}</strong>${firstClear ? ` &bull; Reward: <strong style="color:#7dffb0;">+🪙 ${monM.reward} Coin &amp; +18 Good!</strong>` : ""}</p>
+     <p class="beta-note">The eerie crimson aura lifts from the Mirehollow Swamp. You may return to the monolith anytime for a rematch!</p>`,
+    [
+      { label: "✦ Return to Mirehollow Swamp", className: "start-btn", onClick: () => { closeBetaModal(true); exitDemonBossToOverworld(); } },
+      { label: "👹 Rematch Malvex", className: "hud-btn", onClick: () => { closeBetaModal(true); startDemonBossBattle(); } },
+    ]
+  );
+}
+
+function showDemonBossDefeat() {
+  betaModalOpen = true;
+  pauseOpen = false;
+  pauseOverlay.classList.add("hidden");
+  combat.bow.drawing = false;
+  combat.bow.charge = 0;
+  state.player.hp = state.player.maxHp;
+  SoundFX.hurt();
+
+  openBetaModal(
+    "✖ CONSUMED BY THE ETHEREAL ABYSS",
+    `<p style="color:#ff9e94;font-size:16px;"><strong>Malvex's spirit fire overwhelmed you!</strong> Your health has been restored.</p>
+     <p class="beta-note">Tip: Strafe across the obsidian platform (WASD) or shoot incoming red Spirit Orbs out of the air, press <strong>[H]</strong> to heal with Meat/Tonics, and touch a Village Sanctuary Shrine beforehand for a +50 Shield!</p>`,
+    [
+      { label: "↻ Retry Malvex (Full HP)", className: "start-btn", onClick: () => { closeBetaModal(true); startDemonBossBattle(); } },
+      { label: "✦ Return to Mirehollow Swamp", className: "choice-btn", onClick: () => { closeBetaModal(true); exitDemonBossToOverworld(); } },
+    ]
+  );
 }
 
 function openConduitPortalGate() {
@@ -2671,9 +2834,13 @@ function openBetaModal(title, htmlBody, buttons) {
 function closeBetaModal(skipConduitExit = false) {
   betaModalOpen = false;
   betaModal.classList.add("hidden");
-  // Never strand the player inside a finished Ethereal Wave if they click × Close or press Esc!
+  // Never strand the player inside a finished Ethereal Wave or Demon Boss if they click × Close or press Esc!
   if (!skipConduitExit && conduitSession && conduitSession.finished) {
     exitConduitToOverworld();
+    return;
+  }
+  if (!skipConduitExit && demonSession && demonSession.finished) {
+    exitDemonBossToOverworld();
     return;
   }
   relockPointer();
@@ -2784,9 +2951,15 @@ function openNpcDialogue(target) {
     return;
   }
 
-  // Center Crater Ethereal Conduit Portal (30 Waves + 4 Train Rides!)
+  // Center Crater Ethereal Conduit Portal (30 Waves + 3 Moving Platforms!)
   if (target.kind === "conduit_portal") {
     openConduitPortalGate();
+    return;
+  }
+
+  // Mirehollow Cursed Monolith -> Ethereal Floating Demon Spirit Boss!
+  if (target.kind === "mire_monolith") {
+    openMireMonolithModal();
     return;
   }
 
@@ -3183,6 +3356,23 @@ function firePlayerArrow() {
 
   // Spawn slightly forward along aim ray so shots track cleanly onto crosshair
   const isTutActive = state.tutorialStep === 2 || state.tutorialStep === 3;
+  if (demonSession) {
+    demonSession.arrows.push({
+      x: camX + fx * 0.9,
+      y: camY + fy * 0.9 - 0.08,
+      z: camZ + fz * 0.9,
+      vx: dx * speed,
+      vy: dy * speed,
+      vz: dz * speed,
+      gravity: bowStats.gravity,
+      damage: dmg,
+      age: 0,
+    });
+    state.stats.shotsFired += 1;
+    SoundFX.bowShoot(charge, bowStats.bowTier === 4);
+    return;
+  }
+
   if (conduitSession) {
     conduitSession.arrows.push({
       x: camX + fx * 0.9,
@@ -3423,8 +3613,19 @@ function isAimedAt(tx, tz, maxDist) {
 }
 
 function getNearbyTarget() {
-  if (conduitSession) return null;
+  if (conduitSession || demonSession) return null;
   let best = null, bestD = 12.5;
+  // Mirehollow Swamp Cursed Monolith (Clicking opens Floating Demon Spirit Boss!)
+  const dMon = Math.hypot(MIRE_MONOLITH.wx - player.x, MIRE_MONOLITH.wz - player.z);
+  if (dMon <= 15.5) {
+    const monCos = Math.cos((26 * Math.PI) / 180);
+    const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+    const dot = dMon < 0.2 ? 1 : ((MIRE_MONOLITH.wx - player.x) * fx + (MIRE_MONOLITH.wz - player.z) * fz) / dMon;
+    if (dot >= monCos) {
+      const done = state.completedMissions.includes("mire_demon_monolith");
+      return { ...MIRE_MONOLITH, name: done ? "Mirehollow Monolith (Rematch Demon Spirit)" : "Enter Mirehollow Monolith Rift (Demon Spirit Boss!)" };
+    }
+  }
   // Center Crater Ethereal Conduit Portal (unless Act IV final boss is actively occupying the crater!)
   const bossActiveInCrater = state.activeMissions.some((id) => id === "fin_good_4" || id === "fin_evil_4");
   if (!bossActiveInCrater) {
@@ -3655,6 +3856,11 @@ function updateCompasses(playerDeg, objNav) {
     if (d < 210) {
       markers.push({ glyph: "🏹", label: sh.name, wx: sh.wx, wz: sh.wz, cls: "solid shop", clamp: false });
     }
+  }
+  // Nearby Mirehollow Monolith Boss Landmark
+  const dMonC = Math.hypot(player.x - MIRE_MONOLITH.wx, player.z - MIRE_MONOLITH.wz);
+  if (dMonC < 150) {
+    markers.push({ glyph: "👹", label: "Mirehollow Monolith (Demon Spirit)", wx: MIRE_MONOLITH.wx, wz: MIRE_MONOLITH.wz, cls: "solid evil", clamp: false });
   }
   // Nearby Village Sanctuary Shrines (Myma Waystones — Full HP + Shield Buff!)
   for (const sr of VILLAGE_SHRINES) {
@@ -3983,6 +4189,20 @@ function buildTestBench() {
     player.yaw = Math.atan2(-(sr.wx - player.x), -(sr.wz - player.z));
     resetWorldForState();
     toast("Click or press [E] on the glowing Sanctuary Shrine Obelisk for Full HP + 50 Shield!");
+    relockPointer();
+  });
+
+  addCard("14. 👹 Mirehollow Monolith — Floating Demon Spirit Boss!", "Click the glowing Mirehollow Monolith to fight Malvex in the Ethereal Abyss", () => {
+    state = createDefaultState(1);
+    state.tutorialStep = 5;
+    state.upgrades = ["bow_ash", "bow_recurve", "flight_goose", "flight_bodkin", "acc_bracer", "acc_sight", "focus_breath", "pow_iron", "pow_steel"];
+    state.player.shield = 50;
+    state.player.tonics = 3;
+    player.x = MIRE_MONOLITH.wx - 9; player.z = MIRE_MONOLITH.wz + 9;
+    player.y = getHeight(player.x, player.z) + 2.4;
+    player.yaw = Math.atan2(-(MIRE_MONOLITH.wx - player.x), -(MIRE_MONOLITH.wz - player.z));
+    resetWorldForState();
+    toast("Click or press [E] on the glowing Mirehollow Monolith to enter the Demon Spirit Rift!");
     relockPointer();
   });
 }
@@ -4317,7 +4537,7 @@ document.addEventListener("pointerlockchange", () => {
     wasPointerLocked = false;
     return;
   }
-  if (wasPointerLocked && !locked && !isUiBlocking() && !(conduitSession && conduitSession.finished)) {
+  if (wasPointerLocked && !locked && !isUiBlocking() && !(conduitSession && conduitSession.finished) && !(demonSession && demonSession.finished)) {
     openPauseMenu("map");
   }
   wasPointerLocked = locked;
@@ -4375,10 +4595,10 @@ canvas.addEventListener("mousedown", (e) => {
     return;
   }
   if (isUiBlocking()) return;
-  // Clicking an Archery Shop Hut, Village Sanctuary Shrine, or Center Conduit Portal interacts right away!
-  if (e.button === 0 && !isOnRailsTutorial() && !conduitSession) {
+  // Clicking an Archery Shop Hut, Village Sanctuary Shrine, Center Conduit Portal, or Mirehollow Monolith interacts right away!
+  if (e.button === 0 && !isOnRailsTutorial() && !conduitSession && !demonSession) {
     const near = getNearbyTarget();
-    if (near && (near.kind === "shop_hut" || near.kind === "sanctuary_shrine" || near.kind === "conduit_portal")) {
+    if (near && (near.kind === "shop_hut" || near.kind === "sanctuary_shrine" || near.kind === "conduit_portal" || near.kind === "mire_monolith")) {
       openNpcDialogue(near);
       return;
     }
@@ -5178,6 +5398,7 @@ function frame(now) {
   const nowSec = now * 0.001;
   const onTitle = !startOverlay.classList.contains("hidden");
   document.body.classList.toggle("in-conduit", Boolean(conduitSession) && !onTitle);
+  document.body.classList.toggle("in-demon-boss", Boolean(demonSession) && !onTitle);
   const bowStats = computeBowStats(state, UPGRADES);
 
   // Unlimited Slow-Mo while drawing bow (once Focus upgrade is bought!)
@@ -5326,6 +5547,9 @@ function frame(now) {
     }
 
     // Update Ethereal Conduit Live HUD & Reticle
+    if (chLbl1) chLbl1.textContent = "SCORE / GOAL";
+    if (chLbl2) chLbl2.textContent = "TIME LEFT";
+    if (chLbl3) chLbl3.textContent = "COMBO";
     chRealmBadge.textContent = `${realm.badge} • ${realm.name.toUpperCase()}`;
     chRealmBadge.style.borderColor = realm.accent;
     chRealmBadge.style.color = realm.accent;
@@ -5489,6 +5713,235 @@ function frame(now) {
     requestAnimationFrame(frame);
     return;
   }
+  // -------------------------------------------------------------------------
+  // 2B) MIREHOLLOW MONOLITH ETHEREAL ABYSS — FLOATING DEMON SPIRIT BOSS!
+  // -------------------------------------------------------------------------
+  if (demonSession && !onTitle) {
+    for (const { el } of npcTagPool) el.style.display = "none";
+    conduitHud.classList.remove("hidden");
+    interactPrompt.classList.add("hidden");
+    missionStatusBox.classList.add("hidden");
+
+    const ds = demonSession;
+    const b = ds.boss;
+
+    if (!isUiBlocking()) {
+      const ySign = settings.invertY ? -1 : 1;
+      if (keys["arrowleft"]) player.yaw += 1.9 * rawDt;
+      if (keys["arrowright"]) player.yaw -= 1.9 * rawDt;
+      if (keys["arrowup"]) player.pitch = Math.max(-1.1, Math.min(1.1, player.pitch + 1.3 * rawDt * ySign));
+      if (keys["arrowdown"]) player.pitch = Math.max(-1.1, Math.min(1.1, player.pitch - 1.3 * rawDt * ySign));
+
+      // Responsive dodging/strafing on the floating obsidian abyss platform (r <= 7.4m)!
+      let fwd = 0, strafe = 0;
+      if (keys[settings.keys.forward]) fwd += 1;
+      if (keys[settings.keys.back]) fwd -= 1;
+      if (keys[settings.keys.left]) strafe -= 1;
+      if (keys[settings.keys.right]) strafe += 1;
+      if (fwd !== 0 || strafe !== 0) {
+        const len = Math.hypot(fwd, strafe); fwd /= len; strafe /= len;
+        const spd = (keys[settings.keys.jog] && !combat.bow.drawing ? 14.5 : 10.2) * (combat.bow.drawing ? 0.65 : 1.0);
+        const sy = Math.sin(player.yaw), cy = Math.cos(player.yaw);
+        player.x += (-sy * fwd + cy * strafe) * spd * rawDt;
+        player.z += (-cy * fwd - sy * strafe) * spd * rawDt;
+        const r = Math.hypot(player.x, player.z);
+        if (r > 7.4) { player.x = (player.x / r) * 7.4; player.z = (player.z / r) * 7.4; }
+      }
+      player.y = 2.4;
+
+      if (combat.hitMarker.timer > 0) combat.hitMarker.timer = Math.max(0, combat.hitMarker.timer - rawDt);
+      if (combat.damageFlash > 0) combat.damageFlash = Math.max(0, combat.damageFlash - rawDt * 2.5);
+      if (combat.bow.drawing) combat.bow.charge = Math.min(1, combat.bow.charge + rawDt / bowStats.drawTime);
+      if (combat.bow.recoil > 0) combat.bow.recoil = Math.max(0, combat.bow.recoil - rawDt * 4.5);
+      if (combat.bow.meleeTimer > 0) combat.bow.meleeTimer = Math.max(0, combat.bow.meleeTimer - rawDt);
+      combat.bow.swayPhase += rawDt * (combat.bow.drawing ? 2.6 : 1.5);
+      const swayScale = bowStats.swayAmp * (combat.bow.drawing ? 1.15 : 0.4);
+      combat.bow.swayX = Math.sin(combat.bow.swayPhase * 1.1) * swayScale;
+      combat.bow.swayY = Math.cos(combat.bow.swayPhase * 1.7) * swayScale * 0.7;
+
+      updateDemonBossSession(ds, rawDt, worldDt, nowSec, player, bowStats, {
+        onBossCast: () => SoundFX.bowShoot(0.8, true),
+        onPhaseShift: () => SoundFX.killChord(),
+        onHit: (crit, label, hx, hy, hz) => {
+          state.stats.shotsHit += 1;
+          if (crit) state.stats.headshots += 1;
+          combat.hitMarker = { timer: 0.30, crit, label };
+          SoundFX.hit(crit);
+          spawnWorldPopup(hx, hy + 1.0, hz, label, crit);
+        },
+        onShieldBlock: (label, hx, hy, hz) => {
+          combat.hitMarker = { timer: 0.32, crit: false, label };
+          SoundFX.decoyBuzz();
+          spawnWorldPopup(hx, hy, hz, label, false);
+        },
+        onPlayerHit: (rawDmg) => {
+          const { shieldAbsorbed, hpLost } = applyPlayerDamageWithShield(state, rawDmg);
+          combat.damageFlash = hpLost > 0 ? 1.0 : 0.4;
+          if (shieldAbsorbed > 0 && hpLost === 0) SoundFX.chime(720, 0.14);
+          else SoundFX.hurt();
+          if (state.player.hp <= 0) {
+            ds.finished = true;
+            ds.victory = false;
+            showDemonBossDefeat();
+          }
+        },
+        onToast: (msg) => toast(msg),
+        onVictory: (sess) => showDemonBossVictory(sess),
+      });
+    }
+
+    // Update Boss HUD (reusing #conduitHud cleanly as a Boss Health Bar!)
+    const hpPct = Math.max(0, Math.round((b.hp / b.maxHp) * 100));
+    if (chLbl1) chLbl1.textContent = "BOSS HP";
+    if (chLbl2) chLbl2.textContent = "HEALTH";
+    if (chLbl3) chLbl3.textContent = "DEFLECTED";
+    chRealmBadge.textContent = "MIREHOLLOW MONOLITH RIFT";
+    chRealmBadge.style.borderColor = "#ff6b8b";
+    chRealmBadge.style.color = "#ff9bb0";
+    chWaveNum.textContent = b.stunTimer > 0 ? "★ STUNNED!" : `PHASE ${["", "I", "II", "III"][b.phase]}`;
+    chTwistTag.textContent = b.shielded ? "🟣 SHATTER 3 SOUL-LANTERNS" : "DODGE OR SHOOT ORBS";
+    chWaveTitle.textContent = "👹 MALVEX — FLOATING DEMON SPIRIT";
+    chScoreVal.textContent = `${b.hp} / ${b.maxHp}`;
+    chScoreVal.style.color = hpPct <= 30 ? "#ff6b6b" : "#ffe59e";
+    chTimerVal.textContent = `${hpPct}% HP`;
+    chTimerVal.style.color = "#ff9bb0";
+    chComboVal.textContent = `${ds.orbsShotDown} Orbs`;
+
+    hpFill.style.width = `${Math.max(0, (state.player.hp / state.player.maxHp) * 100)}%`;
+    hpText.textContent = `${state.player.hp}/${state.player.maxHp}`;
+    const shMax = state.player.maxShield || 50;
+    const shVal = state.player.shield || 0;
+    if (shieldFill) shieldFill.style.width = `${Math.max(0, (shVal / shMax) * 100)}%`;
+    if (shieldText) shieldText.textContent = `${shVal}/${shMax}`;
+    healStock.textContent = `${state.player.tonics} Tonic • ${state.player.meat} Meat`;
+    damageVignette.style.opacity = combat.damageFlash.toFixed(2);
+    slowMoVignette.style.opacity = slowMoActive ? "0.85" : "0";
+
+    const retSpread = Math.max(4, (bowStats.spreadDeg * 5.2 + 8) * (1 - combat.bow.charge * 0.72));
+    bowReticle.style.setProperty("--spread", `${retSpread.toFixed(1)}px`);
+    bowReticle.classList.toggle("full", combat.bow.charge >= 0.95);
+    bowReticle.classList.toggle("legendary", bowStats.bowTier === 4);
+    dropTicks.classList.toggle("hidden", !bowStats.dropGuide || !combat.bow.drawing);
+    hitMarkerEl.classList.toggle("hidden", combat.hitMarker.timer <= 0);
+    hitMarkerEl.classList.toggle("crit", combat.hitMarker.crit);
+    hitLabelEl.classList.toggle("hidden", combat.hitMarker.timer <= 0 || !combat.hitMarker.label);
+    hitLabelEl.textContent = combat.hitMarker.label;
+    bowDrawBar.querySelector(".bow-draw-track").classList.toggle("visible", combat.bow.drawing);
+    bowDrawFill.style.width = `${Math.round(combat.bow.charge * 100)}%`;
+    bowNameTag.textContent = `${bowStats.bowName}${slowMoActive ? " • SLOW-MO" : ""} • ∞ Arrows`;
+
+    // Render Haunted Ethereal Abyss Scene
+    const bgSky = b.phase === 3 ? [0.16, 0.03, 0.08] : [0.06, 0.02, 0.11];
+    gl.clearColor(bgSky[0], bgSky[1], bgSky[2], 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+
+    const zoomScope = !isUiBlocking() && keys[settings.keys.zoom];
+    if (telescopeOverlay) telescopeOverlay.classList.toggle("hidden", !zoomScope);
+    const drawZoomFov = (!isUiBlocking() && combat.bow.drawing && bowStats.drawZoom > 1)
+      ? settings.fov / (1 + (bowStats.drawZoom - 1) * combat.bow.charge)
+      : settings.fov;
+    const targetFov = zoomScope ? telescopeFov : drawZoomFov;
+    currentFov += (targetFov - currentFov) * Math.min(1, rawDt * 12);
+
+    const dProj = mat4Perspective((currentFov * Math.PI) / 180, canvas.width / canvas.height, 0.25, 420);
+    const dView = mat4View(player.x, player.y, player.z, player.yaw, player.pitch);
+    gl.uniformMatrix4fv(loc.uProj, false, dProj);
+    gl.uniformMatrix4fv(loc.uModel, false, MAT4_ID);
+    gl.uniform3f(loc.uCamPos, player.x, player.y, player.z);
+    gl.uniform1f(loc.uWindTime, nowSec);
+    gl.uniform1f(loc.uSwayAmp, 0.0);
+    gl.uniform1f(loc.uFoliageCutout, 0.0);
+    gl.uniform3f(loc.uSunDir, 0.3, 0.85, 0.35);
+    gl.uniform3f(loc.uSunColor, 1.0, 0.55, 0.65);
+    gl.uniform3f(loc.uAmbientSky, 0.42, 0.20, 0.46);
+    gl.uniform3f(loc.uAmbientGround, 0.16, 0.08, 0.18);
+    gl.uniform3f(loc.uFogColor, bgSky[0], bgSky[1], bgSky[2]);
+    gl.uniform1f(loc.uLanternStrength, 0); gl.uniform1f(loc.uFireStrength, 0); gl.uniform1f(loc.uConduitStrength, 0);
+    gl.uniform1f(loc.uAlpha, 1.0);
+
+    gl.depthMask(false);
+    gl.uniformMatrix4fv(loc.uView, false, mat4View(0, 0, 0, player.yaw, player.pitch));
+    gl.uniform1f(loc.uFogDensity, 0.0);
+    drawBuffers(starMesh);
+    gl.depthMask(true);
+
+    gl.uniformMatrix4fv(loc.uView, false, dView);
+    gl.uniform1f(loc.uFogDensity, 0.0022);
+    const ddyn = new MeshBuilder();
+    buildDemonBossMeshes(ddyn, ds, nowSec);
+    for (const [key, arr] of [["pos", ddyn.pos], ["norm", ddyn.norm], ["col", ddyn.col], ["em", ddyn.em]]) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, dynBuf[key]);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.DYNAMIC_DRAW);
+    }
+    dynBuf.count = ddyn.pos.length / 3;
+    drawBuffers(dynBuf);
+
+    if (!zoomScope) {
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      const vmProj = mat4Perspective((56 * Math.PI) / 180, canvas.width / canvas.height, 0.05, 10);
+      gl.uniformMatrix4fv(loc.uProj, false, vmProj);
+      gl.uniformMatrix4fv(loc.uView, false, MAT4_ID);
+      gl.uniform3f(loc.uCamPos, 0, 0, 0);
+      gl.uniform1f(loc.uFogDensity, 0.0);
+      gl.uniform3f(loc.uSunColor, 0.95, 0.92, 0.85);
+      const bmb = new MeshBuilder();
+      buildBowViewmodel(bmb, combat.bow, bowStats, nowSec);
+      for (const [key, arr] of [["pos", bmb.pos], ["norm", bmb.norm], ["col", bmb.col], ["em", bmb.em]]) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, bowBuf[key]);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.DYNAMIC_DRAW);
+      }
+      bowBuf.count = bmb.pos.length / 3;
+      drawBuffers(bowBuf);
+    }
+    gl.enable(gl.CULL_FACE);
+
+    // Floating labels on Malvex & Phase II Soul-Lanterns!
+    const w = window.innerWidth, h = window.innerHeight;
+    const liveIds = new Set();
+    const projD = (id, wx, wy, wz, text, cls) => {
+      if (isUiBlocking()) return;
+      const vClip = mulMat4Vec4(dProj, mulMat4Vec4(dView, [wx, wy, wz, 1]));
+      if (vClip[3] <= 0.2) return;
+      const nx = vClip[0] / vClip[3], ny = vClip[1] / vClip[3];
+      if (nx < -1 || nx > 1 || ny < -1 || ny > 1) return;
+      liveIds.add(id);
+      let el = enemyTagEls.get(id);
+      if (!el) { el = document.createElement("div"); npcLabelLayer.appendChild(el); enemyTagEls.set(id, el); }
+      el.className = cls;
+      el.textContent = text;
+      el.style.display = "block";
+      el.style.left = `${(nx * 0.5 + 0.5) * w}px`;
+      el.style.top = `${(-ny * 0.5 + 0.5) * h}px`;
+    };
+    if (b.hp > 0) {
+      const bLbl = b.shielded ? "🔒 MALVEX (SHIELDED — SHOOT LANTERNS!)" : b.stunTimer > 0 ? "★ MALVEX STUNNED! SHOOT SOUL-CORE!" : `👹 MALVEX (${b.hp} HP)`;
+      projD("demon_boss_tag", b.x, b.y + 5.8, b.z, bLbl, b.stunTimer > 0 ? "enemy-tag shop" : "enemy-tag hostile");
+    }
+    for (const lt of ds.lanterns) {
+      if (lt.alive) projD(lt.id, lt.x, lt.y + 2.2, lt.z, "🟣 SHOOT SOUL-LANTERN!", "enemy-tag boss");
+    }
+    for (const [id, el] of enemyTagEls.entries()) {
+      if (!liveIds.has(id)) { el.remove(); enemyTagEls.delete(id); }
+    }
+    for (let i = combat.popups.length - 1; i >= 0; i--) {
+      const p = combat.popups[i];
+      p.life -= rawDt;
+      p.wy += p.vy * rawDt;
+      if (p.life <= 0) { p.el.remove(); combat.popups.splice(i, 1); continue; }
+      const vClip = mulMat4Vec4(dProj, mulMat4Vec4(dView, [p.wx, p.wy, p.wz, 1]));
+      if (vClip[3] <= 0.2) { p.el.style.display = "none"; continue; }
+      const nx = vClip[0] / vClip[3], ny = vClip[1] / vClip[3];
+      p.el.style.display = "block";
+      p.el.style.opacity = Math.min(1, p.life * 2).toFixed(2);
+      p.el.style.left = `${(nx * 0.5 + 0.5) * w}px`;
+      p.el.style.top = `${(-ny * 0.5 + 0.5) * h}px`;
+    }
+
+    requestAnimationFrame(frame);
+    return;
+  }
+
   conduitHud.classList.add("hidden");
 
   // Update Cinematic Intro Sequence (Kill-Cam -> Hal Sprint-In -> Full-Map Title Zoom-Out)
@@ -5837,7 +6290,7 @@ function frame(now) {
     // Interact Prompt
     const near = !isUiBlocking() ? getNearbyTarget() : null;
     if (near) {
-      interactPrompt.textContent = (near.kind === "shop_hut" || near.kind === "sanctuary_shrine" || near.kind === "conduit_portal")
+      interactPrompt.textContent = (near.kind === "shop_hut" || near.kind === "sanctuary_shrine" || near.kind === "conduit_portal" || near.kind === "mire_monolith")
         ? `[Click / ${formatKey(settings.keys.interact)}] ${near.name}`
         : `[${formatKey(settings.keys.interact)}] ${near.name}`;
       interactPrompt.classList.remove("hidden");
@@ -5970,6 +6423,19 @@ function frame(now) {
       const oz = sr.wz + Math.sin(a) * o.r;
       const oy = o.yBase + Math.sin(nowSec * 1.9 + o.phase) * 0.45;
       dyn.addPyramid(ox, oy, oz, o.size, o.size * 1.9, 4, o.col, 1.7);
+    }
+  }
+
+  // Mirehollow Cursed Monolith — Orbiting eerie crimson/violet wisps (turns serene gold-cyan once Malvex is banished!)
+  if (Math.hypot(camX - MIRE_MONOLITH.wx, camZ - MIRE_MONOLITH.wz) < 230) {
+    const purified = state.completedMissions.includes("mire_demon_monolith");
+    const wCol1 = purified ? [0.36, 0.98, 0.86] : [0.95, 0.20, 0.45];
+    const wCol2 = purified ? [1.0, 0.90, 0.48] : [0.72, 0.28, 1.0];
+    for (let k = 0; k < 8; k++) {
+      const a = nowSec * (k % 2 ? 1.2 : -0.95) + (k / 8) * Math.PI * 2;
+      const r = 2.6 + (k % 3) * 1.1;
+      const wy = MIRE_MONOLITH.wy + 1.5 + (k % 4) * 1.8 + Math.sin(nowSec * 2.5 + k) * 0.5;
+      dyn.addPyramid(MIRE_MONOLITH.wx + Math.cos(a) * r, wy, MIRE_MONOLITH.wz + Math.sin(a) * r, 0.34, 0.85, 4, k % 2 ? wCol1 : wCol2, 1.8);
     }
   }
 
@@ -6290,6 +6756,14 @@ function frame(now) {
   }
   for (const sr of VILLAGE_SHRINES) {
     projectObjectiveTag(sr.id, sr.wx, sr.wy + 6.0, sr.wz, `✦ ${sr.name} (Heal + Shield)`, "enemy-tag protectee", 95);
+  }
+  {
+    const monDone = state.completedMissions.includes("mire_demon_monolith");
+    projectObjectiveTag(
+      "mire_monolith_tag", MIRE_MONOLITH.wx, MIRE_MONOLITH.wy + 9.2, MIRE_MONOLITH.wz,
+      monDone ? "✦ PURIFIED MONOLITH — REMATCH DEMON SPIRIT [Click / E]" : "👹 CURSED MONOLITH — FIGHT DEMON SPIRIT [Click / E]",
+      monDone ? "enemy-tag shop" : "enemy-tag hostile", 130
+    );
   }
   // High-visibility golden nametag above ANY Named NPC or Background Villager you need to turn a mission in to!
   for (const npc of NPC_WORLD) {

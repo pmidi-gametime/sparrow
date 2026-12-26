@@ -400,6 +400,23 @@
     "escortWaves": 2
   },
   {
+    "id": "mire_demon_monolith",
+    "title": "The Mirehollow Monolith: Banish Malvex",
+    "giver": "vespera",
+    "village": "Mirehollow",
+    "type": "monolith_boss",
+    "alignment": "good",
+    "alignDelta": 18,
+    "reward": 220,
+    "tier": 3,
+    "desc": "Touch the towering glowing cyan Monolith in northern Mirehollow Swamp to enter the Ethereal Abyss and banish Malvex, the Floating Demon Spirit!",
+    "pitch": "An ancient glowing Monolith pulses in the northern bog\u2014touching it tears open an Ethereal Rift ruled by Malvex, a floating Demon Spirit! Enter the monolith and banish it for 220 Coin.",
+    "completeLine": "The cursed Monolith is silent at last! Malvex has been banished from Mirehollow\u2014take 220 Coin with the marshlands eternal gratitude!",
+    "targetDx": 126,
+    "targetDz": -58,
+    "count": 1
+  },
+  {
     "id": "evil_herbalist",
     "title": "Stolen Formula",
     "giver": "sable_bog",
