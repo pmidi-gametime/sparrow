@@ -432,5 +432,58 @@
     "isShop": false,
     "missionId": "village_siege",
     "bio": "Commands Frostspire's town gate militia and needs a sharp bowman to stand alongside the villagers against an incoming 3-wave raid."
+  },
+  {
+    "id": "tariq_outpost",
+    "name": "Caravan Master Tariq",
+    "village": "Sunreach",
+    "role": "Red-Dune Outpost Warden",
+    "model": "tariq_templar",
+    "dx": -100,
+    "dz": -84,
+    "alignment": "good",
+    "isShop": false,
+    "missionId": "desert_caravan",
+    "bio": "Commands Red-Dune Outpost in the far northwest mesas, guiding spice caravans south toward Sunreach past dune raiders."
+  },
+  {
+    "id": "soraya_ruins",
+    "name": "Scholar Soraya",
+    "village": "Sunreach",
+    "role": "Sun-Spire Archaeologist",
+    "model": "eye_summoner",
+    "dx": -123,
+    "dz": -47,
+    "alignment": "good",
+    "isShop": false,
+    "missionId": "desert_relic_hunt",
+    "bio": "Studies the ancient stepped pyramid of the Sunken Sun-Spire Ruins on the far western edge—hires sharp bows to drive off tomb raiders."
+  },
+  {
+    "id": "kessa_ridge",
+    "name": "Dune-Hunter Kessa",
+    "village": "Sunreach",
+    "role": "Scorpion Ridge Marksman",
+    "model": "hooded_adventurer",
+    "dx": -96,
+    "dz": 72,
+    "alignment": "neutral",
+    "isShop": false,
+    "missionId": "desert_windbells",
+    "bio": "Holds court at Scorpion Ridge Trading Post in the southern dunes and pays handsome coin for tricky long-range marksmanship around the Whispering Arch."
+  },
+  {
+    "id": "malik_jackal",
+    "name": "Jackal Broker Malik",
+    "village": "Sand-Rock Hollow",
+    "role": "Desert Outlaw Fixer",
+    "model": "pyresorcerer",
+    "dx": -125,
+    "dz": 96,
+    "isRural": true,
+    "alignment": "evil",
+    "isShop": false,
+    "missionId": "evil_mirage_toll",
+    "bio": "Operates out of the secluded Sand-Rock Hollow in the deep southwest dunes, paying double blood-coin to seize desert water springs."
   }
 ]

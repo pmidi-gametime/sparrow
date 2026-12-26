@@ -23,7 +23,33 @@ const presetBtns = document.querySelectorAll(".preset-btn");
 // ---------------------------------------------------------------------------
 const WORLD_SIZE = 320;
 const HALF = WORLD_SIZE / 2;
-const GRID = 180;
+const GRID = 220;
+
+function smoothstep(edge0, edge1, x) {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0 || 1e-6)));
+  return t * t * (3 - 2 * t);
+}
+function mix3(a, b, t) {
+  const s = 1 - t;
+  return [a[0] * s + b[0] * t, a[1] * s + b[1] * t, a[2] * s + b[2] * t];
+}
+function buildSmoothSpline(pts, closed = false, subs = 8) {
+  const n = pts.length;
+  const out = [];
+  const getPt = (i) => closed ? pts[((i % n) + n) % n] : pts[Math.max(0, Math.min(n - 1, i))];
+  const segs = closed ? n : n - 1;
+  for (let i = 0; i < segs; i++) {
+    const p0 = getPt(i - 1), p1 = getPt(i), p2 = getPt(i + 1), p3 = getPt(i + 2);
+    for (let s = 0; s < subs; s++) {
+      const t = s / subs, t2 = t * t, t3 = t2 * t;
+      const x = 0.5 * ((2 * p1[0]) + (-p0[0] + p2[0]) * t + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3);
+      const z = 0.5 * ((2 * p1[1]) + (-p0[1] + p2[1]) * t + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3);
+      out.push([x, z]);
+    }
+  }
+  if (!closed) out.push(pts[n - 1]);
+  return out;
+}
 
 function hash2(ix, iz) {
   const n = Math.sin(ix * 127.1 + iz * 311.7) * 43758.5453123;
@@ -69,11 +95,15 @@ function distToPolyline(x, z, pts, closed = false) {
   return minD;
 }
 
-const RING_LOOP = [
+const RING_LOOP_CTRL = [
   [0, 78], [-32, 62], [-62, 26], [-84, -8], [-54, -36],
   [-14, -46], [22, -46], [46, -42], [46, -12], [44, 24],
   [54, 58], [28, 76]
 ];
+const RING_LOOP = buildSmoothSpline(RING_LOOP_CTRL, true, 8);
+const DESERT_NORTH_TRAIL = buildSmoothSpline([[-108, -22], [-116, -46], [-112, -68], [-102, -86], [-78, -94], [-46, -90], [-14, -76]], false, 8);
+const DESERT_SOUTH_TRAIL = buildSmoothSpline([[-106, 4], [-116, 26], [-122, 46], [-110, 64], [-98, 74], [-72, 74], [-42, 66]], false, 8);
+const DESERT_RUINS_SPUR = buildSmoothSpline([[-116, -46], [-126, -50], [-132, -54]], false, 6);
 
 function ringRoadDist(x, z) {
   const dRing = distToPolyline(x, z, RING_LOOP, true);
@@ -81,7 +111,16 @@ function ringRoadDist(x, z) {
   const dNorthSpoke = z < -24 && z > -126 ? Math.abs(x - Math.sin(z * 0.045) * 4) : 999;
   const dWestSpoke = x < -76 && x > -128 ? Math.abs(z - (-18 + Math.sin(x * 0.05) * 4)) : 999;
   const dCanopySpoke = x > 54 && x < 120 && z > 56 && z < 112 ? Math.abs((x - 54) - (z - 56)) * 0.707 : 999;
-  return Math.min(dRing, dSouthSpoke, dNorthSpoke, dWestSpoke, dCanopySpoke);
+  let d = Math.min(dRing, dSouthSpoke, dNorthSpoke, dWestSpoke, dCanopySpoke);
+  if (x < -8) {
+    d = Math.min(
+      d,
+      distToPolyline(x, z, DESERT_NORTH_TRAIL, false) + 0.35,
+      distToPolyline(x, z, DESERT_SOUTH_TRAIL, false) + 0.35,
+      distToPolyline(x, z, DESERT_RUINS_SPUR, false) + 0.50
+    );
+  }
+  return d;
 }
 
 function getBiomeWeights(x, z) {
@@ -135,17 +174,26 @@ function getHeight(x, z) {
     h = h * (1 - t * 0.9) + 9.2 * (t * 0.9);
   }
 
-  // Sunreach Mesas (West + NW corner): stepped sandstone plateaus + deep Cistern Oasis (-122, 4)
+  // Sunreach Mesas (West + NW corner): sculpted sandstone plateaus + Desert Settlements & Oases
   if (wSun > 0) {
     const mesaRaw = smoothNoise(x * 0.036 + 7, z * 0.036 + 3);
-    const terraced = Math.floor(mesaRaw * 4) / 4;
-    h += wSun * (4.0 + terraced * 17.5);
+    const mStep = mesaRaw * 4;
+    const mBase = Math.floor(mStep);
+    const terraced = (mBase + smoothstep(0.28, 0.72, mStep - mBase)) / 4;
+    h += wSun * (4.0 + terraced * 16.5);
   }
   const dCistern = Math.hypot(x + 122, z - 4);
-  if (dCistern < 17) {
-    const t = 1 - dCistern / 17;
-    h = h * (1 - t * 0.9) + (-0.2) * (t * 0.9);
-  }
+  if (dCistern < 17) { const t = smoothstep(17, 0, dCistern); h = h * (1 - t * 0.9) + (-0.2) * (t * 0.9); }
+  const dRedDune = Math.hypot(x + 102, z + 86);
+  if (dRedDune < 20) { const t = smoothstep(20, 0, dRedDune); h = h * (1 - t * 0.85) + 7.2 * (t * 0.85); }
+  const dNorthPond = Math.hypot(x + 114, z + 94);
+  if (dNorthPond < 11) { const t = smoothstep(11, 0, dNorthPond); h = h * (1 - t * 0.9) + 5.2 * (t * 0.9); }
+  const dScorpion = Math.hypot(x + 98, z - 74);
+  if (dScorpion < 20) { const t = smoothstep(20, 0, dScorpion); h = h * (1 - t * 0.85) + 6.4 * (t * 0.85); }
+  const dSunSpire = Math.hypot(x + 132, z + 54);
+  if (dSunSpire < 19) { const t = smoothstep(19, 0, dSunSpire); h = h * (1 - t * 0.88) + 8.6 * (t * 0.88); }
+  const dMirage = Math.hypot(x + 128, z - 46);
+  if (dMirage < 15) { const t = smoothstep(15, 0, dMirage); h = h * (1 - t * 0.9) + 1.8 * (t * 0.9); }
 
   // Mirehollow Swamp Basin (East): deep sunken marsh below local swamp water (y = -0.35)
   if (wMire > 0) {
@@ -174,39 +222,46 @@ function getHeight(x, z) {
 }
 
 function getTerrainColor(x, z, h, slope) {
-  const { dCrater, wFrost, wSun, wMire, wCanopy } = getBiomeWeights(x, z);
+  const { dCrater, wFrost, wSun, wMire, wCanopy, wOak } = getBiomeWeights(x, z);
   const dRoad = ringRoadDist(x, z);
-
-  // Great Conduit Crater dry dark volcanic/mystic stone floor
-  if (dCrater < 18) {
-    const glow = Math.max(0, 1 - dCrater / 14);
-    return [0.15 + glow * 0.06, 0.17 + glow * 0.14, 0.22 + glow * 0.20];
-  }
-  // Ring Road (outside swamp water)
-  if (dRoad < 2.8 && wMire < 0.45 && slope < 0.48) {
-    return [0.59, 0.46, 0.28];
-  }
-  // Frostspire snow & slate rock
-  if (wFrost > 0.35 || (h > 22 && z < -25)) {
-    if (h > 19 && slope < 0.46) return [0.89, 0.93, 0.98];
-    return [0.43, 0.47, 0.54];
-  }
-  // Sunreach sandstone & terracotta
-  if (wSun > 0.35) {
-    return slope > 0.35 ? [0.66, 0.34, 0.20] : [0.78, 0.53, 0.31];
-  }
-  // Mirehollow swamp bog & moss
-  if (wMire > 0.35) {
-    return h < 0.1 ? [0.10, 0.24, 0.21] : [0.18, 0.36, 0.26];
-  }
-  // Verdant Canopy deep emerald forest
-  if (wCanopy > 0.35) {
-    return slope > 0.42 ? [0.34, 0.36, 0.32] : [0.16, 0.38, 0.19];
-  }
-  // Oakhaven golden-green plains
-  if (slope > 0.42) return [0.42, 0.41, 0.37];
   const n = smoothNoise(x * 0.08, z * 0.08);
-  return [0.38 + n * 0.16, 0.51 + n * 0.10, 0.24 + n * 0.05];
+
+  const oakFlat = [0.38 + n * 0.14, 0.51 + n * 0.09, 0.24 + n * 0.05];
+  const oakCol = mix3(oakFlat, [0.42, 0.41, 0.37], smoothstep(0.34, 0.50, slope));
+  const snowAmt = smoothstep(16.5, 21.5, h) * smoothstep(0.52, 0.34, slope);
+  const frostCol = mix3([0.43, 0.47, 0.54], [0.89, 0.93, 0.98], snowAmt);
+  const sunSand = [0.78 + (n - 0.5) * 0.08, 0.54 + (n - 0.5) * 0.06, 0.31 + (n - 0.5) * 0.04];
+  const sunCol = mix3(sunSand, [0.64, 0.32, 0.19], smoothstep(0.24, 0.44, slope));
+  const mireCol = mix3([0.10, 0.24, 0.21], [0.18, 0.36, 0.26], smoothstep(-0.4, 0.8, h));
+  const canopyCol = mix3([0.16, 0.38, 0.19], [0.34, 0.36, 0.32], smoothstep(0.35, 0.50, slope));
+
+  const wSum = (wOak + wFrost + wSun + wMire + wCanopy) || 1;
+  let col = [
+    (oakCol[0] * wOak + frostCol[0] * wFrost + sunCol[0] * wSun + mireCol[0] * wMire + canopyCol[0] * wCanopy) / wSum,
+    (oakCol[1] * wOak + frostCol[1] * wFrost + sunCol[1] * wSun + mireCol[1] * wMire + canopyCol[1] * wCanopy) / wSum,
+    (oakCol[2] * wOak + frostCol[2] * wFrost + sunCol[2] * wSun + mireCol[2] * wMire + canopyCol[2] * wCanopy) / wSum,
+  ];
+  if (z < -22) {
+    const hiSnow = smoothstep(20, 25, h) * smoothstep(-22, -36, z) * smoothstep(0.52, 0.34, slope);
+    if (hiSnow > 0) col = mix3(col, [0.89, 0.93, 0.98], hiSnow);
+  }
+  const dOasis = Math.min(Math.hypot(x + 122, z - 4), Math.hypot(x + 128, z - 46) * 1.15, Math.hypot(x + 114, z + 94) * 1.35);
+  if (dOasis < 23) {
+    const oasisT = smoothstep(23, 14, dOasis) * (1 - smoothstep(14, 9, dOasis) * 0.35);
+    col = mix3(col, [0.30, 0.52, 0.24], oasisT * 0.72);
+  }
+  const roadT = smoothstep(3.8, 1.85, dRoad) * smoothstep(0.54, 0.22, wMire) * smoothstep(0.52, 0.32, slope);
+  if (roadT > 0.001) {
+    const roadTone = wSun > 0.35 ? [0.67, 0.49, 0.29] : [0.59, 0.46, 0.28];
+    col = mix3(col, roadTone, roadT);
+  }
+  const craterT = smoothstep(19.8, 15.4, dCrater);
+  if (craterT > 0.001) {
+    const g = smoothstep(15.0, 2.0, dCrater);
+    const craterCol = [0.14 + g * 0.07, 0.17 + g * 0.15, 0.23 + g * 0.21];
+    col = mix3(col, craterCol, craterT);
+  }
+  return col;
 }
 
 // ---------------------------------------------------------------------------
@@ -351,6 +406,13 @@ class MeshBuilder {
       this.scaleY.push(scaleY);
     }
   }
+  pushTriSmooth(p1, p2, p3, n1, n2, n3, c1, c2, c3, e1 = 0, e2 = 0, e3 = 0, scaleY = 1) {
+    this.pos.push(p1[0], p1[1], p1[2], p2[0], p2[1], p2[2], p3[0], p3[1], p3[2]);
+    this.norm.push(n1[0], n1[1], n1[2], n2[0], n2[1], n2[2], n3[0], n3[1], n3[2]);
+    this.col.push(c1[0], c1[1], c1[2], c2[0], c2[1], c2[2], c3[0], c3[1], c3[2]);
+    this.em.push(e1, e2, e3);
+    this.scaleY.push(scaleY, scaleY, scaleY);
+  }
   addBox(cx, cy, cz, sx, sy, sz, color, emissive = 0, scaleY = 1, rotY = 0) {
     const hx = sx / 2, hy = sy / 2, hz = sz / 2;
     const c = Math.cos(rotY), s = Math.sin(rotY);
@@ -439,18 +501,36 @@ function buildDioramaMesh() {
     })
   );
 
-  // Terrain surface
+  // Terrain surface (smooth per-vertex colors, normals & adaptive diagonal split)
+  const vCols = Array.from({ length: GRID + 1 }, (_, iz) =>
+    Array.from({ length: GRID + 1 }, (_, ix) => {
+      const wx = -HALF + ix * step, wz = -HALF + iz * step;
+      return getTerrainColor(wx, wz, heights[iz][ix], 1 - normals[iz][ix][1]);
+    })
+  );
+  const vEms = Array.from({ length: GRID + 1 }, (_, iz) =>
+    Array.from({ length: GRID + 1 }, (_, ix) => {
+      const dC = Math.hypot(-HALF + ix * step, -HALF + iz * step);
+      return smoothstep(16.5, 5.0, dC) * 0.14;
+    })
+  );
   for (let iz = 0; iz < GRID; iz++) {
     for (let ix = 0; ix < GRID; ix++) {
       const x0 = -HALF + ix * step, z0 = -HALF + iz * step;
       const x1 = x0 + step, z1 = z0 + step;
       const h00 = heights[iz][ix], h10 = heights[iz][ix + 1];
       const h01 = heights[iz + 1][ix], h11 = heights[iz + 1][ix + 1];
-      const slope = 1 - normals[iz][ix][1];
-      const col = getTerrainColor(x0 + step * 0.5, z0 + step * 0.5, (h00 + h11) * 0.5, slope);
-      const em = Math.hypot(x0, z0) < 13 ? 0.08 : 0;
-      mb.pushTri([x0, h00, z0], [x0, h01, z1], [x1, h11, z1], col, em, 1, normals[iz][ix]);
-      mb.pushTri([x0, h00, z0], [x1, h11, z1], [x1, h10, z0], col, em, 1, normals[iz][ix]);
+      const p00 = [x0, h00, z0], p10 = [x1, h10, z0], p01 = [x0, h01, z1], p11 = [x1, h11, z1];
+      const n00 = normals[iz][ix], n10 = normals[iz][ix + 1], n01 = normals[iz + 1][ix], n11 = normals[iz + 1][ix + 1];
+      const c00 = vCols[iz][ix], c10 = vCols[iz][ix + 1], c01 = vCols[iz + 1][ix], c11 = vCols[iz + 1][ix + 1];
+      const e00 = vEms[iz][ix], e10 = vEms[iz][ix + 1], e01 = vEms[iz + 1][ix], e11 = vEms[iz + 1][ix + 1];
+      if (Math.abs(h00 - h11) <= Math.abs(h10 - h01)) {
+        mb.pushTriSmooth(p00, p01, p11, n00, n01, n11, c00, c01, c11, e00, e01, e11, 1);
+        mb.pushTriSmooth(p00, p11, p10, n00, n11, n10, c00, c11, c10, e00, e11, e10, 1);
+      } else {
+        mb.pushTriSmooth(p00, p01, p10, n00, n01, n10, c00, c01, c10, e00, e01, e10, 1);
+        mb.pushTriSmooth(p10, p01, p11, n10, n01, n11, c10, c01, c11, e10, e01, e11, 1);
+      }
     }
   }
 
@@ -500,6 +580,31 @@ function buildDioramaMesh() {
     const px = -108 + i * 8, pz = -8;
     mb.addBox(px, getHeight(px, pz) + 2.5, pz, 1.4, 5, 1.4, [0.78, 0.60, 0.40], 0, 1);
   }
+
+  // Red-Dune Outpost (NW Desert Frontier Settlement: -102, -86)
+  const rdY = getHeight(-102, -86);
+  mb.addBox(-102, rdY + 2.4, -86, 7.2, 4.4, 6.2, [0.84, 0.66, 0.44], 0, 1);
+  mb.addBox(-94, rdY + 4.4, -82, 2.8, 8.8, 2.8, [0.72, 0.48, 0.30], 0, 1);
+  mb.addBox(-108, rdY + 1.8, -80, 4.6, 3.4, 4.2, [0.82, 0.62, 0.40], 0, 1);
+
+  // Sunken Sun-Spire Ruins (Far-West Desert Monument: -132, -54)
+  const spY = getHeight(-132, -54);
+  mb.addBox(-132, spY + 1.6, -54, 13.0, 3.2, 13.0, [0.80, 0.58, 0.34], 0, 1);
+  mb.addBox(-132, spY + 4.2, -54, 9.0, 2.6, 9.0, [0.84, 0.64, 0.38], 0, 1);
+  mb.addPyramid(-132, spY + 5.5, -54, 5.2, 7.2, 4, [0.90, 0.72, 0.36], 0.12, 1);
+  mb.addBox(-132, spY + 13.2, -54, 1.3, 2.6, 1.3, [1.0, 0.86, 0.30], 0.95, 1);
+
+  // Whispering Arch & Mirage Oasis (SW Desert Landmark: -128, 46)
+  const maY = getHeight(-128, 46);
+  mb.addBox(-134, maY + 4.2, 46, 2.6, 8.4, 2.6, [0.74, 0.42, 0.24], 0, 1);
+  mb.addBox(-122, maY + 4.2, 46, 2.6, 8.4, 2.6, [0.74, 0.42, 0.24], 0, 1);
+  mb.addBox(-128, maY + 8.6, 46, 14.5, 2.2, 2.8, [0.78, 0.46, 0.26], 0, 1);
+
+  // Scorpion Ridge Trading Post (SW Desert Settlement: -98, 74)
+  const scY = getHeight(-98, 74);
+  mb.addBox(-98, scY + 2.2, 74, 7.4, 4.2, 6.0, [0.84, 0.68, 0.46], 0, 1);
+  mb.addBox(-90, scY + 1.8, 78, 4.5, 3.2, 4.5, [0.78, 0.54, 0.32], 0, 1);
+  mb.addPyramid(-104, scY + 1.8, 70, 3.6, 2.8, 4, [0.86, 0.30, 0.22], 0, 1);
 
   // Mirehollow Deep Swamp Village (116, -24) + Long Winding Stilted Boardwalk
   const mirDeckY = 0.85;
@@ -608,8 +713,10 @@ function buildRegionalWaterMesh() {
   mb.pushTri([50, wy, -148], [50, wy, 28], [154, wy, 28], swampCol, 0.10, 0, [0, 1, 0]);
   mb.pushTri([50, wy, -148], [154, wy, 28], [154, wy, -148], swampCol, 0.10, 0, [0, 1, 0]);
 
-  // 2. Sunreach Cistern Oasis Lake (-122, 4)
+  // 2. Sunreach Desert Oases (Cistern Oasis, Mirage Oasis Pool & Red-Dune Spring)
   mb.addDisc(-122, 1.2, 4, 14.5, 14.5, 24, [0.16, 0.68, 0.74], 0.12, 0);
+  mb.addDisc(-128, 3.1, 46, 10.5, 10.5, 24, [0.14, 0.74, 0.78], 0.14, 0);
+  mb.addDisc(-114, 6.2, -94, 7.2, 7.2, 20, [0.18, 0.70, 0.76], 0.12, 0);
 
   // 3. Frostspire Glacial Lake (-32, -106)
   mb.addDisc(-32, 11.0, -106, 12.0, 12.0, 24, [0.22, 0.60, 0.84], 0.08, 0);
@@ -628,9 +735,12 @@ const waterMesh = buildRegionalWaterMesh();
 // ---------------------------------------------------------------------------
 const LANDMARKS = [
   { name: "Oakhaven Village", x: 0, z: 78 },
-  { name: "Start: Burning Cart", x: -6, z: 110 },
   { name: "Frostspire Iron Keep", x: 0, z: -124 },
   { name: "Sunreach Cisterns", x: -124, z: -18 },
+  { name: "Red-Dune Outpost", x: -102, z: -86 },
+  { name: "Sun-Spire Ruins", x: -132, z: -54 },
+  { name: "Mirage Oasis", x: -128, z: 46 },
+  { name: "Scorpion Ridge", x: -98, z: 74 },
   { name: "Mirehollow Bog Village", x: 116, z: -24 },
   { name: "Verdant Canopy", x: 118, z: 108 },
   { name: "Great Conduit Stonehenge", x: 0, z: 0 },

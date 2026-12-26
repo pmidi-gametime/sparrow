@@ -32,8 +32,8 @@ if (!gl) {
 // Load Sparrow Data (cache-busted so browsers always get fresh NPCs, Covens, Missions & Prices)
 const [UPGRADES, NPCS, MISSIONS] = await Promise.all([
   fetch("./data/upgrades.json?v=24").then((r) => r.json()),
-  fetch("./data/npcs.json?v=26").then((r) => r.json()),
-  fetch("./data/missions.json?v=28").then((r) => r.json()),
+  fetch("./data/npcs.json?v=27").then((r) => r.json()),
+  fetch("./data/missions.json?v=29").then((r) => r.json()),
 ]);
 
 let state = createDefaultState(1);
@@ -244,15 +244,23 @@ function toast(msg) {
 }
 
 // ---------------------------------------------------------------------------
-// World Terrain Math (Identical 700x700m 5-Biome Shattered Ring as MYMA 3D)
+// World Terrain Math (Smooth High-Res 700x700m 5-Biome Shattered Ring)
 // ---------------------------------------------------------------------------
 const WORLD_SIZE = 700;
 const HALF = WORLD_SIZE / 2;
-const GRID = 180;
+const GRID = 240;
 const DIORAMA_SCALE = 320 / WORLD_SIZE;
 const HEIGHT_SCALE = 1.45;
 const toWorld = (dx, dz) => [dx / DIORAMA_SCALE, dz / DIORAMA_SCALE];
 
+function smoothstep(edge0, edge1, x) {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0 || 1e-6)));
+  return t * t * (3 - 2 * t);
+}
+function mix3(a, b, t) {
+  const s = 1 - t;
+  return [a[0] * s + b[0] * t, a[1] * s + b[1] * t, a[2] * s + b[2] * t];
+}
 function hash2(ix, iz) {
   const n = Math.sin(ix * 127.1 + iz * 311.7) * 43758.5453123;
   return n - Math.floor(n);
@@ -274,6 +282,23 @@ function fbm(x, z, octaves = 4) {
   }
   return v;
 }
+function buildSmoothSpline(pts, closed = false, subs = 8) {
+  const n = pts.length;
+  const out = [];
+  const getPt = (i) => closed ? pts[((i % n) + n) % n] : pts[Math.max(0, Math.min(n - 1, i))];
+  const segs = closed ? n : n - 1;
+  for (let i = 0; i < segs; i++) {
+    const p0 = getPt(i - 1), p1 = getPt(i), p2 = getPt(i + 1), p3 = getPt(i + 2);
+    for (let s = 0; s < subs; s++) {
+      const t = s / subs, t2 = t * t, t3 = t2 * t;
+      const x = 0.5 * ((2 * p1[0]) + (-p0[0] + p2[0]) * t + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3);
+      const z = 0.5 * ((2 * p1[1]) + (-p0[1] + p2[1]) * t + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3);
+      out.push([x, z]);
+    }
+  }
+  if (!closed) out.push(pts[n - 1]);
+  return out;
+}
 function distToPolyline(x, z, pts, closed = false) {
   let minD = Infinity;
   const n = closed ? pts.length : pts.length - 1;
@@ -289,11 +314,16 @@ function distToPolyline(x, z, pts, closed = false) {
   return minD;
 }
 
-const RING_LOOP = [
+const RING_LOOP_CTRL = [
   [0, 78], [-32, 62], [-62, 26], [-84, -8], [-54, -36],
   [-14, -46], [22, -46], [46, -42], [46, -12], [44, 24],
   [54, 58], [28, 76],
 ];
+const RING_LOOP = buildSmoothSpline(RING_LOOP_CTRL, true, 8);
+// Smooth curved Desert Caravan Trails linking Sunreach, Red-Dune Outpost, Sun-Spire Ruins, Mirage Oasis & Scorpion Ridge!
+const DESERT_NORTH_TRAIL = buildSmoothSpline([[-108, -22], [-116, -46], [-112, -68], [-102, -86], [-78, -94], [-46, -90], [-14, -76]], false, 8);
+const DESERT_SOUTH_TRAIL = buildSmoothSpline([[-106, 4], [-116, 26], [-122, 46], [-110, 64], [-98, 74], [-72, 74], [-42, 66]], false, 8);
+const DESERT_RUINS_SPUR = buildSmoothSpline([[-116, -46], [-126, -50], [-132, -54]], false, 6);
 
 function ringRoadDistD(dx, dz) {
   const dRing = distToPolyline(dx, dz, RING_LOOP, true);
@@ -301,7 +331,16 @@ function ringRoadDistD(dx, dz) {
   const dNorthSpoke = dz < -24 && dz > -126 ? Math.abs(dx - Math.sin(dz * 0.045) * 4) : 999;
   const dWestSpoke = dx < -76 && dx > -128 ? Math.abs(dz - (-18 + Math.sin(dx * 0.05) * 4)) : 999;
   const dCanopySpoke = dx > 54 && dx < 120 && dz > 56 && dz < 112 ? Math.abs((dx - 54) - (dz - 56)) * 0.707 : 999;
-  return Math.min(dRing, dSouthSpoke, dNorthSpoke, dWestSpoke, dCanopySpoke);
+  let d = Math.min(dRing, dSouthSpoke, dNorthSpoke, dWestSpoke, dCanopySpoke);
+  if (dx < -8) {
+    d = Math.min(
+      d,
+      distToPolyline(dx, dz, DESERT_NORTH_TRAIL, false) + 0.35,
+      distToPolyline(dx, dz, DESERT_SOUTH_TRAIL, false) + 0.35,
+      distToPolyline(dx, dz, DESERT_RUINS_SPUR, false) + 0.50
+    );
+  }
+  return d;
 }
 
 function getBiomeWeightsD(dx, dz) {
@@ -338,10 +377,24 @@ function getHeight(wx, wz) {
 
   if (wSun > 0) {
     const mesaRaw = smoothNoise(x * 0.036 + 7, z * 0.036 + 3);
-    h += wSun * (4.0 + (Math.floor(mesaRaw * 4) / 4) * 17.5);
+    const mStep = mesaRaw * 4;
+    const mBase = Math.floor(mStep);
+    const smoothTerrace = (mBase + smoothstep(0.28, 0.72, mStep - mBase)) / 4;
+    h += wSun * (4.0 + smoothTerrace * 16.5);
   }
   const dCistern = Math.hypot(x + 122, z - 4);
-  if (dCistern < 17) { const t = 1 - dCistern / 17; h = h * (1 - t * 0.9) + (-0.2) * (t * 0.9); }
+  if (dCistern < 17) { const t = smoothstep(17, 0, dCistern); h = h * (1 - t * 0.9) + (-0.2) * (t * 0.9); }
+  // Flat desert plateaus & basins for Red-Dune Outpost, Scorpion Ridge, Sun-Spire Ruins & Mirage Oases!
+  const dRedDune = Math.hypot(x + 102, z + 86);
+  if (dRedDune < 20) { const t = smoothstep(20, 0, dRedDune); h = h * (1 - t * 0.85) + 7.2 * (t * 0.85); }
+  const dNorthPond = Math.hypot(x + 114, z + 94);
+  if (dNorthPond < 11) { const t = smoothstep(11, 0, dNorthPond); h = h * (1 - t * 0.9) + 5.2 * (t * 0.9); }
+  const dScorpion = Math.hypot(x + 98, z - 74);
+  if (dScorpion < 20) { const t = smoothstep(20, 0, dScorpion); h = h * (1 - t * 0.85) + 6.4 * (t * 0.85); }
+  const dSunSpire = Math.hypot(x + 132, z + 54);
+  if (dSunSpire < 19) { const t = smoothstep(19, 0, dSunSpire); h = h * (1 - t * 0.88) + 8.6 * (t * 0.88); }
+  const dMirage = Math.hypot(x + 128, z - 46);
+  if (dMirage < 15) { const t = smoothstep(15, 0, dMirage); h = h * (1 - t * 0.9) + 1.8 * (t * 0.9); }
 
   if (wMire > 0) {
     const islet = smoothNoise(x * 0.08 + 3, z * 0.08 - 2);
@@ -361,17 +414,54 @@ function getHeight(wx, wz) {
 
 function getTerrainColor(wx, wz, hWorld, slope) {
   const x = wx * DIORAMA_SCALE, z = wz * DIORAMA_SCALE, h = hWorld / HEIGHT_SCALE;
-  const { dCrater, wFrost, wSun, wMire, wCanopy } = getBiomeWeightsD(x, z);
+  const { dCrater, wFrost, wSun, wMire, wCanopy, wOak } = getBiomeWeightsD(x, z);
   const dRoad = ringRoadDistD(x, z);
-  if (dCrater < 18) { const g = Math.max(0, 1 - dCrater / 14); return [0.15 + g * 0.06, 0.17 + g * 0.14, 0.22 + g * 0.20]; }
-  if (dRoad < 2.8 && wMire < 0.45 && slope < 0.48) return [0.59, 0.46, 0.28];
-  if (wFrost > 0.35 || (h > 22 && z < -25)) return h > 19 && slope < 0.46 ? [0.89, 0.93, 0.98] : [0.43, 0.47, 0.54];
-  if (wSun > 0.35) return slope > 0.35 ? [0.66, 0.34, 0.20] : [0.78, 0.53, 0.31];
-  if (wMire > 0.35) return h < 0.1 ? [0.10, 0.24, 0.21] : [0.18, 0.36, 0.26];
-  if (wCanopy > 0.35) return slope > 0.42 ? [0.34, 0.36, 0.32] : [0.16, 0.38, 0.19];
-  if (slope > 0.42) return [0.42, 0.41, 0.37];
   const n = smoothNoise(x * 0.08, z * 0.08);
-  return [0.38 + n * 0.16, 0.51 + n * 0.10, 0.24 + n * 0.05];
+
+  // Smoothly blend all 5 biome ground palettes (no harsh blocky biome borders!)
+  const oakFlat = [0.38 + n * 0.14, 0.51 + n * 0.09, 0.24 + n * 0.05];
+  const oakCol = mix3(oakFlat, [0.42, 0.41, 0.37], smoothstep(0.34, 0.50, slope));
+
+  const snowAmt = smoothstep(16.5, 21.5, h) * smoothstep(0.52, 0.34, slope);
+  const frostCol = mix3([0.43, 0.47, 0.54], [0.89, 0.93, 0.98], snowAmt);
+
+  const sunSand = [0.78 + (n - 0.5) * 0.08, 0.54 + (n - 0.5) * 0.06, 0.31 + (n - 0.5) * 0.04];
+  const sunCol = mix3(sunSand, [0.64, 0.32, 0.19], smoothstep(0.24, 0.44, slope));
+
+  const mireCol = mix3([0.10, 0.24, 0.21], [0.18, 0.36, 0.26], smoothstep(-0.4, 0.8, h));
+  const canopyCol = mix3([0.16, 0.38, 0.19], [0.34, 0.36, 0.32], smoothstep(0.35, 0.50, slope));
+
+  const wSum = (wOak + wFrost + wSun + wMire + wCanopy) || 1;
+  let col = [
+    (oakCol[0] * wOak + frostCol[0] * wFrost + sunCol[0] * wSun + mireCol[0] * wMire + canopyCol[0] * wCanopy) / wSum,
+    (oakCol[1] * wOak + frostCol[1] * wFrost + sunCol[1] * wSun + mireCol[1] * wMire + canopyCol[1] * wCanopy) / wSum,
+    (oakCol[2] * wOak + frostCol[2] * wFrost + sunCol[2] * wSun + mireCol[2] * wMire + canopyCol[2] * wCanopy) / wSum,
+  ];
+  // High alpine snow cap blend in north
+  if (z < -22) {
+    const hiSnow = smoothstep(20, 25, h) * smoothstep(-22, -36, z) * smoothstep(0.52, 0.34, slope);
+    if (hiSnow > 0) col = mix3(col, [0.89, 0.93, 0.98], hiSnow);
+  }
+  // Lush oasis grass halo around desert oasis pools!
+  const dOasis = Math.min(Math.hypot(x + 122, z - 4), Math.hypot(x + 128, z - 46) * 1.15, Math.hypot(x + 114, z + 94) * 1.35);
+  if (dOasis < 23) {
+    const oasisT = smoothstep(23, 14, dOasis) * (1 - smoothstep(14, 9, dOasis) * 0.35);
+    col = mix3(col, [0.30, 0.52, 0.24], oasisT * 0.72);
+  }
+  // Smooth feathered curved pathways (zero staircase jaggedness!)
+  const roadT = smoothstep(3.8, 1.85, dRoad) * smoothstep(0.54, 0.22, wMire) * smoothstep(0.52, 0.32, slope);
+  if (roadT > 0.001) {
+    const roadTone = wSun > 0.35 ? [0.67, 0.49, 0.29] : [0.59, 0.46, 0.28];
+    col = mix3(col, roadTone, roadT);
+  }
+  // Silky smooth circular Great Conduit Crater transition (zero sawtooth teeth!)
+  const craterT = smoothstep(19.8, 15.4, dCrater);
+  if (craterT > 0.001) {
+    const g = smoothstep(15.0, 2.0, dCrater);
+    const craterCol = [0.14 + g * 0.07, 0.17 + g * 0.15, 0.23 + g * 0.21];
+    col = mix3(col, craterCol, craterT);
+  }
+  return col;
 }
 
 // ---------------------------------------------------------------------------
@@ -616,7 +706,7 @@ const WORLD_STRUCTURES = (() => {
     { key: "crates",         dx: 18,   dz: -120, yaw: 0.7, scale: 1.0,  colR: 0 },
     { key: "campfire",       dx: 4,    dz: -112, yaw: 0.0, scale: 1.1,  colR: 0, isHealFire: true, village: "Frostspire" },
 
-    // Sunreach (Desert)
+    // Sunreach (Desert Main Oasis)
     { key: "desert_house",   dx: -124, dz: -18, yaw: 0.5,  scale: 1.15, colR: 5.0 },
     { key: "desert_house",   dx: -118, dz: -4,  yaw: 1.2,  scale: 0.95, colR: 4.2 },
     { key: "desert_house",   dx: -106, dz: -26, yaw: -0.4, scale: 0.90, colR: 4.0 },
@@ -630,6 +720,44 @@ const WORLD_STRUCTURES = (() => {
     { key: "well",           dx: -110, dz: 4,   yaw: 0.0,  scale: 1.05, colR: 1.6 },
     { key: "wagon_cart",     dx: -92,  dz: -14, yaw: 0.5,  scale: 1.0,  colR: 2.2 },
     { key: "campfire",       dx: -106, dz: -12, yaw: 0.0,  scale: 1.0,  colR: 0, isHealFire: true, village: "Sunreach" },
+
+    // Red-Dune Outpost (NW Desert Frontier Settlement)
+    { key: "desert_house",   dx: -106, dz: -90, yaw: 0.4,  scale: 1.10, colR: 4.6 },
+    { key: "desert_house",   dx: -96,  dz: -92, yaw: -0.7, scale: 0.96, colR: 4.2 },
+    { key: "desert_house",   dx: -108, dz: -80, yaw: 1.3,  scale: 0.92, colR: 4.0 },
+    { key: "watchtower",     dx: -93,  dz: -82, yaw: -0.4, scale: 1.0,  colR: 3.2 },
+    { key: "tent_bazaar",    dx: -101, dz: -78, yaw: 0.2,  scale: 1.0,  colR: 2.4 },
+    { key: "tent_bazaar",    dx: -96,  dz: -86, yaw: 1.9,  scale: 1.0,  colR: 2.4 },
+    { key: "well",           dx: -103, dz: -84, yaw: 0.0,  scale: 1.0,  colR: 1.6 },
+    { key: "wagon_cart",     dx: -90,  dz: -88, yaw: 0.9,  scale: 1.0,  colR: 2.2 },
+    { key: "crates",         dx: -98,  dz: -81, yaw: 0.5,  scale: 1.0,  colR: 0 },
+    { key: "campfire",       dx: -102, dz: -86, yaw: 0.0,  scale: 1.05, colR: 0, isHealFire: true, village: "Red-Dune Outpost" },
+
+    // Sunken Sun-Spire Ruins Camp (Far-West Desert Monument)
+    { key: "tent_bazaar",    dx: -120, dz: -46, yaw: 0.8,  scale: 1.0,  colR: 2.4 },
+    { key: "crates",         dx: -122, dz: -43, yaw: 0.2,  scale: 1.0,  colR: 0 },
+    { key: "chest",          dx: -125, dz: -45, yaw: 1.1,  scale: 1.1,  colR: 0 },
+    { key: "campfire",       dx: -122, dz: -48, yaw: 0.0,  scale: 1.0,  colR: 0, isHealFire: true, village: "Sun-Spire Camp" },
+
+    // Whispering Arch & Mirage Oasis (SW Desert Oasis Landmark)
+    { key: "shrine",         dx: -134, dz: 40,  yaw: 0.6,  scale: 0.95, colR: 2.8 },
+    { key: "wagon_cart",     dx: -119, dz: 50,  yaw: -0.7, scale: 1.0,  colR: 2.2 },
+    { key: "chest",          dx: -131, dz: 52,  yaw: 0.4,  scale: 1.1,  colR: 0 },
+
+    // Scorpion Ridge Trading Post (SW Desert Settlement)
+    { key: "desert_house",   dx: -102, dz: 78,  yaw: 0.6,  scale: 1.12, colR: 4.6 },
+    { key: "desert_house",   dx: -106, dz: 68,  yaw: 1.4,  scale: 0.95, colR: 4.2 },
+    { key: "desert_house",   dx: -92,  dz: 68,  yaw: -0.9, scale: 0.92, colR: 4.0 },
+    { key: "tent_bazaar",    dx: -98,  dz: 66,  yaw: 0.3,  scale: 1.05, colR: 2.4 },
+    { key: "tent_bazaar",    dx: -104, dz: 74,  yaw: -1.2, scale: 1.0,  colR: 2.4 },
+    { key: "market_stall",   dx: -95,  dz: 74,  yaw: 1.6,  scale: 1.0,  colR: 2.0 },
+    { key: "anvil_forge",    dx: -94,  dz: 64,  yaw: 0.4,  scale: 1.05, colR: 1.4 },
+    { key: "wagon_cart",     dx: -86,  dz: 72,  yaw: 0.2,  scale: 1.0,  colR: 2.2 },
+    { key: "campfire",       dx: -98,  dz: 74,  yaw: 0.0,  scale: 1.05, colR: 0, isHealFire: true, village: "Scorpion Ridge" },
+
+    // Sand-Rock Outlaw Hollow (Deep SW Rural Outlaw Camp)
+    { key: "tent_bazaar",    dx: -127, dz: 98,  yaw: 0.7,  scale: 0.95, colR: 2.2 },
+    { key: "campfire",       dx: -125, dz: 95,  yaw: 0.0,  scale: 1.0,  colR: 0, isHealFire: true, village: "Sand-Rock Hollow" },
 
     // Mirehollow (Swamp)
     { key: "swamp_hut",      dx: 116,  dz: -24, yaw: -0.6, scale: 1.15, colR: 4.2 },
@@ -665,13 +793,14 @@ const WORLD_STRUCTURES = (() => {
   });
 })();
 
-// 5 Interactive Archery Shop Hut Buildings (one in every village, decorated with hanging bows & arrows!)
+// 6 Interactive Archery Shop Hut Buildings (every village + Scorpion Ridge Desert Outpost, decorated with hanging bows & arrows!)
 const ARCHERY_SHOPS = [
-  { id: "shop_oakhaven",   name: "Oakhaven Archery Shop",   village: "Oakhaven",       dx: 12,   dz: 77,   yaw: -0.6 },
-  { id: "shop_frostspire", name: "Frostspire Archery Shop", village: "Frostspire",     dx: 14,   dz: -115, yaw: -0.5 },
-  { id: "shop_sunreach",   name: "Sunreach Archery Shop",   village: "Sunreach",       dx: -100, dz: -16,  yaw: 0.9  },
-  { id: "shop_mirehollow", name: "Mirehollow Archery Shop", village: "Mirehollow",     dx: 108,  dz: -20,  yaw: -0.6 },
-  { id: "shop_canopy",     name: "Canopy Archery Shop",     village: "Verdant Canopy", dx: 104,  dz: 103,  yaw: 0.6  },
+  { id: "shop_oakhaven",   name: "Oakhaven Archery Shop",       village: "Oakhaven",       dx: 12,   dz: 77,   yaw: -0.6 },
+  { id: "shop_frostspire", name: "Frostspire Archery Shop",     village: "Frostspire",     dx: 14,   dz: -115, yaw: -0.5 },
+  { id: "shop_sunreach",   name: "Sunreach Archery Shop",       village: "Sunreach",       dx: -100, dz: -16,  yaw: 0.9  },
+  { id: "shop_scorpion",   name: "Scorpion Ridge Archery Shop", village: "Sunreach",       dx: -91,  dz: 78,   yaw: -0.7 },
+  { id: "shop_mirehollow", name: "Mirehollow Archery Shop",     village: "Mirehollow",     dx: 108,  dz: -20,  yaw: -0.6 },
+  { id: "shop_canopy",     name: "Canopy Archery Shop",         village: "Verdant Canopy", dx: 104,  dz: 103,  yaw: 0.6  },
 ].map((s) => {
   const [wx, wz] = toWorld(s.dx, s.dz);
   return { ...s, kind: "shop_hut", key: "market_stall", scale: 1.12, colR: 2.3, wx, wy: getHeight(wx, wz), wz };
@@ -754,6 +883,12 @@ class MeshBuilder {
       this.em.push(emissive);
     }
   }
+  pushTriSmooth(p1, p2, p3, n1, n2, n3, c1, c2, c3, e1 = 0, e2 = 0, e3 = 0) {
+    this.pos.push(p1[0], p1[1], p1[2], p2[0], p2[1], p2[2], p3[0], p3[1], p3[2]);
+    this.norm.push(n1[0], n1[1], n1[2], n2[0], n2[1], n2[2], n3[0], n3[1], n3[2]);
+    this.col.push(c1[0], c1[1], c1[2], c2[0], c2[1], c2[2], c3[0], c3[1], c3[2]);
+    this.em.push(e1, e2, e3);
+  }
   addBox(cx, cy, cz, sx, sy, sz, color, emissive = 0, rotY = 0) {
     const hx = sx/2, hy = sy/2, hz = sz/2, c = Math.cos(rotY), s = Math.sin(rotY);
     const pt = (lx, ly, lz) => [cx + lx*c - lz*s, cy + ly, cz + lx*s + lz*c];
@@ -834,16 +969,37 @@ function buildWorldMesh() {
       return [nx / len, ny / len, nz / len];
     })
   );
+  // Precompute smooth per-vertex terrain colors & emissive so WebGL interpolates smoothly across every curve!
+  const vCols = Array.from({ length: GRID + 1 }, (_, iz) =>
+    Array.from({ length: GRID + 1 }, (_, ix) => {
+      const wx = -HALF + ix * step, wz = -HALF + iz * step;
+      return getTerrainColor(wx, wz, heights[iz][ix], 1 - normals[iz][ix][1]);
+    })
+  );
+  const vEms = Array.from({ length: GRID + 1 }, (_, iz) =>
+    Array.from({ length: GRID + 1 }, (_, ix) => {
+      const wx = -HALF + ix * step, wz = -HALF + iz * step;
+      const dC = Math.hypot(wx * DIORAMA_SCALE, wz * DIORAMA_SCALE);
+      return smoothstep(16.5, 5.0, dC) * 0.14;
+    })
+  );
 
   for (let iz = 0; iz < GRID; iz++) {
     for (let ix = 0; ix < GRID; ix++) {
       const x0 = -HALF + ix * step, z0 = -HALF + iz * step, x1 = x0 + step, z1 = z0 + step;
       const h00 = heights[iz][ix], h10 = heights[iz][ix + 1], h01 = heights[iz + 1][ix], h11 = heights[iz + 1][ix + 1];
-      const slope = 1 - normals[iz][ix][1];
-      const col = getTerrainColor(x0 + step * 0.5, z0 + step * 0.5, (h00 + h11) * 0.5, slope);
-      const em = Math.hypot(x0 * DIORAMA_SCALE, z0 * DIORAMA_SCALE) < 13 ? 0.08 : 0;
-      mb.pushTri([x0, h00, z0], [x0, h01, z1], [x1, h11, z1], col, em, normals[iz][ix]);
-      mb.pushTri([x0, h00, z0], [x1, h11, z1], [x1, h10, z0], col, em, normals[iz][ix]);
+      const p00 = [x0, h00, z0], p10 = [x1, h10, z0], p01 = [x0, h01, z1], p11 = [x1, h11, z1];
+      const n00 = normals[iz][ix], n10 = normals[iz][ix + 1], n01 = normals[iz + 1][ix], n11 = normals[iz + 1][ix + 1];
+      const c00 = vCols[iz][ix], c10 = vCols[iz][ix + 1], c01 = vCols[iz + 1][ix], c11 = vCols[iz + 1][ix + 1];
+      const e00 = vEms[iz][ix], e10 = vEms[iz][ix + 1], e01 = vEms[iz + 1][ix], e11 = vEms[iz + 1][ix + 1];
+      // Adaptive diagonal split aligns triangle edges cleanly along curved rims & ridges!
+      if (Math.abs(h00 - h11) <= Math.abs(h10 - h01)) {
+        mb.pushTriSmooth(p00, p01, p11, n00, n01, n11, c00, c01, c11, e00, e01, e11);
+        mb.pushTriSmooth(p00, p11, p10, n00, n11, n10, c00, c11, c10, e00, e11, e10);
+      } else {
+        mb.pushTriSmooth(p00, p01, p10, n00, n01, n10, c00, c01, c10, e00, e01, e10);
+        mb.pushTriSmooth(p10, p01, p11, n10, n01, n11, c10, c01, c11, e10, e01, e11);
+      }
     }
   }
 
@@ -1014,6 +1170,98 @@ function buildWorldMesh() {
     mb.addBox(wx, wy + 2.6 * s, wz, 0.45 * s, 5.2 * s, 0.45 * s, [0.48, 0.34, 0.20]);
     mb.addPyramid(wx, wy + 4.8 * s, wz, 2.8 * s, 1.6 * s, 7, [0.24, 0.48, 0.20]);
   }
+
+  // ---- NEW DESERT LANDMARKS, MONUMENTS, OASES & SCENIC SANDSTONE FORMATIONS ----
+  // 1. Sunken Sun-Spire Ruins (Far-West Monument at -132, -54): 3-tier Stepped Pyramid + Colonnade + Golden Sun-Obelisk!
+  {
+    const [px, pz] = toWorld(-132, -54);
+    const py = getHeight(px, pz);
+    const sand1 = [0.80, 0.56, 0.32], sand2 = [0.85, 0.63, 0.37], sand3 = [0.90, 0.70, 0.42];
+    mb.addBox(px, py + 2.4, pz, 26.0, 4.8, 26.0, sand1);
+    mb.addBox(px, py + 6.4, pz, 18.5, 3.6, 18.5, sand2);
+    mb.addBox(px, py + 9.8, pz, 11.5, 3.2, 11.5, sand3);
+    mb.addPyramid(px, py + 11.4, pz, 7.6, 11.5, 4, [0.92, 0.74, 0.38], 0.14);
+    mb.addBox(px, py + 24.4, pz, 1.9, 4.2, 1.9, [1.0, 0.88, 0.34], 1.25, 0.78); // Glowing Sun-Crystal Obelisk!
+    // Ceremonial East Approach Colonnade Pillars (some weathered & broken!)
+    for (let k = 0; k < 6; k++) {
+      const side = k % 2 === 0 ? -1 : 1;
+      const stepIdx = Math.floor(k / 2);
+      const cx = px + 17.5 + stepIdx * 6.8;
+      const cz = pz + side * 6.2;
+      const cy = getHeight(cx, cz);
+      const hCol = k === 3 ? 5.2 : k === 4 ? 7.2 : 9.4;
+      mb.addBox(cx, cy + hCol * 0.5, cz, 1.8, hCol, 1.8, sand2, 0, k === 3 ? 0.18 : 0);
+      mb.addBox(cx, cy + hCol + 0.35, cz, 2.4, 0.7, 2.4, sand3);
+    }
+    // Sandstone Entry Archway framing the ruins
+    const ax = px + 16.5, ay = getHeight(ax, pz);
+    mb.addBox(ax, ay + 9.8, pz, 2.2, 1.8, 14.5, sand3);
+  }
+
+  // 2. Whispering Sandstone Arch spanning the Emerald Mirage Oasis (-128, 46)!
+  {
+    const [mx, mz] = toWorld(-128, 46);
+    const my = getHeight(mx, mz);
+    const archCol = [0.72, 0.38, 0.21], archTop = [0.78, 0.44, 0.24];
+    mb.addBox(mx - 15.0, my + 7.5, mz, 5.2, 16.0, 5.8, archCol, 0, 0.12);
+    mb.addBox(mx + 15.0, my + 7.5, mz, 5.2, 16.0, 5.8, archCol, 0, -0.14);
+    mb.addBox(mx - 8.5, my + 15.2, mz, 11.5, 4.0, 5.2, archTop, 0, 0.06);
+    mb.addBox(mx + 8.5, my + 15.2, mz, 11.5, 4.0, 5.2, archTop, 0, -0.06);
+    mb.addBox(mx, my + 16.8, mz, 13.0, 3.6, 4.8, archTop);
+    // Secondary smaller canyon arch framing the north shore
+    mb.addBox(mx - 5.5, my + 4.8, mz - 19.0, 3.2, 10.5, 3.4, archCol, 0, 0.3);
+    mb.addBox(mx + 5.5, my + 4.8, mz - 19.0, 3.2, 10.5, 3.4, archCol, 0, -0.2);
+    mb.addBox(mx, my + 10.2, mz - 19.0, 14.0, 2.6, 3.2, archTop);
+  }
+
+  // 3. Desert Palm Groves around Mirage Oasis (-128, 46) and Red-Dune Spring (-114, -94)
+  for (const [cxD, czD, count, rMin, rSpan, seed] of [
+    [-128, 46, 34, 10.5, 9.5, 731],
+    [-114, -94, 24, 7.5, 7.5, 757],
+  ]) {
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + hash2(i, seed) * 0.3;
+      const r = rMin + hash2(i, seed + 13) * rSpan;
+      const dx = cxD + Math.cos(a) * r, dz = czD + Math.sin(a) * r;
+      if (ringRoadDistD(dx, dz) < 4.5) continue;
+      const [wx, wz] = toWorld(dx, dz);
+      const wy = getHeight(wx, wz);
+      const s = 0.85 + hash2(i, seed + 29) * 1.1;
+      mb.addBox(wx, wy + 2.7 * s, wz, 0.46 * s, 5.4 * s, 0.46 * s, [0.48, 0.34, 0.20], 0, a);
+      mb.addPyramid(wx, wy + 5.0 * s, wz, 2.9 * s, 1.7 * s, 7, [0.22, 0.49, 0.20]);
+    }
+  }
+
+  // 4. Sculpted Red-Rock Sandstone Hoodoos / Spires & Saguaro Cacti across the wide NW & SW Desert!
+  for (let i = 0; i < 42; i++) {
+    const dx = -56 - hash2(i, 811) * 86;
+    const dz = -132 + hash2(i, 823) * 252;
+    // Keep all settlements, trails, duel meadow (-74, 108), and oases completely clear!
+    if (ringRoadDistD(dx, dz) < 6.5) continue;
+    if (Math.hypot(dx + 112, dz + 14) < 24 || Math.hypot(dx + 102, dz + 86) < 22 || Math.hypot(dx + 98, dz - 74) < 22) continue;
+    if (Math.hypot(dx + 132, dz + 54) < 22 || Math.hypot(dx + 128, dz - 46) < 18 || Math.hypot(dx + 74, dz - 108) < 26) continue;
+    const [wx, wz] = toWorld(dx, dz);
+    const wy = getHeight(wx, wz);
+    const s = 0.9 + hash2(i, 839) * 1.6;
+    const rock = [0.68 + hash2(i, 853) * 0.10, 0.35 + hash2(i, 857) * 0.08, 0.20];
+    mb.addBox(wx, wy + 2.6 * s, wz, 2.6 * s, 5.4 * s, 2.4 * s, rock, 0, hash2(i, 863) * 3.14);
+    mb.addBox(wx, wy + 5.5 * s, wz, 3.6 * s, 1.6 * s, 3.4 * s, [rock[0] + 0.07, rock[1] + 0.06, rock[2] + 0.03], 0, hash2(i, 877) * 3.14);
+  }
+  for (let i = 0; i < 56; i++) {
+    const dx = -52 - hash2(i, 907) * 88;
+    const dz = -126 + hash2(i, 919) * 246;
+    if (ringRoadDistD(dx, dz) < 5.5) continue;
+    if (Math.hypot(dx + 112, dz + 14) < 22 || Math.hypot(dx + 102, dz + 86) < 19 || Math.hypot(dx + 98, dz - 74) < 19) continue;
+    if (Math.hypot(dx + 74, dz - 108) < 26 || Math.hypot(dx + 128, dz - 46) < 16) continue;
+    const [wx, wz] = toWorld(dx, dz);
+    const wy = getHeight(wx, wz);
+    const s = 0.8 + hash2(i, 929) * 0.8;
+    const rot = hash2(i, 941) * Math.PI;
+    const cac = [0.22, 0.46, 0.22];
+    mb.addBox(wx, wy + 1.8 * s, wz, 0.55 * s, 3.6 * s, 0.55 * s, cac, 0, rot);
+    mb.addBox(wx + Math.cos(rot) * 0.7 * s, wy + 2.3 * s, wz + Math.sin(rot) * 0.7 * s, 0.42 * s, 1.4 * s, 0.42 * s, cac, 0, rot);
+    mb.addBox(wx - Math.cos(rot) * 0.65 * s, wy + 1.9 * s, wz - Math.sin(rot) * 0.65 * s, 0.40 * s, 1.2 * s, 0.40 * s, cac, 0, rot);
+  }
   return mb.upload();
 }
 
@@ -1024,9 +1272,11 @@ function buildWaterMesh() {
   const sc = [0.09, 0.38, 0.36];
   mb.pushTri([x0, wy, z0], [x0, wy, z1], [x1, wy, z1], sc, 0.10, [0, 1, 0]);
   mb.pushTri([x0, wy, z0], [x1, wy, z1], [x1, wy, z0], sc, 0.10, [0, 1, 0]);
-  const [ox, oz] = toWorld(-122, 4); mb.addDisc(ox, 1.2 * HEIGHT_SCALE, oz, 32, 32, 24, [0.16, 0.68, 0.74], 0.12);
-  const [fx, fz] = toWorld(-32, -106); mb.addDisc(fx, 11.0 * HEIGHT_SCALE, fz, 26, 26, 24, [0.22, 0.60, 0.84], 0.08);
-  const [px, pz] = toWorld(-38, 92); mb.addDisc(px, 1.6 * HEIGHT_SCALE, pz, 23, 23, 20, [0.18, 0.54, 0.72], 0.08);
+  const [ox, oz] = toWorld(-122, 4); mb.addDisc(ox, 1.2 * HEIGHT_SCALE, oz, 32, 32, 28, [0.16, 0.68, 0.74], 0.12);
+  const [mx, mz] = toWorld(-128, 46); mb.addDisc(mx, 3.1 * HEIGHT_SCALE, mz, 22, 22, 28, [0.14, 0.74, 0.78], 0.14);
+  const [nx, nz] = toWorld(-114, -94); mb.addDisc(nx, 6.2 * HEIGHT_SCALE, nz, 15, 15, 24, [0.18, 0.70, 0.76], 0.12);
+  const [fx, fz] = toWorld(-32, -106); mb.addDisc(fx, 11.0 * HEIGHT_SCALE, fz, 26, 26, 28, [0.22, 0.60, 0.84], 0.08);
+  const [px, pz] = toWorld(-38, 92); mb.addDisc(px, 1.6 * HEIGHT_SCALE, pz, 23, 23, 24, [0.18, 0.54, 0.72], 0.08);
   return mb.upload();
 }
 
@@ -1078,7 +1328,7 @@ function buildFoliageMesh() {
     const dx = (hash2(i, 401) * 2 - 1) * 145;
     const dz = (hash2(i, 503) * 2 - 1) * 145;
     if (Math.hypot(dx, dz) < 27 || ringRoadDistD(dx, dz) < 4.2 || Math.hypot(dx - 60, dz - 96) < 9.5) continue;
-    if (Math.hypot(dx + 122, dz - 4) < 15 || Math.hypot(dx + 32, dz + 106) < 12 || Math.hypot(dx + 38, dz - 92) < 11) continue;
+    if (Math.hypot(dx + 122, dz - 4) < 15 || Math.hypot(dx + 128, dz - 46) < 12 || Math.hypot(dx + 114, dz + 94) < 9 || Math.hypot(dx + 132, dz + 54) < 16 || Math.hypot(dx + 32, dz + 106) < 12 || Math.hypot(dx + 38, dz - 92) < 11) continue;
     const [wx, wz] = toWorld(dx, dz);
     const wy = getHeight(wx, wz);
     if (wy < -0.2 || wy > 39) continue;
@@ -1381,15 +1631,15 @@ function normVillage(v) {
   const s = (v || "").toLowerCase();
   if (s.includes("canopy")) return "canopy";
   if (s.includes("frost")) return "frostspire";
-  if (s.includes("sun")) return "sunreach";
+  if (s.includes("sun") || s.includes("red-dune") || s.includes("scorpion") || s.includes("mirage")) return "sunreach";
   if (s.includes("mire")) return "mirehollow";
   return "oakhaven";
 }
 
 function getWeaponForNamedNpc(n) {
-  if (n.isShop || ["hal", "freya", "scout_tor", "nadia", "shade", "sable_bog", "rowan_archer", "gideon_ranger", "lyra_falcon"].includes(n.id)) return "bow";
-  if (["kael", "finn", "carter", "corvus", "vex", "malakor", "silus_broker", "orin_watch", "borin_gate"].includes(n.id)) return "sword";
-  if (["maren", "vespera", "yara", "zahir", "lina", "tamsin", "hollis_guild"].includes(n.id)) return "staff";
+  if (n.isShop || ["hal", "freya", "scout_tor", "nadia", "shade", "sable_bog", "rowan_archer", "gideon_ranger", "lyra_falcon", "kessa_ridge"].includes(n.id)) return "bow";
+  if (["kael", "finn", "carter", "corvus", "vex", "malakor", "silus_broker", "orin_watch", "borin_gate", "tariq_outpost"].includes(n.id)) return "sword";
+  if (["maren", "vespera", "yara", "zahir", "lina", "tamsin", "hollis_guild", "soraya_ruins", "malik_jackal"].includes(n.id)) return "staff";
   return "fists";
 }
 
@@ -1469,6 +1719,8 @@ const BACKGROUND_NPCS = (() => {
   addCluster(8, 0, 80, 14, "Oakhaven");
   addCluster(6, 0, -112, 12, "Frostspire");
   addCluster(6, -110, -14, 13, "Sunreach");
+  addCluster(4, -102, -86, 11, "Red-Dune Outpost");
+  addCluster(4, -98, 74, 11, "Scorpion Ridge");
   addCluster(5, 98, -20, 10, "Mirehollow");
   addCluster(6, 110, 100, 13, "Verdant Canopy");
   // Rural Wandering Travelers along the Ring Roads (outside villages — attacking only aggros THAT traveler!)
@@ -1530,12 +1782,13 @@ const LOST_CHILDREN = [
   };
 });
 
-// 12 Desolate-Area Wild Gold Nuggets (far edges & rocky wilds -> exchange at random NPC in closest village!)
+// 14 Desolate-Area Wild Gold Nuggets (far edges & desert ruins -> exchange at random NPC in closest village!)
 const GOLD_NUGGET_VALUE = 65;
 const GOLD_NUGGETS = [
   [-132, -88], [-138, 34], [-118, 114], [-58, 134],
   [48, 136], [134, 62], [138, -28], [132, -88],
   [76, -132], [-48, -134], [118, 132], [-128, -52],
+  [-130, -45], [-133, 52],
 ].map(([dx, dz], i) => {
   const [wx, wz] = toWorld(dx, dz);
   return { id: `gold_nugget_${i}`, dx, dz, wx, wy: getHeight(wx, wz), wz, phase: i * 0.9 };
@@ -1653,10 +1906,13 @@ const FAST_TRAVEL = [
   { label: "Oakhaven — Village & Archery Shop Hut", villageKey: "oakhaven", dx: 6, dz: 82, yaw: 0 },
   { label: "Frostspire — Keep & Archery Shop Hut", villageKey: "frostspire", dx: 8, dz: -110, yaw: 0 },
   { label: "Sunreach — Oasis & Archery Shop Hut", villageKey: "sunreach", dx: -102, dz: -14, yaw: 1.4 },
+  { label: "Red-Dune Outpost — NW Desert Frontier", villageKey: "sunreach", dx: -102, dz: -86, yaw: 0.4 },
+  { label: "Sunken Sun-Spire Ruins — Desert Pyramid", villageKey: "sunreach", dx: -124, dz: -48, yaw: 1.5 },
+  { label: "Whispering Arch & Mirage Oasis — SW Dunes", villageKey: "sunreach", dx: -124, dz: 46, yaw: 1.5 },
+  { label: "Scorpion Ridge — SW Trading Post & Shop", villageKey: "sunreach", dx: -96, dz: 74, yaw: 0.5 },
   { label: "Mirehollow — Boardwalk & Archery Shop Hut", villageKey: "mirehollow", dx: 98, dz: -20, yaw: -1.5 },
   { label: "Verdant Canopy — Grove & Archery Shop Hut", villageKey: "canopy", dx: 102, dz: 98, yaw: -0.9 },
   { label: "Great Conduit — Stonehenge Crater", villageKey: "conduit", dx: 0, dz: 24, yaw: 0 },
-  { label: "Deep Woods — Opening Boar Glade", villageKey: "oakhaven", dx: 58, dz: 100, yaw: 0.35 },
 ];
 
 // Ambient peaceful butterflies, fireflies, sunlit woodland pollen motes & wheeling sparrow birds!
@@ -5868,6 +6124,19 @@ function buildTestBench() {
     toast("Press [E] on Little Pip to escort him to Oakhaven, or grab the gleaming Wild Gold Nugget beside him!");
     relockPointer();
   });
+
+  addCard("25. 🏜 Expanded Desert: Sun-Spire, Red-Dune & Scorpion Ridge", "Inspect smooth desert trails, Sun-Spire Pyramid, Mirage Arch & new settlements!", () => {
+    state = createDefaultState(1);
+    state.tutorialStep = 5;
+    state.upgrades = ["bow_ash", "bow_recurve", "flight_bodkin", "acc_sight", "focus_breath"];
+    const [wx, wz] = toWorld(-116, -46);
+    player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4;
+    const [tx, tz] = toWorld(-132, -54);
+    player.yaw = Math.atan2(-(tx - wx), -(tz - wz));
+    resetWorldForState();
+    toast("🏜 Sunken Sun-Spire Ruins straight ahead! Red-Dune Outpost to the North, Mirage Oasis & Scorpion Ridge to the South!");
+    relockPointer();
+  });
 }
 openTestBenchBtn.addEventListener("click", () => { buildTestBench(); testBenchModal.classList.remove("hidden"); });
 closeTestBenchBtn.addEventListener("click", () => testBenchModal.classList.add("hidden"));
@@ -8500,7 +8769,12 @@ function frame(now) {
   // Update HUD
   if (!onTitle) {
     const { dCrater, wFrost, wSun, wMire, wCanopy } = ambB;
+    const pdx = player.x * DIORAMA_SCALE, pdz = player.z * DIORAMA_SCALE;
     regionNameEl.textContent = dCrater < 30 ? "GREAT CONDUIT CRATER"
+      : Math.hypot(pdx + 102, pdz + 86) < 22 ? "RED-DUNE OUTPOST"
+      : Math.hypot(pdx + 132, pdz + 54) < 22 ? "SUNKEN SUN-SPIRE RUINS"
+      : Math.hypot(pdx + 128, pdz - 46) < 20 ? "WHISPERING ARCH • MIRAGE OASIS"
+      : Math.hypot(pdx + 98, pdz - 74) < 22 ? "SCORPION RIDGE TRADING POST"
       : wFrost > 0.35 ? "FROSTSPIRE MOUNTAINS"
       : wSun > 0.35 ? "SUNREACH DESERT"
       : wMire > 0.35 ? "MIREHOLLOW SWAMP"
