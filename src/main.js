@@ -1495,6 +1495,11 @@ const VILLAGES = [
 
 const VILLAGE_DEFENSE_RADIUS = 76; // Within 76m of a village center counts as attacking inside town!
 let activeVillageAssault = null;   // Tracks which village militia is currently subduing/exiling Sparrow
+const SHRINE_COOLDOWN_SEC = 30.0;  // 30s cooldown on Village Sanctuary Shrine Heal/Shield
+const shrineCooldowns = new Map(); // shrineId -> seconds remaining (real-time)
+const villageAnimalGrace = new Map();   // vKey -> seconds remaining (1.0s friendly-fire immunity grace after animal dies)
+const villageAnimalTargets = new Map(); // vKey -> attacking wild animal entity currently inside that village
+const villageAnimalToastAt = new Map(); // vKey -> last alert timestamp ms
 
 function getContainingVillageKey(wx, wz) {
   let bestKey = null, bestD = VILLAGE_DEFENSE_RADIUS;
@@ -1504,6 +1509,20 @@ function getContainingVillageKey(wx, wz) {
     if (d < bestD) { bestD = d; bestKey = v.id; }
   }
   return bestKey;
+}
+
+function isVillageDefendingAnimal(vKey) {
+  if (!vKey) return false;
+  return villageAnimalTargets.has(vKey) || (villageAnimalGrace.get(vKey) || 0) > 0;
+}
+
+function isFriendlyNpcImmuneToPlayer(ent, mode) {
+  if (mode !== "named" && mode !== "villager" && mode !== true) return false;
+  if (!ent || ent.alignment === "evil") return false;
+  const vKey = ent.villageKey || getContainingVillageKey(ent.wx, ent.wz);
+  if (!vKey) return false;
+  if (ent.provoked || isTownsHostile(state) || hostileVillages.has(vKey) || isVillageHot(state, vKey)) return false;
+  return isVillageDefendingAnimal(vKey);
 }
 
 const FAST_TRAVEL = [
@@ -1555,6 +1574,7 @@ const AMBIENT_CRITTERS = (() => {
 
 function seedWildAnimals() {
   combat.entities = combat.entities.filter((e) => !e.isWild);
+  if (isIntroIsolated()) return; // Clean opening intro: ONLY the tutorial boar exists until the title cutscene finishes!
   const wildSpecs = [
     ["boar", "Wild Boar", -26, 98, 42, 7.0, 10, true],
     ["boar", "Wild Boar", 30, 104, 42, 7.0, 10, true],
@@ -1603,6 +1623,10 @@ function setLetterbox(on) {
 
 function isOnRailsTutorial() {
   return (state.tutorialStep >= 1 && state.tutorialStep <= 3) || Boolean(introSeq);
+}
+
+function isIntroIsolated() {
+  return (state && state.tutorialStep < 5) || Boolean(introSeq);
 }
 
 let dialogueOpen = false;
@@ -2713,6 +2737,9 @@ function startTitleRevealCutscene() {
 function finishTitleRevealCutscene() {
   if (!introSeq || introSeq.phase !== "title_zoom") return;
   introSeq = null;
+  state.tutorialStep = 5; // Title cutscene complete -> spawn wild animals & open world NPCs normally!
+  seedWildAnimals();
+  autoSave();
   titleRevealOverlay.classList.remove("visible");
   titleRevealOverlay.classList.add("hidden");
   setLetterbox(false);
@@ -2800,7 +2827,7 @@ function openHalTutorialRewardDialogue(halNpc) {
   takeBtn.addEventListener("click", () => {
     const m = getMissionById("tut_boar");
     if (m) completeMissionTurnIn(m);
-    state.tutorialStep = 5; // Tutorial fully finished -> full freeplay unlocked!
+    state.tutorialStep = 4; // Keep intro isolated until main SPARROW title cutscene finishes!
     const oakShop = ARCHERY_SHOPS[0];
     if (oakShop) state.waypoint = { wx: oakShop.wx, wz: oakShop.wz };
     autoSave();
@@ -3027,10 +3054,8 @@ function openNpcDialogue(target) {
     return;
   }
 
-  // Village Sanctuary Shrine (Restores 100% HP + Fills +50 Shield + Unlocks Fast Travel + Advances 5-Shrines Quest!)
+  // Village Sanctuary Shrine (30s Cooldown for HP/Shield + Unlocks Fast Travel + Advances 5-Shrines Quest!)
   if (target.kind === "sanctuary_shrine") {
-    state.player.hp = state.player.maxHp;
-    state.player.shield = state.player.maxShield || 50;
     if (!state.unlockedShrines) state.unlockedShrines = [];
     const isNew = !state.unlockedShrines.includes(target.id);
     if (isNew) {
@@ -3038,20 +3063,32 @@ function openNpcDialogue(target) {
       if (target.villageKey && !state.discoveredVillages.includes(target.villageKey)) {
         state.discoveredVillages.push(target.villageKey);
       }
-      SoundFX.killChord();
-    } else {
-      SoundFX.shrineBless();
-    }
-    if (shieldRow) {
-      shieldRow.classList.add("shrine-flash");
-      setTimeout(() => shieldRow.classList.remove("shrine-flash"), 900);
     }
     const count = state.unlockedShrines.length;
-    toast(
-      isNew
-        ? `✦ ${target.name} ATTUNED! Fast Travel UNLOCKED (${count}/5 Shrines) • Full HP & +${state.player.shield} Shield!`
-        : `✦ ${target.name} — Full Health (${state.player.hp}/${state.player.maxHp}) & +${state.player.shield} Shield Buff!`
-    );
+    const remCd = shrineCooldowns.get(target.id) || 0;
+    if (remCd > 0) {
+      SoundFX.tick(260);
+      toast(
+        isNew
+          ? `✦ ${target.name} ATTUNED! Fast Travel UNLOCKED (${count}/5) • Heal/Shield recharging (${Math.ceil(remCd)}s)`
+          : `⏳ ${target.name} is recharging — Heal & Shield ready in ${Math.ceil(remCd)}s!`
+      );
+    } else {
+      state.player.hp = state.player.maxHp;
+      state.player.shield = state.player.maxShield || 50;
+      shrineCooldowns.set(target.id, SHRINE_COOLDOWN_SEC);
+      if (isNew) SoundFX.killChord();
+      else SoundFX.shrineBless();
+      if (shieldRow) {
+        shieldRow.classList.add("shrine-flash");
+        setTimeout(() => shieldRow.classList.remove("shrine-flash"), 900);
+      }
+      toast(
+        isNew
+          ? `✦ ${target.name} ATTUNED! Fast Travel UNLOCKED (${count}/5 Shrines) • Full HP & +${state.player.shield} Shield! (30s recharge)`
+          : `✦ ${target.name} — Full Health (${state.player.hp}/${state.player.maxHp}) & +${state.player.shield} Shield! (30s recharge)`
+      );
+    }
     // Auto-complete "Shrines of the Five Hearths" when all 5 Village Shrines are attuned!
     if (count >= 5 && !state.completedMissions.includes("shrines_five_hearths")) {
       const sm = getMissionById("shrines_five_hearths");
@@ -3573,6 +3610,10 @@ function performMeleeSwing() {
     if (d > 4.4) return;
     const dot = d < 0.2 ? 1 : (dx * fx + dz * fz) / d;
     if (dot < 0.25) return;
+    if (isFriendlyNpcImmuneToPlayer(ent, isNpc)) {
+      spawnWorldPopup(ent.wx, ent.wy + 2.4, ent.wz, "ALLY SAFE", false);
+      return;
+    }
     hitAny = true;
     applyDamageToEntity(ent, bowStats.meleeDamage, false, isNpc);
     // Knockback away from Sparrow
@@ -3586,7 +3627,7 @@ function performMeleeSwing() {
   for (const e of combat.entities) {
     if (e.state !== "dead") checkHitTarget(e, false);
   }
-  if (!isOnRailsTutorial()) {
+  if (!isIntroIsolated()) {
     for (const npc of NPC_WORLD) {
       if (state.deadNpcs.includes(npc.id) || npc.knockedOutTimer > 0) continue;
       if (npc.id === "hal" && state.tutorialStep < 4) continue;
@@ -3681,7 +3722,12 @@ function triggerNpcFactionAggro(target, isNamed) {
   void isNamed;
 }
 
-function applyDamageToEntity(ent, dmg, isCrit, mode = false) {
+function applyDamageToEntity(ent, dmg, isCrit, mode = false, byAlly = false) {
+  // Villagers are completely immune to accidental player attacks while defending against an animal in town (+1s grace)!
+  if (!byAlly && isFriendlyNpcImmuneToPlayer(ent, mode)) {
+    spawnWorldPopup(ent.wx, ent.wy + (ent.height || 2.2) + 0.4, ent.wz, "ALLY SAFE", false);
+    return;
+  }
   ent.hp -= dmg;
   ent.hitFlash = 0.18;
   spawnWorldPopup(ent.wx, ent.wy + (ent.height || 2.2) + 0.4, ent.wz, isCrit ? `CRIT ${dmg}!` : `${dmg}`, isCrit);
@@ -3741,16 +3787,24 @@ function applyDamageToEntity(ent, dmg, isCrit, mode = false) {
   else if (ent.state === "idle") ent.state = "chase";
 
   if (ent.hp <= 0 && ent.state !== "dead") {
+    const wasAttackingInVillage = ent.isAnimal && (ent.damage > 0 || ent.state === "chase");
+    const vKeyDeath = wasAttackingInVillage ? (getContainingVillageKey(ent.wx, ent.wz) || getContainingVillageKey(player.x, player.z)) : null;
+    if (vKeyDeath) villageAnimalGrace.set(vKeyDeath, Math.max(villageAnimalGrace.get(vKeyDeath) || 0, 1.0));
     ent.state = "dead";
     ent.respawnTimer = ent.isWild ? 45 : 999999;
-    state.stats.kills += 1;
-    if (ent.meatDrop > 0) {
-      state.player.meat += ent.meatDrop;
-      toast(`Hunted ${ent.name}! +${ent.meatDrop} Meat (Eat [H] or sell at Shop)`);
-    }
-    if (ent.coinDrop > 0) {
-      state.player.coins += ent.coinDrop;
-      state.stats.coinsEarned += ent.coinDrop;
+    if (!byAlly) {
+      state.stats.kills += 1;
+      if (ent.meatDrop > 0) {
+        state.player.meat += ent.meatDrop;
+        toast(`Hunted ${ent.name}! +${ent.meatDrop} Meat (Eat [H] or sell at Shop)`);
+      }
+      if (ent.coinDrop > 0) {
+        state.player.coins += ent.coinDrop;
+        state.stats.coinsEarned += ent.coinDrop;
+      }
+    } else if (vKeyDeath) {
+      const vObj = VILLAGES.find((v) => v.id === vKeyDeath);
+      toast(`🛡 ${vObj ? vObj.name : "Village"} defenders slew the ${ent.name}!`);
     }
     if (ent.missionId) checkMissionCompletionAfterKill(ent.missionId);
     autoSave();
@@ -3804,7 +3858,7 @@ function getNearbyTarget() {
       return { ...CONDUIT_PORTAL, name: `Enter Great Conduit Portal (Waves ${doneW}/30)` };
     }
   }
-  // Check 5 Village Sanctuary Shrines (Heal + Shield Buff)
+  // Check 5 Village Sanctuary Shrines (Heal + Shield Buff, 30s Cooldown)
   const wideCos = Math.cos((24 * Math.PI) / 180);
   for (const sr of VILLAGE_SHRINES) {
     const dx = sr.wx - player.x, dz = sr.wz - player.z;
@@ -3812,7 +3866,11 @@ function getNearbyTarget() {
     if (d > 10.5) continue;
     const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
     const dot = d < 0.2 ? 1 : (dx * fx + dz * fz) / d;
-    if (dot >= wideCos && d < bestD) { bestD = d; best = { ...sr, name: `${sr.name} (Heal + Shield)` }; }
+    if (dot >= wideCos && d < bestD) {
+      const remCd = Math.ceil(shrineCooldowns.get(sr.id) || 0);
+      bestD = d;
+      best = { ...sr, name: remCd > 0 ? `${sr.name} (Recharging ${remCd}s)` : `${sr.name} (Heal + Shield)` };
+    }
   }
   if (best) return best;
 
@@ -3843,6 +3901,8 @@ function getNearbyTarget() {
     }
   }
   for (const npc of NPC_WORLD) {
+    if (isIntroIsolated() && npc.id !== "hal") continue;
+    if (npc.id === "hal" && state.tutorialStep < 4) continue;
     if (state.deadNpcs.includes(npc.id)) continue;
     if (!isAimedAt(npc.wx, npc.wz, bestD)) continue;
     const d = Math.hypot(player.x - npc.wx, player.z - npc.wz);
@@ -3853,7 +3913,7 @@ function getNearbyTarget() {
     const d = Math.hypot(player.x - cf.wx, player.z - cf.wz);
     if (d < bestD) { bestD = d; best = { kind: "campfire", name: `Rest at ${cf.village} Campfire (Full HP)`, village: cf.village }; }
   }
-  if (!best && !isTownsHostile(state)) {
+  if (!best && !isTownsHostile(state) && !isIntroIsolated()) {
     let bgD = 9.5;
     const bgCos = Math.cos((22 * Math.PI) / 180);
     const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
@@ -4019,32 +4079,32 @@ function updateCompasses(playerDeg, objNav) {
   if (objNav) markers.push({ glyph: "★", label: objNav.label, wx: objNav.wx, wz: objNav.wz, cls: "solid mission", clamp: true });
   if (state.waypoint) markers.push({ glyph: "♠", label: "Custom Waypoint", wx: state.waypoint.wx, wz: state.waypoint.wz, cls: "solid waypoint", clamp: true });
 
-  // Nearby Archery Shop Huts (always visible with emerald bow icon on compass!)
-  for (const sh of ARCHERY_SHOPS) {
-    const d = Math.hypot(player.x - sh.wx, player.z - sh.wz);
-    if (d < 210) {
-      markers.push({ glyph: "🏹", label: sh.name, wx: sh.wx, wz: sh.wz, cls: "solid shop", clamp: false });
+  // Nearby Archery Shop Huts, Shrines, Monolith & NPCs (hidden during opening intro so only the tutorial boar shows!)
+  if (!isIntroIsolated()) {
+    for (const sh of ARCHERY_SHOPS) {
+      const d = Math.hypot(player.x - sh.wx, player.z - sh.wz);
+      if (d < 210) {
+        markers.push({ glyph: "🏹", label: sh.name, wx: sh.wx, wz: sh.wz, cls: "solid shop", clamp: false });
+      }
     }
-  }
-  // Nearby Mirehollow Monolith Boss Landmark
-  const dMonC = Math.hypot(player.x - MIRE_MONOLITH.wx, player.z - MIRE_MONOLITH.wz);
-  if (dMonC < 150) {
-    markers.push({ glyph: "👹", label: "Mirehollow Monolith (Demon Spirit)", wx: MIRE_MONOLITH.wx, wz: MIRE_MONOLITH.wz, cls: "solid evil", clamp: false });
-  }
-  // Nearby Village Sanctuary Shrines (Myma Waystones — Full HP + Shield Buff!)
-  for (const sr of VILLAGE_SHRINES) {
-    const d = Math.hypot(player.x - sr.wx, player.z - sr.wz);
-    if (d < 140) {
-      markers.push({ glyph: "✦", label: `${sr.name} (Heal+Shield)`, wx: sr.wx, wz: sr.wz, cls: "solid waypoint", clamp: false });
+    const dMonC = Math.hypot(player.x - MIRE_MONOLITH.wx, player.z - MIRE_MONOLITH.wz);
+    if (dMonC < 150) {
+      markers.push({ glyph: "👹", label: "Mirehollow Monolith (Demon Spirit)", wx: MIRE_MONOLITH.wx, wz: MIRE_MONOLITH.wz, cls: "solid evil", clamp: false });
     }
-  }
-  for (const npc of NPC_WORLD) {
-    const d = Math.hypot(player.x - npc.wx, player.z - npc.wz);
-    if (d < 120 && !state.deadNpcs.includes(npc.id) && !isGoodNpcRefusing(state, npc)) {
-      const av = getAvailableMissionsForNpc(npc);
-      if (av.length > 0) {
-        const cls = npc.alignment === "evil" ? "solid evil" : npc.alignment === "good" ? "solid good" : "solid npc";
-        markers.push({ glyph: "!", label: `${npc.name} (${av[0].title})`, wx: npc.wx, wz: npc.wz, cls, clamp: false });
+    for (const sr of VILLAGE_SHRINES) {
+      const d = Math.hypot(player.x - sr.wx, player.z - sr.wz);
+      if (d < 140) {
+        markers.push({ glyph: "✦", label: `${sr.name} (Heal+Shield)`, wx: sr.wx, wz: sr.wz, cls: "solid waypoint", clamp: false });
+      }
+    }
+    for (const npc of NPC_WORLD) {
+      const d = Math.hypot(player.x - npc.wx, player.z - npc.wz);
+      if (d < 120 && !state.deadNpcs.includes(npc.id) && !isGoodNpcRefusing(state, npc)) {
+        const av = getAvailableMissionsForNpc(npc);
+        if (av.length > 0) {
+          const cls = npc.alignment === "evil" ? "solid evil" : npc.alignment === "good" ? "solid good" : "solid npc";
+          markers.push({ glyph: "!", label: `${npc.name} (${av[0].title})`, wx: npc.wx, wz: npc.wz, cls, clamp: false });
+        }
       }
     }
   }
@@ -4144,12 +4204,16 @@ function resetWorldForState() {
   combat.scoutPoints = [];
   combat.deliverPoints = [];
   hostileVillages.clear();
+  shrineCooldowns.clear();
+  villageAnimalGrace.clear();
+  villageAnimalTargets.clear();
+  villageAnimalToastAt.clear();
   activeVillageAssault = null;
   for (const n of NPC_WORLD) {
-    n.hp = n.maxHp; n.provoked = false; n.knockedOutTimer = 0; n.crimeCounted = false; n.swingAnim = 0;
+    n.hp = n.maxHp; n.provoked = false; n.defendingAnimal = false; n.knockedOutTimer = 0; n.crimeCounted = false; n.swingAnim = 0;
   }
   for (const bg of BACKGROUND_NPCS) {
-    bg.hp = bg.maxHp; bg.dead = false; bg.provoked = false; bg.crimeCounted = false; bg.swingAnim = 0;
+    bg.hp = bg.maxHp; bg.dead = false; bg.provoked = false; bg.defendingAnimal = false; bg.crimeCounted = false; bg.swingAnim = 0;
   }
   seedWildAnimals();
   for (const mid of state.activeMissions) {
@@ -4184,6 +4248,10 @@ function startNewSlot(slot) {
 function continueSavedSlot(slot, data) {
   isTestBenchMode = false;
   state = migrateSave(data, slot);
+  // If the player saved right after Hal's meat sale / mid-title-cutscene, promote to open-world step 5 cleanly
+  if (state.tutorialStep === 4 && state.completedMissions.includes("tut_boar")) {
+    state.tutorialStep = 5;
+  }
   player.x = typeof state.player.x === "number" && Math.abs(state.player.x) > 1 ? state.player.x : tutStartX;
   player.z = typeof state.player.z === "number" && Math.abs(state.player.z) > 1 ? state.player.z : tutStartZ;
   player.y = getHeight(player.x, player.z) + 2.4;
@@ -5050,14 +5118,18 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
       }
     }
 
-    // 3. Check ALL Living Named NPCs & Background Villagers (shootable anytime outside tutorial!)
-    if (!hitSomething && !isOnRailsTutorial()) {
+    // 3. Check ALL Living Named NPCs & Background Villagers (shootable anytime outside intro; friendly defenders immune during animal attack +1s grace!)
+    if (!hitSomething && !isIntroIsolated()) {
       for (const npc of NPC_WORLD) {
         if (state.deadNpcs.includes(npc.id) || npc.knockedOutTimer > 0) continue;
         if (npc.id === "hal" && state.tutorialStep < 4) continue;
         const headHit = segmentHitsSphere(px, py, pz, a.x, a.y, a.z, npc.wx, npc.wy + 2.25, npc.wz, 0.58);
         const bodyHit = !headHit && segmentHitsSphere(px, py, pz, a.x, a.y, a.z, npc.wx, npc.wy + 1.25, npc.wz, 1.0);
         if (headHit || bodyHit) {
+          if (isFriendlyNpcImmuneToPlayer(npc, "named")) {
+            spawnWorldPopup(npc.wx, npc.wy + 2.5, npc.wz, "ALLY SAFE", false);
+            continue;
+          }
           hitSomething = true;
           state.stats.shotsHit += 1;
           if (headHit) state.stats.headshots += 1;
@@ -5069,12 +5141,16 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
         }
       }
     }
-    if (!hitSomething && !isOnRailsTutorial()) {
+    if (!hitSomething && !isIntroIsolated()) {
       for (const bg of BACKGROUND_NPCS) {
         if (bg.dead) continue;
         const headHit = segmentHitsSphere(px, py, pz, a.x, a.y, a.z, bg.wx, bg.wy + 2.25, bg.wz, 0.58);
         const bodyHit = !headHit && segmentHitsSphere(px, py, pz, a.x, a.y, a.z, bg.wx, bg.wy + 1.25, bg.wz, 1.0);
         if (headHit || bodyHit) {
+          if (isFriendlyNpcImmuneToPlayer(bg, "villager")) {
+            spawnWorldPopup(bg.wx, bg.wy + 2.5, bg.wz, "ALLY SAFE", false);
+            continue;
+          }
           hitSomething = true;
           state.stats.shotsHit += 1;
           if (headHit) state.stats.headshots += 1;
@@ -5340,6 +5416,36 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
     }
   }
 
+  // Detect attacking wild animals inside any village -> Village Defense kicks in & grants +1.0s friendly-fire immunity!
+  villageAnimalTargets.clear();
+  if (!isIntroIsolated()) {
+    for (const e of combat.entities) {
+      if (!e.isAnimal || e.state === "dead" || e.damage <= 0) continue;
+      const dToPlayer = Math.hypot(e.wx - player.x, e.wz - player.z);
+      const isAttacking = e.state === "chase" || (!cloaked && e.aggroRange > 0 && dToPlayer <= e.aggroRange);
+      if (!isAttacking) continue;
+      const vKey = getContainingVillageKey(e.wx, e.wz) || (dToPlayer < 28 ? getContainingVillageKey(player.x, player.z) : null);
+      if (!vKey) continue;
+      const prev = villageAnimalTargets.get(vKey);
+      if (!prev || dToPlayer < Math.hypot(prev.wx - player.x, prev.wz - player.z)) {
+        villageAnimalTargets.set(vKey, e);
+      }
+      villageAnimalGrace.set(vKey, 1.0);
+      const nowMs = performance.now();
+      if (nowMs - (villageAnimalToastAt.get(vKey) || 0) > 9000) {
+        villageAnimalToastAt.set(vKey, nowMs);
+        const vObj = VILLAGES.find((v) => v.id === vKey);
+        toast(`🛡 ${vObj ? vObj.name : "Village"} defenders rush in to help slay the ${e.name}!`);
+      }
+    }
+  }
+  for (const [vKey, rem] of villageAnimalGrace.entries()) {
+    if (villageAnimalTargets.has(vKey)) continue;
+    const next = rem - rawDt;
+    if (next <= 0) villageAnimalGrace.delete(vKey);
+    else villageAnimalGrace.set(vKey, next);
+  }
+
   // Village temporary alarm countdown (cools down if you flee the village & aren't permanently Notorious)
   for (const [vKey, rem] of hostileVillages.entries()) {
     const next = rem - worldDt;
@@ -5353,6 +5459,46 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
       hostileVillages.set(vKey, next);
     }
   }
+
+  // Village Defense vs. Attacking Wild Animals (Allied villagers sprint in and slay attacking predators!)
+  const runNpcAnimalDefense = (actor, animal) => {
+    if (actor.hitFlash > 0) actor.hitFlash = Math.max(0, actor.hitFlash - rawDt);
+    if (actor.swingAnim > 0) actor.swingAnim = Math.max(0, actor.swingAnim - rawDt);
+    if (!animal || animal.state === "dead") return;
+    const dx = animal.wx - actor.wx, dz = animal.wz - actor.wz;
+    const d = Math.hypot(dx, dz) || 0.01;
+    if (d > 96) return;
+    actor.yaw = Math.atan2(dx, dz);
+    actor.attackCooldown -= worldDt;
+
+    if (actor.weapon === "bow") {
+      if (d > 26) {
+        actor.wx += (dx / d) * 10.5 * worldDt;
+        actor.wz += (dz / d) * 10.5 * worldDt;
+        actor.wy = getHeight(actor.wx, actor.wz);
+        actor.walkPhase += worldDt * 11.0;
+      }
+      if (d <= 54 && actor.attackCooldown <= 0) {
+        actor.attackCooldown = 0.95 + Math.random() * 0.3;
+        SoundFX.bowShoot(0.6, false);
+        applyDamageToEntity(animal, 24, false, false, true);
+      }
+    } else {
+      const moveSpd = actor.weapon === "sword" ? 13.8 : 12.6;
+      const dmg = actor.weapon === "sword" ? 30 : actor.weapon === "staff" ? 26 : 22;
+      if (d > 2.6) {
+        actor.wx += (dx / d) * moveSpd * worldDt;
+        actor.wz += (dz / d) * moveSpd * worldDt;
+        actor.wy = getHeight(actor.wx, actor.wz);
+        actor.walkPhase += worldDt * 13.5;
+      } else if (actor.attackCooldown <= 0) {
+        actor.attackCooldown = 0.72;
+        actor.swingAnim = 0.28;
+        SoundFX.melee();
+        applyDamageToEntity(animal, dmg, false, false, true);
+      }
+    }
+  };
 
   // Unified Fighting-Back AI for Named NPCs & Villagers (Village Defenders are FAST, STRONG & CONVERGE!)
   const runNpcCombatBehavior = (actor, isHostileNow) => {
@@ -5416,20 +5562,28 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
     }
   };
 
-  for (const npc of NPC_WORLD) {
-    if (state.deadNpcs.includes(npc.id)) continue;
-    if (npc.knockedOutTimer > 0) {
-      npc.knockedOutTimer = Math.max(0, npc.knockedOutTimer - worldDt);
-      continue;
+  if (!isIntroIsolated()) {
+    for (const npc of NPC_WORLD) {
+      if (state.deadNpcs.includes(npc.id)) continue;
+      if (npc.knockedOutTimer > 0) {
+        npc.knockedOutTimer = Math.max(0, npc.knockedOutTimer - worldDt);
+        continue;
+      }
+      const hostileNow = npc.provoked || (!npc.isShop && npc.alignment !== "evil" && (isTownsHostile(state) || hostileVillages.has(npc.villageKey) || isVillageHot(state, npc.villageKey)));
+      const defendAnimal = !hostileNow && !npc.isShop && npc.alignment !== "evil" && npc.villageKey ? villageAnimalTargets.get(npc.villageKey) : null;
+      npc.defendingAnimal = Boolean(defendAnimal && defendAnimal.state !== "dead");
+      if (npc.defendingAnimal) runNpcAnimalDefense(npc, defendAnimal);
+      else runNpcCombatBehavior(npc, hostileNow);
     }
-    const hostileNow = npc.provoked || (!npc.isShop && npc.alignment !== "evil" && (isTownsHostile(state) || hostileVillages.has(npc.villageKey) || isVillageHot(state, npc.villageKey)));
-    runNpcCombatBehavior(npc, hostileNow);
-  }
 
-  for (const bg of BACKGROUND_NPCS) {
-    if (bg.dead) continue;
-    const hostileNow = bg.provoked || isTownsHostile(state) || hostileVillages.has(bg.villageKey) || isVillageHot(state, bg.villageKey);
-    runNpcCombatBehavior(bg, hostileNow);
+    for (const bg of BACKGROUND_NPCS) {
+      if (bg.dead) continue;
+      const hostileNow = bg.provoked || isTownsHostile(state) || hostileVillages.has(bg.villageKey) || isVillageHot(state, bg.villageKey);
+      const defendAnimal = !hostileNow && !bg.isRural && bg.villageKey ? villageAnimalTargets.get(bg.villageKey) : null;
+      bg.defendingAnimal = Boolean(defendAnimal && defendAnimal.state !== "dead");
+      if (bg.defendingAnimal) runNpcAnimalDefense(bg, defendAnimal);
+      else runNpcCombatBehavior(bg, hostileNow);
+    }
   }
 
   // Escort Missions Update (array)
@@ -5606,6 +5760,12 @@ function frame(now) {
       combat.focus.energy = Math.max(0, combat.focus.energy - rawDt);
     } else {
       combat.focus.energy = Math.min(combat.focus.max, combat.focus.energy + (combat.focus.max / 5.0) * rawDt);
+    }
+    // Village Sanctuary Shrine 30s real-time cooldowns
+    for (const [sid, rem] of shrineCooldowns.entries()) {
+      const next = rem - rawDt;
+      if (next <= 0) shrineCooldowns.delete(sid);
+      else shrineCooldowns.set(sid, next);
     }
   }
   const slowMoActive = !isUiBlocking() && combat.bow.drawing && bowStats.slowMo < 0.99 && combat.focus.energy > 0.01;
@@ -6629,17 +6789,18 @@ function frame(now) {
     dyn.addPyramid(sh.wx, sh.wy + 4.4 + Math.sin(nowSec * 3) * 0.22, sh.wz, 0.42, 0.90, 4, [0.32, 0.98, 0.62], 1.25);
   }
 
-  // 5 Village Sanctuary Shrines — Myma Waystone Obelisk Art (Tall Dark Slate Obelisk + Blazing Cyan Band + 10 Orbiting Cyan/White Shards!)
+  // 5 Village Sanctuary Shrines — Myma Waystone Obelisk Art (Dims while 30s Heal/Shield cooldown recharges!)
   for (const sr of VILLAGE_SHRINES) {
     if (Math.hypot(camX - sr.wx, camZ - sr.wz) > 220) continue;
+    const onCd = (shrineCooldowns.get(sr.id) || 0) > 0;
     dyn.addBox(sr.wx, sr.wy + 2.4, sr.wz, 1.6, 4.8, 1.6, [0.34, 0.36, 0.44], 0.08);
-    dyn.addBox(sr.wx, sr.wy + 2.9, sr.wz, 1.76, 0.96, 1.76, [0.24, 0.94, 1.0], 1.65);
+    dyn.addBox(sr.wx, sr.wy + 2.9, sr.wz, 1.76, 0.96, 1.76, onCd ? [0.16, 0.42, 0.52] : [0.24, 0.94, 1.0], onCd ? 0.32 : 1.65);
     for (const o of sr.orbs) {
-      const a = o.ang0 + nowSec * o.speed;
+      const a = o.ang0 + nowSec * (onCd ? o.speed * 0.28 : o.speed);
       const ox = sr.wx + Math.cos(a) * o.r;
       const oz = sr.wz + Math.sin(a) * o.r;
       const oy = o.yBase + Math.sin(nowSec * 1.9 + o.phase) * 0.45;
-      dyn.addPyramid(ox, oy, oz, o.size, o.size * 1.9, 4, o.col, 1.7);
+      dyn.addPyramid(ox, oy, oz, o.size, o.size * 1.9, 4, o.col, onCd ? 0.45 : 1.7);
     }
   }
 
@@ -6687,12 +6848,13 @@ function frame(now) {
     }
   }
 
-  // Named NPCs (keep Tanner Hal hidden until boar is downed; show weapon when fighting!)
+  // Named NPCs (hidden during opening intro except Tanner Hal after boar kill; show weapon when fighting or defending!)
   for (const npc of NPC_WORLD) {
     if (state.deadNpcs.includes(npc.id) || npc.knockedOutTimer > 0) continue;
+    if (isIntroIsolated() && npc.id !== "hal") continue;
     if (npc.id === "hal" && state.tutorialStep < 4) continue;
     const isFighting = npc.provoked || (!npc.isShop && npc.alignment !== "evil" && (isTownsHostile(state) || hostileVillages.has(npc.villageKey) || isVillageHot(state, npc.villageKey)));
-    if (canMove && !isFighting) updateWanderer(npc, worldDt, dialogueOpen && activeDialogNpc?.id === npc.id);
+    if (canMove && !isFighting && !npc.defendingAnimal) updateWanderer(npc, worldDt, dialogueOpen && activeDialogNpc?.id === npc.id);
     if (Math.hypot(camX - npc.wx, camZ - npc.wz) < 190) {
       const mesh = GLB_CACHE[npc.model];
       const halRunning = introSeq?.phase === "hal_run_in" && npc.id === "hal";
@@ -6703,6 +6865,9 @@ function frame(now) {
       if (isFighting) {
         addNpcWeaponMesh(dyn, npc, nowSec);
         dyn.addPyramid(npc.wx, npc.wy + 3.25, npc.wz, 0.28, 0.60, 4, [1.0, 0.22, 0.22], 1.3);
+      } else if (npc.defendingAnimal) {
+        addNpcWeaponMesh(dyn, npc, nowSec);
+        dyn.addPyramid(npc.wx, npc.wy + 3.25, npc.wz, 0.30, 0.62, 4, [0.30, 0.94, 1.0], 1.35);
       } else if (npc.isShop) {
         dyn.addPyramid(npc.wx, npc.wy + 3.4 + Math.sin(nowSec * 3) * 0.2, npc.wz, 0.34, 0.72, 4, [0.32, 0.98, 0.62], 1.1);
       } else {
@@ -6728,22 +6893,27 @@ function frame(now) {
     dyn.addPyramid(rn.wx, rn.wy + 3.4 + runBob, rn.wz, 0.42, 0.85, 4, [1.0, 0.88, 0.28], 1.7);
   }
 
-  // Background Villagers (show weapon & red diamond when village is fighting back!)
-  for (const bg of BACKGROUND_NPCS) {
-    if (bg.dead) continue;
-    const isFighting = bg.provoked || isTownsHostile(state) || hostileVillages.has(bg.villageKey) || isVillageHot(state, bg.villageKey);
-    if (canMove && !isFighting) updateWanderer(bg, worldDt, false);
-    if (Math.hypot(camX - bg.wx, camZ - bg.wz) < 155) {
-      const mesh = GLB_CACHE[bg.model];
-      if (mesh) glbQueue.push({ mesh, mat: mat4Character(bg.wx, bg.wy, bg.wz, bg.yaw, 1, 1, 1, 0) });
-      if (isFighting && Math.hypot(player.x - bg.wx, player.z - bg.wz) < 55) {
-        addNpcWeaponMesh(dyn, bg, nowSec);
-        dyn.addPyramid(bg.wx, bg.wy + 3.15, bg.wz, 0.26, 0.55, 4, [1.0, 0.22, 0.22], 1.25);
-      } else if (state.dynamicMission && state.dynamicMission.giverId === bg.id) {
-        // Big golden 3D diamond beacon above the EXACT villager who gave you your active side-job!
-        const by = bg.wy + 3.55 + Math.sin(nowSec * 4.2) * 0.35;
-        dyn.addPyramid(bg.wx, by, bg.wz, 0.52, 1.05, 4, [1.0, 0.86, 0.22], 1.85);
-        dyn.addPyramid(bg.wx, by, bg.wz, 0.52, -0.75, 4, [1.0, 0.72, 0.14], 1.75);
+  // Background Villagers (hidden during opening intro; show weapon & red/cyan diamond when fighting or defending!)
+  if (!isIntroIsolated()) {
+    for (const bg of BACKGROUND_NPCS) {
+      if (bg.dead) continue;
+      const isFighting = bg.provoked || isTownsHostile(state) || hostileVillages.has(bg.villageKey) || isVillageHot(state, bg.villageKey);
+      if (canMove && !isFighting && !bg.defendingAnimal) updateWanderer(bg, worldDt, false);
+      if (Math.hypot(camX - bg.wx, camZ - bg.wz) < 155) {
+        const mesh = GLB_CACHE[bg.model];
+        if (mesh) glbQueue.push({ mesh, mat: mat4Character(bg.wx, bg.wy, bg.wz, bg.yaw, 1, 1, 1, 0) });
+        if (isFighting && Math.hypot(player.x - bg.wx, player.z - bg.wz) < 55) {
+          addNpcWeaponMesh(dyn, bg, nowSec);
+          dyn.addPyramid(bg.wx, bg.wy + 3.15, bg.wz, 0.26, 0.55, 4, [1.0, 0.22, 0.22], 1.25);
+        } else if (bg.defendingAnimal) {
+          addNpcWeaponMesh(dyn, bg, nowSec);
+          dyn.addPyramid(bg.wx, bg.wy + 3.15, bg.wz, 0.28, 0.58, 4, [0.30, 0.94, 1.0], 1.3);
+        } else if (state.dynamicMission && state.dynamicMission.giverId === bg.id) {
+          // Big golden 3D diamond beacon above the EXACT villager who gave you your active side-job!
+          const by = bg.wy + 3.55 + Math.sin(nowSec * 4.2) * 0.35;
+          dyn.addPyramid(bg.wx, by, bg.wz, 0.52, 1.05, 4, [1.0, 0.86, 0.22], 1.85);
+          dyn.addPyramid(bg.wx, by, bg.wz, 0.52, -0.75, 4, [1.0, 0.72, 0.14], 1.75);
+        }
       }
     }
   }
@@ -6933,7 +7103,7 @@ function frame(now) {
 
   for (const { npc, el } of npcTagPool) {
     const dist = Math.hypot(player.x - npc.wx, player.z - npc.wz);
-    if (hideTags || dist > 55 || state.deadNpcs.includes(npc.id) || npc.knockedOutTimer > 0 || (npc.id === "hal" && state.tutorialStep < 4)) { el.style.display = "none"; continue; }
+    if (hideTags || dist > 55 || state.deadNpcs.includes(npc.id) || npc.knockedOutTimer > 0 || (isIntroIsolated() && npc.id !== "hal") || (npc.id === "hal" && state.tutorialStep < 4)) { el.style.display = "none"; continue; }
     const vClip = mulMat4Vec4(proj, mulMat4Vec4(view, [npc.wx, npc.wy + 3.2, npc.wz, 1]));
     if (vClip[3] <= 0.2) { el.style.display = "none"; continue; }
     const nx = vClip[0] / vClip[3], ny = vClip[1] / vClip[3];
@@ -6943,6 +7113,9 @@ function frame(now) {
       const pct = Math.max(0, Math.min(100, (npc.hp / npc.maxHp) * 100));
       el.className = "npc-tag enemy-tag hostile";
       el.innerHTML = `${WEAPON_ICON[npc.weapon] || "⚔"} ${npc.name}<div class="enemy-hp-bar"><div class="enemy-hp-fill" style="width:${pct.toFixed(0)}%"></div></div>`;
+    } else if (npc.defendingAnimal) {
+      el.className = "npc-tag enemy-tag protectee";
+      el.textContent = `🛡 DEFENDING: ${npc.name}`;
     } else {
       el.className = "npc-tag" + (npc.isShop ? " enemy-tag shop" : npc.alignment === "evil" ? " enemy-tag evil-npc" : "");
       const av = getAvailableMissionsForNpc(npc);
@@ -6969,35 +7142,43 @@ function frame(now) {
     let el = enemyTagEls.get(id);
     if (!el) {
       el = document.createElement("div");
-      el.className = cls;
       npcLabelLayer.appendChild(el);
       enemyTagEls.set(id, el);
     }
+    if (el.className !== cls) el.className = cls;
     el.innerHTML = htmlText;
     el.style.display = "block";
     el.style.left = `${(nx * 0.5 + 0.5) * w}px`;
     el.style.top = `${(-ny * 0.5 + 0.5) * h}px`;
   };
 
-  for (const sh of ARCHERY_SHOPS) {
-    projectObjectiveTag(sh.id, sh.wx, sh.wy + 5.4, sh.wz, `🏹 ${sh.name} [Click / E]`, "enemy-tag shop", 85);
-  }
-  for (const sr of VILLAGE_SHRINES) {
-    projectObjectiveTag(sr.id, sr.wx, sr.wy + 6.0, sr.wz, `✦ ${sr.name} (Heal + Shield)`, "enemy-tag protectee", 95);
-  }
-  for (const cov of OUTLAW_COVENS) {
-    projectObjectiveTag(cov.id, cov.wx, cov.wy + 6.8, cov.wz, `☠ ${cov.name}`, "enemy-tag hostile", 110);
-  }
-  {
-    const monDone = state.completedMissions.includes("mire_demon_monolith");
-    projectObjectiveTag(
-      "mire_monolith_tag", MIRE_MONOLITH.wx, MIRE_MONOLITH.wy + 9.2, MIRE_MONOLITH.wz,
-      monDone ? "✦ PURIFIED MONOLITH — REMATCH DEMON SPIRIT [Click / E]" : "👹 CURSED MONOLITH — FIGHT DEMON SPIRIT [Click / E]",
-      monDone ? "enemy-tag shop" : "enemy-tag hostile", 130
-    );
+  if (!isIntroIsolated()) {
+    for (const sh of ARCHERY_SHOPS) {
+      projectObjectiveTag(sh.id, sh.wx, sh.wy + 5.4, sh.wz, `🏹 ${sh.name} [Click / E]`, "enemy-tag shop", 85);
+    }
+    for (const sr of VILLAGE_SHRINES) {
+      const remCd = Math.ceil(shrineCooldowns.get(sr.id) || 0);
+      projectObjectiveTag(
+        sr.id, sr.wx, sr.wy + 6.0, sr.wz,
+        remCd > 0 ? `⏳ ${sr.name} (Recharging ${remCd}s)` : `✦ ${sr.name} (Heal + Shield)`,
+        remCd > 0 ? "enemy-tag" : "enemy-tag protectee", 95
+      );
+    }
+    for (const cov of OUTLAW_COVENS) {
+      projectObjectiveTag(cov.id, cov.wx, cov.wy + 6.8, cov.wz, `☠ ${cov.name}`, "enemy-tag hostile", 110);
+    }
+    {
+      const monDone = state.completedMissions.includes("mire_demon_monolith");
+      projectObjectiveTag(
+        "mire_monolith_tag", MIRE_MONOLITH.wx, MIRE_MONOLITH.wy + 9.2, MIRE_MONOLITH.wz,
+        monDone ? "✦ PURIFIED MONOLITH — REMATCH DEMON SPIRIT [Click / E]" : "👹 CURSED MONOLITH — FIGHT DEMON SPIRIT [Click / E]",
+        monDone ? "enemy-tag shop" : "enemy-tag hostile", 130
+      );
+    }
   }
   // High-visibility golden nametag above ANY Named NPC or Background Villager you need to turn a mission in to!
   for (const npc of NPC_WORLD) {
+    if (isIntroIsolated() && npc.id !== "hal") continue;
     if (state.deadNpcs.includes(npc.id) || npc.knockedOutTimer > 0) continue;
     const readyForNpc = state.readyMissions.some((mid) => getMissionById(mid)?.giver === npc.id);
     if (readyForNpc) {
@@ -7024,16 +7205,25 @@ function frame(now) {
     projectObjectiveTag("conduit_portal_tag", CONDUIT_PORTAL.wx, CONDUIT_PORTAL.wy + 10.6, CONDUIT_PORTAL.wz, `⚡ CONDUIT PORTAL — ETHEREAL TRIALS (${doneW}/30) [Click / E]`, "enemy-tag boss", 170);
   }
 
-  for (const bg of BACKGROUND_NPCS) {
-    if (bg.dead) continue;
-    const isFighting = bg.provoked || isTownsHostile(state) || hostileVillages.has(bg.villageKey) || isVillageHot(state, bg.villageKey);
-    if (!isFighting) continue;
-    const pct = Math.max(0, Math.min(100, (bg.hp / bg.maxHp) * 100));
-    projectObjectiveTag(
-      bg.id, bg.wx, bg.wy + 3.1, bg.wz,
-      `${WEAPON_ICON[bg.weapon] || "✊"} ${bg.name}<div class="enemy-hp-bar"><div class="enemy-hp-fill" style="width:${pct.toFixed(0)}%"></div></div>`,
-      "enemy-tag hostile", 55
-    );
+  if (!isIntroIsolated()) {
+    for (const bg of BACKGROUND_NPCS) {
+      if (bg.dead) continue;
+      const isFighting = bg.provoked || isTownsHostile(state) || hostileVillages.has(bg.villageKey) || isVillageHot(state, bg.villageKey);
+      if (isFighting) {
+        const pct = Math.max(0, Math.min(100, (bg.hp / bg.maxHp) * 100));
+        projectObjectiveTag(
+          bg.id, bg.wx, bg.wy + 3.1, bg.wz,
+          `${WEAPON_ICON[bg.weapon] || "✊"} ${bg.name}<div class="enemy-hp-bar"><div class="enemy-hp-fill" style="width:${pct.toFixed(0)}%"></div></div>`,
+          "enemy-tag hostile", 55
+        );
+      } else if (bg.defendingAnimal) {
+        projectObjectiveTag(
+          bg.id, bg.wx, bg.wy + 3.1, bg.wz,
+          `🛡 ${bg.name} (Defending Town)`,
+          "enemy-tag protectee", 65
+        );
+      }
+    }
   }
 
   for (const e of combat.entities) {
