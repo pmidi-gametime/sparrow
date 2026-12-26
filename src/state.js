@@ -51,7 +51,8 @@ export function createDefaultState(slot = 1) {
     discoveredVillages: ["oakhaven"],
     unlockedShrines: [],          // Sanctuary Shrine IDs touched (unlocks Fast Travel to each biome!)
     villageSideJobsDone: {},      // { oakhaven: 2, ... } — capped at VILLAGE_SIDE_JOB_CAP per village
-    villageHeat: {},              // { oakhaven: 25, ... } — Evil contracts/violence raise local village heat
+    villageHeat: {},              // { oakhaven: 25, ... } — Evil contracts raise local village heat
+    villageOffenses: {},          // { oakhaven: 0=Trusted, 1=Wary/Redeemable, 2=Exiled! }
     villageGoodDone: {},          // { oakhaven: 2, ... } — Good deeds earn Village Letters of Recommendation
     recommendedVillages: [],      // Villages where Sparrow earned a Letter of Recommendation
     waypoint: null,
@@ -95,6 +96,7 @@ export function migrateSave(raw, slot = 1) {
     unlockedShrines: Array.isArray(raw.unlockedShrines) ? raw.unlockedShrines : [],
     villageSideJobsDone: { ...(raw.villageSideJobsDone || {}) },
     villageHeat: { ...(raw.villageHeat || {}) },
+    villageOffenses: { ...(raw.villageOffenses || {}) },
     villageGoodDone: { ...(raw.villageGoodDone || {}) },
     recommendedVillages: Array.isArray(raw.recommendedVillages) ? raw.recommendedVillages : [],
     stats: { ...base.stats, ...(raw.stats || {}) },
@@ -139,7 +141,17 @@ export function isTownsHostile(state) {
 
 export function isVillageHot(state, villageKey) {
   if (!villageKey) return false;
-  return (state?.villageHeat?.[villageKey] || 0) >= VILLAGE_HEAT_HOSTILE;
+  return (state?.villageHeat?.[villageKey] || 0) >= VILLAGE_HEAT_HOSTILE || (state?.villageOffenses?.[villageKey] || 0) >= 2;
+}
+
+export function isVillageWary(state, villageKey) {
+  if (!villageKey) return false;
+  return (state?.villageOffenses?.[villageKey] || 0) === 1;
+}
+
+export function isVillageExiled(state, villageKey) {
+  if (!villageKey) return false;
+  return (state?.villageOffenses?.[villageKey] || 0) >= 2;
 }
 
 export function isVillageFastTravelUnlocked(state, villageKey) {

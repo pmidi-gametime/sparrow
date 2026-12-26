@@ -67,15 +67,15 @@
   {
     "id": "corvus",
     "name": "Broker Corvus",
-    "village": "Oakhaven",
-    "role": "Back-Alley Fixer",
+    "village": "Hollow Pines Coven",
+    "role": "Outlaw Coven Fixer",
     "model": "evil_wizard",
-    "dx": 22,
-    "dz": 66,
+    "dx": -36,
+    "dz": 64,
     "alignment": "evil",
     "isShop": false,
     "missionId": "evil_witness",
-    "bio": "Pays double coin for dirty work—no conscience required. Stays loyal to outlaws."
+    "bio": "Operates from the rural Hollow Pines Coven northwest of Oakhaven. Pays double coin for dirty work—no conscience required."
   },
   {
     "id": "carter",
@@ -159,15 +159,15 @@
   {
     "id": "vex",
     "name": "Vex the Pale",
-    "village": "Frostspire",
+    "village": "Red-Rock Coven",
     "role": "Syndicate Handler",
     "model": "ghoul",
-    "dx": -26,
-    "dz": -112,
+    "dx": -58,
+    "dz": -46,
     "alignment": "evil",
     "isShop": false,
     "missionId": "evil_captain",
-    "bio": "Whispers lucrative assassination contracts from the frozen shadows of Frostspire."
+    "bio": "Hides in the rural Red-Rock Coven between Sunreach and Frostspire, whispering lucrative assassination contracts."
   },
 
   {
@@ -225,15 +225,15 @@
   {
     "id": "malakor",
     "name": "Raze the Jackal",
-    "village": "Sunreach",
-    "role": "Black-Market Raiding Boss",
+    "village": "Red-Rock Coven",
+    "role": "Outlaw Raiding Boss",
     "model": "eye_fighter",
-    "dx": -92,
-    "dz": -22,
+    "dx": -62,
+    "dz": -50,
     "alignment": "evil",
     "isShop": false,
     "missionId": "evil_relief",
-    "bio": "Pays handsome blood-coin to destroy a town relief wagon and silence its driver."
+    "bio": "Leads raiders from the rural Red-Rock Coven canyon, paying blood-coin to hit valley relief wagons."
   },
 
   {
@@ -278,15 +278,15 @@
   {
     "id": "sable_bog",
     "name": "Nightshade",
-    "village": "Mirehollow",
+    "village": "Black-Water Coven",
     "role": "Shadow Fence",
     "model": "cloaked_assassin",
-    "dx": 124,
-    "dz": -34,
+    "dx": 72,
+    "dz": 14,
     "alignment": "evil",
     "isShop": false,
     "missionId": "evil_herbalist",
-    "bio": "Offers rich coin to rob and silence an innocent bog collector for her secret formula."
+    "bio": "Runs a secluded rural coven deep in the southern Black-Water reeds, dealing in stolen remedies and quiet killings."
   },
 
   {
@@ -318,14 +318,14 @@
   {
     "id": "shade",
     "name": "The Red Crow",
-    "village": "Verdant Canopy",
+    "village": "Hollow Pines Coven",
     "role": "Assassin Guild Emissary",
     "model": "cloaked_assassin",
-    "dx": 126,
-    "dz": 92,
+    "dx": -39,
+    "dz": 60,
     "alignment": "evil",
     "isShop": false,
     "missionId": "evil_elder",
-    "bio": "Offers the biggest contract in the Ring: assassinate an innocent Canopy Elder."
+    "bio": "Meets killers at the rural Hollow Pines Coven to offer the biggest assassination contract in the Ring."
   }
 ]

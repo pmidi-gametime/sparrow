@@ -3,9 +3,9 @@ import {
   createDefaultState, loadSlot, saveSlot, eraseSlot, migrateSave,
   computeBowStats, getAlignmentInfo, isTownsHostile, isGoodNpcRefusing,
   isUpgradeLocked, POINT_OF_NO_RETURN_COUNT,
-  VILLAGE_SIDE_JOB_CAP, VILLAGE_HEAT_HOSTILE, isVillageHot, isVillageFastTravelUnlocked,
+  VILLAGE_SIDE_JOB_CAP, VILLAGE_HEAT_HOSTILE, isVillageHot, isVillageWary, isVillageExiled, isVillageFastTravelUnlocked,
   hasClearedAllConduitWaves, getMissingWaveUpgrades, applyPlayerDamageWithShield,
-} from "./state.js?v=22";
+} from "./state.js?v=23";
 import {
   CONDUIT_WAVES, ETHEREAL_REALMS, ALL_15_UPGRADES, getWaveDef,
   createConduitSession, updateConduitSession, buildConduitSceneMeshes,
@@ -29,11 +29,11 @@ if (!gl) {
   throw new Error("WebGL unavailable");
 }
 
-// Load Sparrow Data
+// Load Sparrow Data (cache-busted so browsers always get fresh NPCs, Covens, Missions & Prices)
 const [UPGRADES, NPCS, MISSIONS] = await Promise.all([
-  fetch("./data/upgrades.json").then((r) => r.json()),
-  fetch("./data/npcs.json").then((r) => r.json()),
-  fetch("./data/missions.json").then((r) => r.json()),
+  fetch("./data/upgrades.json?v=24").then((r) => r.json()),
+  fetch("./data/npcs.json?v=24").then((r) => r.json()),
+  fetch("./data/missions.json?v=24").then((r) => r.json()),
 ]);
 
 let state = createDefaultState(1);
@@ -1390,9 +1390,9 @@ const NPC_WORLD = NPCS.map((n, idx) => {
     wait: 1.2 + hash2(idx, 7) * 2.5,
     walkPhase: 0,
     speed: 2.1,
-    hp: n.isShop ? 95 : 75,
-    maxHp: n.isShop ? 95 : 75,
-    attackCooldown: 0.7,
+    hp: n.alignment === "evil" ? 140 : 220,
+    maxHp: n.alignment === "evil" ? 140 : 220,
+    attackCooldown: 0.55,
     swingAnim: 0,
     hitFlash: 0,
     provoked: false,
@@ -1427,8 +1427,8 @@ const BACKGROUND_NPCS = (() => {
         wait: hash2(seq, 61) * 3.0,
         walkPhase: 0,
         speed: 2.2,
-        hp: 50, maxHp: 50,
-        attackCooldown: 0.9,
+        hp: 170, maxHp: 170,
+        attackCooldown: 0.6,
         swingAnim: 0,
         hitFlash: 0,
         provoked: false,
@@ -1443,8 +1443,46 @@ const BACKGROUND_NPCS = (() => {
   addCluster(6, -110, -14, 13, "Sunreach");
   addCluster(5, 98, -20, 10, "Mirehollow");
   addCluster(6, 110, 100, 13, "Verdant Canopy");
+  // Rural Wandering Travelers along the Ring Roads (outside villages — attacking only aggros THAT traveler!)
+  const ruralSpots = [
+    [-26, 48], [32, 60], [-56, 16], [46, -28], [-18, -56], [56, 48],
+  ];
+  ruralSpots.forEach(([rdx, rdz], ri) => {
+    const [wx, wz] = toWorld(rdx, rdz);
+    const model = VILLAGER_MODELS[(seq + ri) % VILLAGER_MODELS.length];
+    list.push({
+      id: `traveler_${ri}`,
+      name: "Wandering Traveler",
+      village: "Ring Road",
+      villageKey: null,
+      isRural: true,
+      alignment: "neutral",
+      weapon: getWeaponForVillager(model, seq),
+      model,
+      wx, wy: getHeight(wx, wz), wz,
+      homeX: wx, homeZ: wz,
+      wanderR: 22,
+      yaw: hash2(seq, 43) * Math.PI * 2,
+      targetX: wx, targetZ: wz,
+      wait: 1.5, walkPhase: 0, speed: 2.4,
+      hp: 110, maxHp: 110,
+      attackCooldown: 0.85, swingAnim: 0, hitFlash: 0,
+      provoked: false, crimeCounted: false, dead: false,
+    });
+    seq++;
+  });
   return list;
 })();
+
+// 3 Rural Outlaw Coven Camps (where all 5 Evil Syndicate NPCs operate — safely outside good villages!)
+const OUTLAW_COVENS = [
+  { id: "coven_hollow", name: "Hollow Pines Outlaw Coven", dx: -37.5, dz: 62 },
+  { id: "coven_redrock", name: "Red-Rock Syndicate Coven", dx: -60, dz: -48 },
+  { id: "coven_blackwater", name: "Black-Water Bog Coven", dx: 72, dz: 14 },
+].map((c) => {
+  const [wx, wz] = toWorld(c.dx, c.dz);
+  return { ...c, wx, wy: getHeight(wx, wz), wz };
+});
 
 const VILLAGES = [
   { id: "oakhaven", name: "Oakhaven Village", dx: 0, dz: 84, safeForEvil: false },
@@ -1454,6 +1492,19 @@ const VILLAGES = [
   { id: "canopy", name: "Verdant Canopy", dx: 114, dz: 102, safeForEvil: false },
   { id: "outlaw_camp", name: "Outlaw Ridge Camp", dx: 46, dz: 36, safeForEvil: true },
 ].map((v) => { const [wx, wz] = toWorld(v.dx, v.dz); return { ...v, wx, wz }; });
+
+const VILLAGE_DEFENSE_RADIUS = 76; // Within 76m of a village center counts as attacking inside town!
+let activeVillageAssault = null;   // Tracks which village militia is currently subduing/exiling Sparrow
+
+function getContainingVillageKey(wx, wz) {
+  let bestKey = null, bestD = VILLAGE_DEFENSE_RADIUS;
+  for (const v of VILLAGES) {
+    if (v.safeForEvil) continue;
+    const d = Math.hypot(wx - v.wx, wz - v.wz);
+    if (d < bestD) { bestD = d; bestKey = v.id; }
+  }
+  return bestKey;
+}
 
 const FAST_TRAVEL = [
   { label: "Oakhaven — Village & Archery Shop Hut", villageKey: "oakhaven", dx: 6, dz: 82, yaw: 0 },
@@ -2499,8 +2550,12 @@ function completeMissionTurnIn(m) {
     }
   }
 
-  // Good Path Letters of Recommendation (2 Good contracts in a village earn civic honor + bonus Coin!)
+  // Good Path Redemption (clears Wary village standing!) + Letters of Recommendation
   if (m.alignDelta > 0) {
+    if (isVillageWary(state, vKey)) {
+      state.villageOffenses[vKey] = 0;
+      toast(`✦ REDEEMED! ${m.village} forgives your past offense and trusts you once more!`);
+    }
     if (!state.villageGoodDone) state.villageGoodDone = {};
     if (!state.recommendedVillages) state.recommendedVillages = [];
     state.villageGoodDone[vKey] = (state.villageGoodDone[vKey] || 0) + 1;
@@ -3056,6 +3111,13 @@ function openNpcDialogue(target) {
         closeDialogue();
       });
       dlgChoices.appendChild(btn);
+    } else if (isVillageWary(state, vKey)) {
+      dlgText.textContent = `"Easy with that bow, Sparrow... folks in ${target.village} haven't forgotten what you pulled here. Speak to the village leaders if you're looking to redeem yourself."`;
+      const ok = document.createElement("button");
+      ok.className = "choice-btn";
+      ok.innerHTML = `<span class="keycap">1</span> Understood—I'll earn back your trust.`;
+      ok.addEventListener("click", closeDialogue);
+      dlgChoices.appendChild(ok);
     } else if (doneHere >= VILLAGE_SIDE_JOB_CAP) {
       const nextV = suggestNextVillageName(vKey);
       dlgText.textContent = `"Things are quiet around ${target.village} now, Sparrow—everyone's sorted out! Word is ${nextV} is desperate for a sharp bow."`;
@@ -3196,10 +3258,25 @@ function openNpcDialogue(target) {
     });
     dlgChoices.appendChild(trackBtn);
   } else if (offerM) {
-    const recNote = (state.recommendedVillages || []).length > 0 && npc.alignment === "good"
+    const waryHere = isVillageWary(state, npc.villageKey);
+    const FORGIVING_NPCS = new Set(["maren", "finn", "kael", "nadia", "vespera", "yara"]);
+    if (waryHere && npc.alignment === "good" && !FORGIVING_NPCS.has(npc.id)) {
+      dlgText.textContent = `"I don't trust you after you attacked our town, Sparrow. Talk to our village elders if you want a chance to redeem yourself—and don't try anything funny."`;
+      const ok = document.createElement("button");
+      ok.className = "choice-btn";
+      ok.innerHTML = `<span class="keycap">1</span> I'll prove myself first.`;
+      ok.addEventListener("click", closeDialogue);
+      dlgChoices.appendChild(ok);
+      dialogueOverlay.classList.remove("hidden");
+      return;
+    }
+    const waryPrefix = waryHere && npc.alignment === "good"
+      ? `Half of ${npc.village} wants you run out for attacking us, Sparrow—but I'm willing to give you ONE chance to redeem yourself. `
+      : "";
+    const recNote = !waryHere && (state.recommendedVillages || []).length > 0 && npc.alignment === "good"
       ? ` (Word of your Recommendation reached us—glad to hire you!)`
       : "";
-    dlgText.textContent = `"${offerM.pitch}"${recNote}`;
+    dlgText.textContent = `"${waryPrefix}${offerM.pitch}"${recNote}`;
     const tagCls = offerM.alignment === "evil" ? "lever-HOSTILE" : offerM.alignment === "good" ? "lever-EMPATHETIC" : "lever-PRAGMATIC";
     const tagLbl = offerM.alignment === "evil" ? "[EVIL CONTRACT]" : offerM.alignment === "good" ? "[GOOD CONTRACT]" : "[CONTRACT]";
     const accBtn = document.createElement("button");
@@ -3290,42 +3367,103 @@ function damagePlayer(amount, sourceName = "Attacker") {
   }
 }
 
+let isPlayerDying = false;
 function handlePlayerDeath(sourceName) {
+  if (isPlayerDying) return;
+  isPlayerDying = true;
+  player.respawnInvuln = 4.0; // Block any simultaneous militia hits during the 420ms fade!
   state.stats.deaths += 1;
   combat.bow.drawing = false;
   combat.bow.charge = 0;
   combat.enemyArrows = [];
 
-  // Choose nearest safe village (or Outlaw Ridge Camp if villages are hostile to Evil player!)
-  const candidates = isTownsHostile(state) ? VILLAGES.filter((v) => v.safeForEvil) : VILLAGES.filter((v) => !v.safeForEvil);
-  let bestV = candidates[0];
-  let bestD = Infinity;
-  for (const v of candidates) {
-    const d = Math.hypot(player.x - v.wx, player.z - v.wz);
-    if (d < bestD) { bestD = d; bestV = v; }
+  // 2-Strike Village Defense Escalation:
+  // Strike 1 -> Respawn at that village, now WARY / SKEPTICAL (calmed down, redeemable!)
+  // Strike 2 -> EXILED from that village and respawned in a DIFFERENT village!
+  const assaultedVKey = activeVillageAssault;
+  activeVillageAssault = null;
+  let strikeOutcome = null; // null | "wary" | "exiled"
+  let assaultedVObj = assaultedVKey ? VILLAGES.find((v) => v.id === assaultedVKey) : null;
+
+  if (assaultedVKey && assaultedVObj) {
+    if (!state.villageOffenses) state.villageOffenses = {};
+    const prev = state.villageOffenses[assaultedVKey] || 0;
+    if (prev === 0) {
+      state.villageOffenses[assaultedVKey] = 1;
+      strikeOutcome = "wary";
+    } else {
+      state.villageOffenses[assaultedVKey] = 2;
+      strikeOutcome = "exiled";
+    }
+  }
+
+  let bestV = null;
+  if (strikeOutcome === "wary" && assaultedVObj) {
+    // 1st offense: Respawn right at the closest village (now wary & skeptical, NOT attacking!)
+    bestV = assaultedVObj;
+  } else {
+    // Normal death OR 2nd offense Exile (MUST respawn in a DIFFERENT non-exiled village!)
+    let candidates = isTownsHostile(state)
+      ? VILLAGES.filter((v) => v.safeForEvil)
+      : VILLAGES.filter((v) => !v.safeForEvil && !isVillageExiled(state, v.id) && v.id !== assaultedVKey);
+    if (!candidates.length) candidates = VILLAGES.filter((v) => v.safeForEvil);
+    let bestD = Infinity;
+    for (const v of candidates) {
+      const d = Math.hypot(player.x - v.wx, player.z - v.wz);
+      if (d < bestD) { bestD = d; bestV = v; }
+    }
   }
 
   fadeOverlay.classList.add("active");
   setTimeout(() => {
-    // Calm temporary village alarms on respawn (permanent hostility stays if alignment <= -65)
+    // Calm temporary alarms & revive any village defenders from the brawl so town isn't wiped out!
     hostileVillages.clear();
+    if (assaultedVKey) {
+      state.deadNpcs = state.deadNpcs.filter((id) => {
+        const ref = NPC_WORLD.find((n) => n.id === id);
+        return !(ref && ref.villageKey === assaultedVKey && ref.alignment !== "evil");
+      });
+    }
     for (const n of NPC_WORLD) { n.provoked = false; n.hp = n.maxHp; n.crimeCounted = false; }
-    for (const bg of BACKGROUND_NPCS) { bg.provoked = false; bg.hp = bg.maxHp; bg.crimeCounted = false; }
+    for (const bg of BACKGROUND_NPCS) {
+      if (assaultedVKey && bg.villageKey === assaultedVKey) bg.dead = false;
+      bg.provoked = false; bg.hp = bg.maxHp; bg.crimeCounted = false;
+    }
     player.x = bestV.wx + 5;
     player.z = bestV.wz + 5;
     player.y = getHeight(player.x, player.z) + 2.4;
     player.vy = 0;
     player.onGround = true;
     player.respawnInvuln = 3.0;
+    isPlayerDying = false;
     state.player.hp = state.player.maxHp;
     autoSave();
     fadeOverlay.classList.remove("active");
-    openBetaModal(
-      "YOU FELL IN BATTLE",
-      `<p>Struck down by <strong>${sourceName}</strong>. You recovered at <strong>${bestV.name}</strong> with full health.</p>
-       <p class="beta-note">All of your active missions, coin, and bow upgrades remain intact. Rest at campfires or carry Meat/Tonics [H] for tough fights!</p>`,
-      [{ label: "Get Back in the Fight", className: "choice-btn", onClick: closeBetaModal }]
-    );
+
+    if (strikeOutcome === "exiled" && assaultedVObj) {
+      openBetaModal(
+        `☠ EXILED FROM ${assaultedVObj.name.toUpperCase()}!`,
+        `<p style="color:#ff8f86;font-size:16px;"><strong>You attacked ${assaultedVObj.name} a second time!</strong> The village defenders cut you down and cast you out permanently.</p>
+         <p>You were dumped far away outside <strong>${bestV.name}</strong>. ${assaultedVObj.name} will attack you on sight if you ever return.</p>
+         <p class="beta-note">All your missions, coin, and bow upgrades remain intact—but your name is tarnished across the Ring.</p>`,
+        [{ label: `Rise in ${bestV.name}`, className: "choice-btn", onClick: () => closeBetaModal(true) }]
+      );
+    } else if (strikeOutcome === "wary" && assaultedVObj) {
+      openBetaModal(
+        `⚠ SUBDUED BY ${assaultedVObj.name.toUpperCase()} — VILLAGE IS NOW WARY`,
+        `<p><strong>${assaultedVObj.name}'s militia overwhelmed you</strong> (${sourceName}) and dragged you back to the edge of town.</p>
+         <p>The townsfolk have stood down and will not attack on sight, but they are deeply <strong>skeptical and wary</strong> of you. A few forgiving village elders will still give you <strong>one chance to redeem yourself</strong> through an honest contract.</p>
+         <p class="beta-note" style="color:#ffb699;"><strong>Warning:</strong> Attack ${assaultedVObj.name} a 2nd time and the militia will kill you and <strong>EXILE</strong> you to a different village!</p>`,
+        [{ label: "Stand Up Carefully", className: "choice-btn", onClick: () => closeBetaModal(true) }]
+      );
+    } else {
+      openBetaModal(
+        "YOU FELL IN BATTLE",
+        `<p>Struck down by <strong>${sourceName}</strong>. You recovered at <strong>${bestV.name}</strong> with full health.</p>
+         <p class="beta-note">All of your active missions, coin, and bow upgrades remain intact. Rest at campfires, touch a Sanctuary Shrine for +50 Shield, or press [H] to heal!</p>`,
+        [{ label: "Get Back in the Fight", className: "choice-btn", onClick: () => closeBetaModal(true) }]
+      );
+    }
   }, 420);
 }
 
@@ -3468,12 +3606,12 @@ function triggerNpcFactionAggro(target, isNamed) {
   const wasTownHostile = isTownsHostile(state);
 
   if (target.alignment === "evil") {
-    // Attacking an Evil NPC rallies ALL nearby Evil NPCs & outlaw enemies!
+    // Attacking an Evil coven NPC rallies nearby Evil allies ONLY — Good villagers are concerned but NEVER attack you!
     target.provoked = true;
     let rallied = 0;
     for (const other of NPC_WORLD) {
       if (other.alignment !== "evil" || state.deadNpcs.includes(other.id)) continue;
-      if (Math.hypot(other.wx - target.wx, other.wz - target.wz) <= 165) {
+      if (Math.hypot(other.wx - target.wx, other.wz - target.wz) <= 130) {
         if (!other.provoked) rallied += 1;
         other.provoked = true;
       }
@@ -3483,27 +3621,44 @@ function triggerNpcFactionAggro(target, isNamed) {
         e.state = "chase";
       }
     }
-    if (rallied > 0) toast(`⚔ ${target.name} and nearby Evil allies are attacking you!`);
+    if (getContainingVillageKey(target.wx, target.wz)) {
+      toast("Nearby villagers look on nervously at the Syndicate clash, but do not attack you.");
+    } else if (rallied > 0) {
+      toast(`⚔ ${target.name} and nearby Coven outlaws are attacking you!`);
+    }
     return;
   }
 
-  // Attacking a Good or Neutral village NPC/Villager:
-  // 1) Drop Good/Evil meter toward Evil!
+  // Check if target is OUTSIDE all villages (wandering/rural NPC — ONLY that single NPC attacks!)
+  const inVillageKey = getContainingVillageKey(target.wx, target.wz);
+  if (!inVillageKey || target.isRural) {
+    target.provoked = true;
+    if (!target.crimeCounted) {
+      target.crimeCounted = true;
+      state.alignment = Math.max(-100, state.alignment - 4);
+      toast(`⚔ ${target.name} turns to fight you! (Outside village bounds — nearby towns are unaware)`);
+      autoSave();
+    }
+    return;
+  }
+
+  // Attacking a Good or Neutral NPC INSIDE a village!
   if (!target.crimeCounted) {
     target.crimeCounted = true;
-    const drop = target.alignment === "good" ? 8 : 5;
+    const drop = target.alignment === "good" ? 10 : 6;
     state.alignment = Math.max(-100, state.alignment - drop);
-    toast(`⚠ Attacked ${target.name}! Reputation dropped (-${drop} Evil)`);
+    toast(`⚠ Attacked ${target.name} in ${target.village}! Reputation dropped (-${drop} Evil)`);
     if (!wasTownHostile && isTownsHostile(state)) {
       toast("☠ NOTORIOUS VILLAIN! All villages will now attack you on sight!");
     }
     autoSave();
   }
 
-  // 2) Entire village rises up and fights back!
-  const vKey = target.villageKey || normVillage(target.village);
+  // Entire village militia rises up & converges fast!
+  const vKey = inVillageKey;
   const alreadyAlarmed = hostileVillages.has(vKey);
-  hostileVillages.set(vKey, 75);
+  activeVillageAssault = vKey;
+  hostileVillages.set(vKey, 95);
   target.provoked = true;
 
   for (const n of NPC_WORLD) {
@@ -3516,7 +3671,12 @@ function triggerNpcFactionAggro(target, isNamed) {
     if (!bg.dead && bg.villageKey === vKey) bg.provoked = true;
   }
   if (!alreadyAlarmed) {
-    toast(`⚔ ALARM! All of ${target.village} is attacking you!`);
+    const strikes = state.villageOffenses?.[vKey] || 0;
+    toast(
+      strikes >= 1
+        ? `☠ SECOND OFFENSE! ${target.village}'s defenders converge to EXILE you!`
+        : `⚔ ALARM! ${target.village}'s armed defenders are converging on you!`
+    );
   }
   void isNamed;
 }
@@ -3984,6 +4144,7 @@ function resetWorldForState() {
   combat.scoutPoints = [];
   combat.deliverPoints = [];
   hostileVillages.clear();
+  activeVillageAssault = null;
   for (const n of NPC_WORLD) {
     n.hp = n.maxHp; n.provoked = false; n.knockedOutTimer = 0; n.crimeCounted = false; n.swingAnim = 0;
   }
@@ -4224,11 +4385,18 @@ function renderFastTravelList() {
   fastTravelList.innerHTML = "";
   FAST_TRAVEL.forEach((ft) => {
     const unlocked = isVillageFastTravelUnlocked(state, ft.villageKey);
+    const exiled = isVillageExiled(state, ft.villageKey);
     const btn = document.createElement("button");
-    btn.className = "ft-btn" + (unlocked ? "" : " locked");
-    btn.style.opacity = unlocked ? "1" : "0.72";
-    btn.textContent = unlocked ? `✓ ${ft.label}` : `🔒 ${ft.label} (Touch Shrine to Unlock)`;
+    btn.className = "ft-btn" + (unlocked && !exiled ? "" : " locked");
+    btn.style.opacity = unlocked && !exiled ? "1" : "0.72";
+    btn.textContent = exiled
+      ? `☠ ${ft.label} (EXILED!)`
+      : unlocked ? `✓ ${ft.label}` : `🔒 ${ft.label} (Touch Shrine to Unlock)`;
     btn.addEventListener("click", () => {
+      if (exiled) {
+        toast(`☠ You are EXILED from ${ft.label} — Fast Travel denied!`);
+        return;
+      }
       if (!unlocked) {
         const sr = VILLAGE_SHRINES.find((s) => s.villageKey === ft.villageKey);
         if (sr) {
@@ -4313,12 +4481,19 @@ function renderContactsTab() {
     ["oakhaven", "Oakhaven"], ["canopy", "Canopy"], ["sunreach", "Sunreach"], ["mirehollow", "Mirehollow"], ["frostspire", "Frostspire"],
   ].map(([k, lbl]) => {
     const ft = isVillageFastTravelUnlocked(state, k);
+    const exiled = isVillageExiled(state, k);
+    const wary = isVillageWary(state, k);
     const hot = isVillageHot(state, k);
     const rec = (state.recommendedVillages || []).includes(k);
     const jobsLeft = Math.max(0, VILLAGE_SIDE_JOB_CAP - (state.villageSideJobsDone?.[k] || 0));
-    const status = hot ? `<span style="color:#ff7878;">☠ HUNTING YOU</span>` : rec ? `<span style="color:#7dffb0;">★ RECOMMENDED</span>` : `${jobsLeft} side-jobs left`;
-    return `<div style="background:rgba(16,24,42,0.85);border:1px solid ${hot ? "#ff6868" : rec ? "#58f2b0" : "rgba(180,200,230,0.28)"};border-radius:6px;padding:6px 9px;font-size:12px;">
-      <strong style="color:#ffe49c;">${ft ? "✦" : "🔒"} ${lbl}</strong><br>${status}
+    const status = exiled
+      ? `<span style="color:#ff5e5e;">☠ EXILED</span>`
+      : hot ? `<span style="color:#ff7878;">☠ HUNTING YOU</span>`
+      : wary ? `<span style="color:#ffca6b;">⚠ WARY (Redeemable)</span>`
+      : rec ? `<span style="color:#7dffb0;">★ RECOMMENDED</span>`
+      : `${jobsLeft} side-jobs left`;
+    return `<div style="background:rgba(16,24,42,0.85);border:1px solid ${exiled || hot ? "#ff6868" : wary ? "#ffca6b" : rec ? "#58f2b0" : "rgba(180,200,230,0.28)"};border-radius:6px;padding:6px 9px;font-size:12px;">
+      <strong style="color:#ffe49c;">${exiled ? "☠" : ft ? "✦" : "🔒"} ${lbl}</strong><br>${status}
     </div>`;
   }).join("");
   factionsPanel.innerHTML = `
@@ -4947,6 +5122,7 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
 
   for (let i = combat.enemyArrows.length - 1; i >= 0; i--) {
     const ea = combat.enemyArrows[i];
+    if (!ea) continue;
     const px = ea.x, py = ea.y, pz = ea.z;
     ea.vy -= 12 * worldDt;
     ea.x += ea.vx * worldDt;
@@ -4975,6 +5151,7 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
 
     if (!cloaked && !ea.targetAlly && segmentHitsSphere(px, py, pz, ea.x, ea.y, ea.z, player.x, player.y - 0.5, player.z, 1.05)) {
       damagePlayer(ea.damage, ea.sourceName);
+      if (isPlayerDying) break;
       combat.enemyArrows.splice(i, 1);
       continue;
     }
@@ -5177,55 +5354,61 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
     }
   }
 
-  // Unified Fighting-Back AI for Named NPCs & Villagers (Swords, Bows, Staves, Fists!)
+  // Unified Fighting-Back AI for Named NPCs & Villagers (Village Defenders are FAST, STRONG & CONVERGE!)
   const runNpcCombatBehavior = (actor, isHostileNow) => {
     if (actor.hitFlash > 0) actor.hitFlash = Math.max(0, actor.hitFlash - rawDt);
     if (actor.swingAnim > 0) actor.swingAnim = Math.max(0, actor.swingAnim - rawDt);
     if (!isHostileNow || cloaked) return;
 
+    const isVillageDefender = actor.alignment !== "evil" && !actor.isRural;
     const dx = player.x - actor.wx, dz = player.z - actor.wz;
     const d = Math.hypot(dx, dz);
-    const maxAggro = actor.weapon === "bow" ? 68 : 48;
+    const maxAggro = isVillageDefender ? 98 : (actor.weapon === "bow" ? 68 : 48);
     if (d > maxAggro) return;
 
     actor.yaw = Math.atan2(dx, dz);
     actor.attackCooldown -= worldDt;
 
     if (actor.weapon === "bow") {
-      if (d > 42) {
-        actor.wx += (dx / d) * 5.6 * worldDt;
-        actor.wz += (dz / d) * 5.6 * worldDt;
+      const bowChaseSpd = isVillageDefender ? 10.5 : 5.6;
+      if (d > 38) {
+        actor.wx += (dx / d) * bowChaseSpd * worldDt;
+        actor.wz += (dz / d) * bowChaseSpd * worldDt;
         actor.wy = getHeight(actor.wx, actor.wz);
-        actor.walkPhase += worldDt * 8.0;
-      } else if (d < 11) {
-        actor.wx -= (dx / d) * 4.2 * worldDt;
-        actor.wz -= (dz / d) * 4.2 * worldDt;
+        actor.walkPhase += worldDt * 11.0;
+      } else if (d < 10) {
+        actor.wx -= (dx / d) * 4.8 * worldDt;
+        actor.wz -= (dz / d) * 4.8 * worldDt;
         actor.wy = getHeight(actor.wx, actor.wz);
-        actor.walkPhase += worldDt * 7.0;
+        actor.walkPhase += worldDt * 7.5;
       }
-      if (d <= 52 && actor.attackCooldown <= 0) {
-        actor.attackCooldown = 2.0 + Math.random() * 0.5;
-        const spd = 40;
+      if (d <= 62 && actor.attackCooldown <= 0) {
+        actor.attackCooldown = isVillageDefender ? (0.95 + Math.random() * 0.35) : (1.9 + Math.random() * 0.5);
+        const spd = isVillageDefender ? 56 : 42;
         const flightT = d / spd;
         const aimY = (player.y - 0.5) - (actor.wy + 1.8) + 0.5 * 12 * flightT * flightT;
         const len = Math.hypot(dx, aimY, dz) || 1;
         combat.enemyArrows.push({
           x: actor.wx, y: actor.wy + 1.85, z: actor.wz,
           vx: (dx / len) * spd, vy: (aimY / len) * spd, vz: (dz / len) * spd,
-          damage: 13, sourceName: `${actor.name} (Bow)`, life: 4.5,
+          damage: isVillageDefender ? 26 : 14, sourceName: `${actor.name} (Bow)`, life: 4.5,
         });
-        SoundFX.bowShoot(0.6, false);
+        SoundFX.bowShoot(0.65, false);
       }
     } else {
-      const moveSpd = actor.weapon === "sword" ? 7.4 : actor.weapon === "staff" ? 6.6 : 6.9;
-      const dmg = actor.weapon === "sword" ? 15 : actor.weapon === "staff" ? 12 : 8;
-      if (d > 2.7) {
+      const moveSpd = isVillageDefender
+        ? (actor.weapon === "sword" ? 15.2 : 14.0)
+        : (actor.weapon === "sword" ? 7.8 : actor.weapon === "staff" ? 6.8 : 7.2);
+      const dmg = isVillageDefender
+        ? (actor.weapon === "sword" ? 36 : actor.weapon === "staff" ? 32 : 28)
+        : (actor.weapon === "sword" ? 16 : actor.weapon === "staff" ? 13 : 10);
+      if (d > 2.8) {
         actor.wx += (dx / d) * moveSpd * worldDt;
         actor.wz += (dz / d) * moveSpd * worldDt;
         actor.wy = getHeight(actor.wx, actor.wz);
-        actor.walkPhase += worldDt * 9.8;
+        actor.walkPhase += worldDt * (isVillageDefender ? 15.0 : 9.8);
       } else if (actor.attackCooldown <= 0) {
-        actor.attackCooldown = actor.weapon === "fists" ? 0.95 : 1.25;
+        actor.attackCooldown = isVillageDefender ? 0.68 : (actor.weapon === "fists" ? 0.95 : 1.25);
         actor.swingAnim = 0.28;
         SoundFX.melee();
         damagePlayer(dmg, `${actor.name} (${actor.weapon})`);
@@ -6460,6 +6643,17 @@ function frame(now) {
     }
   }
 
+  // Rural Outlaw Covens (Sinister Crimson Bonfires, Tents & Syndicate Banners outside good villages!)
+  for (const cov of OUTLAW_COVENS) {
+    if (Math.hypot(camX - cov.wx, camZ - cov.wz) > 210) continue;
+    const fy = cov.wy;
+    dyn.addDisc(cov.wx, fy + 0.08, cov.wz, 3.8, 3.8, 12, [0.16, 0.08, 0.10], 0.2);
+    dyn.addPyramid(cov.wx, fy + 0.2, cov.wz, 0.65, 1.45 + Math.sin(nowSec * 11 + cov.wx) * 0.3, 5, [1.0, 0.24, 0.16], 1.7);
+    dyn.addPyramid(cov.wx - 4.2, fy, cov.wz - 3.2, 3.0, 3.6, 4, [0.22, 0.09, 0.14], 0.15);
+    dyn.addBox(cov.wx + 3.6, fy + 3.2, cov.wz - 2.4, 0.28, 6.4, 0.28, [0.26, 0.16, 0.14]);
+    dyn.addBox(cov.wx + 4.8, fy + 5.3, cov.wz - 2.4, 2.4, 1.5, 0.16, [0.92, 0.16, 0.22], 1.15);
+  }
+
   // Mirehollow Cursed Monolith — Orbiting eerie crimson/violet wisps (turns serene gold-cyan once Malvex is banished!)
   if (Math.hypot(camX - MIRE_MONOLITH.wx, camZ - MIRE_MONOLITH.wz) < 230) {
     const purified = state.completedMissions.includes("mire_demon_monolith");
@@ -6790,6 +6984,9 @@ function frame(now) {
   }
   for (const sr of VILLAGE_SHRINES) {
     projectObjectiveTag(sr.id, sr.wx, sr.wy + 6.0, sr.wz, `✦ ${sr.name} (Heal + Shield)`, "enemy-tag protectee", 95);
+  }
+  for (const cov of OUTLAW_COVENS) {
+    projectObjectiveTag(cov.id, cov.wx, cov.wy + 6.8, cov.wz, `☠ ${cov.name}`, "enemy-tag hostile", 110);
   }
   {
     const monDone = state.completedMissions.includes("mire_demon_monolith");
