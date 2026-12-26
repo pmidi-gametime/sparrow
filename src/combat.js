@@ -16,6 +16,10 @@ export function createCombatState() {
       activeTimer: 0,  // 10s when active (stays active even when firing!)
       cooldownTimer: 0,// 20s cooldown
     },
+    focus: {
+      energy: 5.0,     // Current Focus Meter seconds remaining
+      max: 5.0,        // Max Focus Meter seconds (5 / 8 / 12 / 16)
+    },
     hitMarker: {
       timer: 0,
       crit: false,

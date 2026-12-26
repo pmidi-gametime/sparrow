@@ -22,7 +22,7 @@
       "id": "focus",
       "name": "Archer's Focus (Slow-Mo & Zoom)",
       "icon": "👁️",
-      "desc": "Unlimited time slowdown and eagle-eye zoom whenever you draw your bow."
+      "desc": "Stronger time slowdown, eagle-eye zoom, and larger Focus Meter when drawing your bow (refills in 5s)."
     },
     {
       "id": "power",
@@ -141,9 +141,9 @@
       "name": "Hunter's Breath (Slow-Mo I)",
       "price": 75,
       "svgType": "focus_1",
-      "summary": "Steady your pulse while drawing to slow time and zoom in.",
-      "statsText": "0.62× Time Speed • 1.35× Draw Zoom (Unlimited)",
-      "effects": { "slowMo": 0.62, "drawZoom": 1.35 }
+      "summary": "Steady your pulse while drawing for deeper slow-mo, zoom, and an 8s Focus Meter.",
+      "statsText": "0.62× Time Speed • 1.35× Zoom • 8s Focus Meter",
+      "effects": { "slowMo": 0.62, "drawZoom": 1.35, "focusMax": 8 }
     },
     {
       "id": "focus_hawkeye",
@@ -152,9 +152,9 @@
       "name": "Hawk-Eye Focus (Slow-Mo II)",
       "price": 205,
       "svgType": "focus_2",
-      "summary": "Sharpened instincts freeze fast targets mid-stride.",
-      "statsText": "0.42× Time Speed • 1.75× Draw Zoom (Unlimited)",
-      "effects": { "slowMo": 0.42, "drawZoom": 1.75 }
+      "summary": "Sharpened instincts freeze fast targets with a 12s Focus Meter.",
+      "statsText": "0.42× Time Speed • 1.75× Zoom • 12s Focus Meter",
+      "effects": { "slowMo": 0.42, "drawZoom": 1.75, "focusMax": 12 }
     },
     {
       "id": "focus_trance",
@@ -163,9 +163,9 @@
       "name": "Still-World Trance (Slow-Mo III)",
       "price": 390,
       "svgType": "focus_3",
-      "summary": "The world crawls to a whisper while your arrow waits.",
-      "statsText": "0.24× Time Speed • 2.25× Draw Zoom (Unlimited)",
-      "effects": { "slowMo": 0.24, "drawZoom": 2.25 }
+      "summary": "The world crawls to a whisper with a massive 16s Focus Meter.",
+      "statsText": "0.24× Time Speed • 2.25× Zoom • 16s Focus Meter",
+      "effects": { "slowMo": 0.24, "drawZoom": 2.25, "focusMax": 16 }
     },
 
     {

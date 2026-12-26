@@ -203,8 +203,9 @@ export function computeBowStats(state, upgradeCatalog) {
   let drawTime = 0.92;     // seconds for full draw (-20% faster than 1.15s!)
   let spreadDeg = 3.4;     // homemade crooked arrows drift noticeably
   let swayAmp = 1.0;       // visual/aim sway multiplier
-  let slowMo = 1.0;        // 1.0 = no slow-mo
-  let drawZoom = 1.0;      // 1.0 = no draw zoom
+  let slowMo = 0.78;       // Base light slow-mo (5s Focus Meter)
+  let drawZoom = 1.15;     // Base slight draw zoom
+  let focusMax = 5.0;      // Seconds of Focus Meter: Base 5s, T1 8s, T2 12s, T3 16s
   let critMult = 2.0;
   let dropGuide = false;
 
@@ -241,8 +242,9 @@ export function computeBowStats(state, upgradeCatalog) {
     if (bestAcc.effects.dropGuide) dropGuide = true;
   }
   if (bestFocus) {
-    slowMo = bestFocus.effects.slowMo || 1.0;
-    drawZoom = bestFocus.effects.drawZoom || 1.0;
+    slowMo = bestFocus.effects.slowMo || 0.78;
+    drawZoom = bestFocus.effects.drawZoom || 1.15;
+    focusMax = bestFocus.effects.focusMax || 5.0;
   }
   if (bestPow) {
     damage += bestPow.effects.damage || 0;
@@ -276,6 +278,7 @@ export function computeBowStats(state, upgradeCatalog) {
     swayAmp,
     slowMo,
     drawZoom,
+    focusMax,
     critMult,
     dropGuide,
   };

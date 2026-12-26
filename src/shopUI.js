@@ -127,6 +127,7 @@ function visualChipsForUpgrade(u) {
   if (e.dropGuide) chips.push(`<span class="vchip acc">📐 Drop Ticks</span>`);
   if (e.critBonus) chips.push(`<span class="vchip pow">★ +${Math.round(e.critBonus * 100)}% Crit</span>`);
   if (e.slowMo) chips.push(`<span class="vchip foc">⏱ ${Math.round(e.slowMo * 100)}% Time</span>`);
+  if (e.focusMax) chips.push(`<span class="vchip foc">⚡ ${e.focusMax}s Meter</span>`);
   if (e.drawZoom) chips.push(`<span class="vchip foc">👁 ${e.drawZoom.toFixed(2)}× Zoom</span>`);
   if (e.meleeDamage) chips.push(`<span class="vchip pow">💥 +${e.meleeDamage} Melee</span>`);
   return chips.join("");
@@ -238,7 +239,7 @@ export function renderArcheryShopModal({
           ${statBarHtml("⚔ POWER", (stats.damage / 135) * 100, `${stats.damage} dmg`, "#ff7a52")}
           ${statBarHtml("💨 RANGE / SPEED", (stats.speed / 130) * 100, `${stats.speed} m/s`, "#7ae6ff")}
           ${statBarHtml("🎯 ACCURACY", ((3.6 - stats.spreadDeg) / 3.55) * 100, stats.spreadDeg <= 0.25 ? "MAX" : `${Math.round(((3.6 - stats.spreadDeg) / 3.55) * 100)}%`, "#7dffb0")}
-          ${statBarHtml("👁 SLOW-MO", stats.slowMo < 1 ? ((1 - stats.slowMo) / 0.78) * 100 : 6, stats.slowMo < 1 ? `${Math.round(stats.slowMo * 100)}% • ${stats.drawZoom.toFixed(1)}×` : "OFF", "#d49cff")}
+          ${statBarHtml("👁 SLOW-MO", ((1 - stats.slowMo) / 0.78) * 100, `${Math.round(stats.slowMo * 100)}% • ${stats.focusMax}s`, "#d49cff")}
         </div>
       </div>
 

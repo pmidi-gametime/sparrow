@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Crimson+Pro:ital,wght@0,500;0,600;0,700;1,500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=10" />
+  <link rel="stylesheet" href="styles.css?v=11" />
 </head>
 <body>
   <canvas id="glCanvas"></canvas>
@@ -179,9 +179,13 @@
       </div>
     </div>
 
-    <!-- Bow Draw Meter & Equipped Bow Pill -->
+    <!-- Bow Draw Meter, Focus Slow-Mo Meter & Equipped Bow Pill -->
     <div id="bowDrawBar" class="bow-draw-wrap">
       <div class="bow-draw-track"><div id="bowDrawFill" class="bow-draw-fill"></div></div>
+      <div id="focusMeterWrap" class="focus-meter-wrap">
+        <div class="focus-meter-track"><div id="focusMeterFill" class="focus-meter-fill" style="width:100%"></div></div>
+        <div id="focusMeterText" class="focus-meter-text">👁 FOCUS 5.0 / 5.0s</div>
+      </div>
       <div id="bowNameTag" class="bow-name-tag">Homemade Willow Bow &bull; &infin; Arrows</div>
     </div>
 
@@ -346,6 +350,6 @@
     </div>
   </div>
 
-  <script type="module" src="src/main.js?v=21"></script>
+  <script type="module" src="src/main.js?v=22"></script>
 </body>
 </html>

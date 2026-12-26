@@ -5,7 +5,7 @@ import {
   isUpgradeLocked, POINT_OF_NO_RETURN_COUNT,
   VILLAGE_SIDE_JOB_CAP, VILLAGE_HEAT_HOSTILE, isVillageHot, isVillageFastTravelUnlocked,
   hasClearedAllConduitWaves, getMissingWaveUpgrades, applyPlayerDamageWithShield,
-} from "./state.js?v=20";
+} from "./state.js?v=22";
 import {
   CONDUIT_WAVES, ETHEREAL_REALMS, ALL_15_UPGRADES, getWaveDef,
   createConduitSession, updateConduitSession, buildConduitSceneMeshes,
@@ -14,11 +14,11 @@ import {
   createDemonBossSession, updateDemonBossSession, buildDemonBossMeshes,
 } from "./demonBoss.js?v=20";
 import { loadGlbMesh } from "./glbLoader.js?v=45";
-import { renderArcheryShopModal } from "./shopUI.js?v=20";
+import { renderArcheryShopModal } from "./shopUI.js?v=22";
 import {
   createCombatState, buildBowViewmodel, addAnimalMesh, addTreeTargetMesh,
   addArrowMesh, addNpcWeaponMesh, segmentHitsSphere, makeEnemyEntity,
-} from "./combat.js?v=20";
+} from "./combat.js?v=22";
 
 const canvas = document.getElementById("glCanvas");
 canvas.tabIndex = 0;
@@ -163,6 +163,9 @@ const hitMarkerEl = document.getElementById("hitMarkerEl");
 const hitLabelEl = document.getElementById("hitLabelEl");
 const bowDrawBar = document.getElementById("bowDrawBar");
 const bowDrawFill = document.getElementById("bowDrawFill");
+const focusMeterWrap = document.getElementById("focusMeterWrap");
+const focusMeterFill = document.getElementById("focusMeterFill");
+const focusMeterText = document.getElementById("focusMeterText");
 const bowNameTag = document.getElementById("bowNameTag");
 const railBanner = document.getElementById("railBanner");
 const railStepTag = document.getElementById("railStepTag");
@@ -1727,6 +1730,9 @@ function startConduitWaveDirect(waveNum, { testMode = false, autoUpgrades = fals
   player.pitch = 0.08;
   combat.bow.drawing = false;
   combat.bow.charge = 0;
+  const ws = computeBowStats(state, UPGRADES);
+  combat.focus.max = ws.focusMax;
+  combat.focus.energy = ws.focusMax;
   hudEl.classList.remove("hidden");
   document.body.classList.add("in-conduit");
   conduitHud.classList.remove("hidden");
@@ -1813,6 +1819,9 @@ function startDemonBossBattle() {
   player.pitch = 0.16;
   combat.bow.drawing = false;
   combat.bow.charge = 0;
+  const dsStats = computeBowStats(state, UPGRADES);
+  combat.focus.max = dsStats.focusMax;
+  combat.focus.energy = dsStats.focusMax;
   hudEl.classList.remove("hidden");
   document.body.classList.add("in-demon-boss");
   conduitHud.classList.remove("hidden");
@@ -4356,7 +4365,7 @@ function renderPackTab() {
         Melee Bash: <strong>${stats.meleeDamage} dmg</strong><br>
         Arrow Speed: <strong>${stats.speed} m/s</strong> &bull; Gravity Drop: <strong>${stats.gravity.toFixed(1)}</strong><br>
         Accuracy Spread: <strong>±${stats.spreadDeg.toFixed(2)}°</strong><br>
-        Draw Slow-Mo: <strong>${stats.slowMo < 1 ? `${Math.round(stats.slowMo * 100)}% speed (${stats.drawZoom.toFixed(2)}× zoom)` : "Not Yet Purchased"}</strong>
+        Draw Slow-Mo: <strong>${Math.round(stats.slowMo * 100)}% speed (${stats.drawZoom.toFixed(2)}× zoom &bull; ${stats.focusMax}s Focus Meter)</strong>
       </div>
     </div>
     <div class="contact-card met">
@@ -4640,7 +4649,7 @@ window.addEventListener("mousemove", (e) => {
   if (isUiBlocking()) { lastMouseX = null; lastMouseY = null; return; }
   const ySign = settings.invertY ? -1 : 1, sens = settings.sensitivity;
   const bowStats = computeBowStats(state, UPGRADES);
-  const zoomSens = combat.bow.drawing && bowStats.drawZoom > 1 ? 1 / Math.sqrt(bowStats.drawZoom) : 1;
+  const zoomSens = combat.bow.drawing && combat.focus.energy > 0.01 && bowStats.drawZoom > 1 ? 1 / Math.sqrt(bowStats.drawZoom) : 1;
   const locked = document.pointerLockElement === canvas || document.pointerLockElement === document.body;
   if (locked) {
     player.yaw -= e.movementX * 0.0024 * sens * zoomSens;
@@ -5403,10 +5412,33 @@ function frame(now) {
   document.body.classList.toggle("in-demon-boss", Boolean(demonSession) && !onTitle);
   const bowStats = computeBowStats(state, UPGRADES);
 
-  // Unlimited Slow-Mo while drawing bow (once Focus upgrade is bought!)
-  const slowMoActive = !isUiBlocking() && combat.bow.drawing && bowStats.slowMo < 0.99;
+  // Slow-Mo Focus Meter: Base 5s, Tier 1 8s, Tier 2 12s, Tier 3 16s; empty -> full refills in 5s for ALL tiers!
+  if (combat.focus.max !== bowStats.focusMax) {
+    const ratio = combat.focus.max > 0 ? combat.focus.energy / combat.focus.max : 1;
+    combat.focus.max = bowStats.focusMax;
+    combat.focus.energy = Math.min(combat.focus.max, ratio * combat.focus.max);
+  }
+  if (!onTitle && !isUiBlocking()) {
+    if (combat.bow.drawing) {
+      combat.focus.energy = Math.max(0, combat.focus.energy - rawDt);
+    } else {
+      combat.focus.energy = Math.min(combat.focus.max, combat.focus.energy + (combat.focus.max / 5.0) * rawDt);
+    }
+  }
+  const slowMoActive = !isUiBlocking() && combat.bow.drawing && bowStats.slowMo < 0.99 && combat.focus.energy > 0.01;
   const timeScale = introSeq?.phase === "kill_cam" ? 0.25 : slowMoActive ? bowStats.slowMo : 1.0;
   const worldDt = rawDt * timeScale;
+
+  if (!onTitle && focusMeterWrap && focusMeterFill && focusMeterText) {
+    const fPct = combat.focus.max > 0 ? (combat.focus.energy / combat.focus.max) * 100 : 0;
+    const isDepleted = combat.bow.drawing && combat.focus.energy <= 0.01;
+    focusMeterFill.style.width = `${Math.max(0, Math.min(100, fPct)).toFixed(1)}%`;
+    focusMeterWrap.classList.toggle("active", combat.bow.drawing || combat.focus.energy < combat.focus.max - 0.02);
+    focusMeterWrap.classList.toggle("depleted", isDepleted);
+    focusMeterText.textContent = isDepleted
+      ? "👁 FOCUS DEPLETED (SLOW-MO OFF)"
+      : `👁 FOCUS ${combat.focus.energy.toFixed(1)} / ${combat.focus.max.toFixed(0)}s`;
+  }
 
   // -------------------------------------------------------------------------
   // 1) MYMA-STYLE SPACE PORTAL WARP TRANSITION (Overworld -> Ethereal Realm ONLY!)
@@ -5596,7 +5628,7 @@ function frame(now) {
 
     const zoomScope = !isUiBlocking() && keys[settings.keys.zoom];
     if (telescopeOverlay) telescopeOverlay.classList.toggle("hidden", !zoomScope);
-    const drawZoomFov = (!isUiBlocking() && combat.bow.drawing && bowStats.drawZoom > 1)
+    const drawZoomFov = (slowMoActive && bowStats.drawZoom > 1)
       ? settings.fov / (1 + (bowStats.drawZoom - 1) * combat.bow.charge)
       : settings.fov;
     const targetFov = zoomScope ? telescopeFov : drawZoomFov;
@@ -5840,7 +5872,7 @@ function frame(now) {
 
     const zoomScope = !isUiBlocking() && keys[settings.keys.zoom];
     if (telescopeOverlay) telescopeOverlay.classList.toggle("hidden", !zoomScope);
-    const drawZoomFov = (!isUiBlocking() && combat.bow.drawing && bowStats.drawZoom > 1)
+    const drawZoomFov = (slowMoActive && bowStats.drawZoom > 1)
       ? settings.fov / (1 + (bowStats.drawZoom - 1) * combat.bow.charge)
       : settings.fov;
     const targetFov = zoomScope ? telescopeFov : drawZoomFov;
@@ -6319,7 +6351,7 @@ function frame(now) {
 
   const zoomScope = !isUiBlocking() && keys[settings.keys.zoom];
   if (telescopeOverlay) telescopeOverlay.classList.toggle("hidden", !zoomScope);
-  const drawZoomFov = (!isUiBlocking() && combat.bow.drawing && bowStats.drawZoom > 1)
+  const drawZoomFov = (slowMoActive && bowStats.drawZoom > 1)
     ? settings.fov / (1 + (bowStats.drawZoom - 1) * combat.bow.charge)
     : settings.fov;
   const targetFov = zoomScope ? telescopeFov : drawZoomFov;
