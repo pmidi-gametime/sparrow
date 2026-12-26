@@ -13,7 +13,7 @@ import {
 import {
   createDemonBossSession, updateDemonBossSession, buildDemonBossMeshes,
 } from "./demonBoss.js?v=21";
-import { loadGlbMesh } from "./glbLoader.js?v=45";
+import { loadGlbMesh } from "./glbLoader.js?v=47";
 import { renderArcheryShopModal } from "./shopUI.js?v=22";
 import {
   createCombatState, buildBowViewmodel, addAnimalMesh, addTreeTargetMesh,
@@ -6479,20 +6479,47 @@ window.addEventListener("wheel", (e) => {
 }, { passive: true });
 syncSettingsUI();
 
+function pickCharacterFrame(mesh, actor, nowSec, { isMoving = false, isRunning = false, swingAnim = 0, swingDur = 0.30, isAimingBow = false } = {}) {
+  if (!mesh || !mesh.clips) return mesh;
+  const c = mesh.clips;
+  if (swingAnim > 0 && c.attack?.length) {
+    const u = Math.max(0, Math.min(0.999, 1 - swingAnim / swingDur));
+    return c.attack[Math.floor(u * c.attack.length)];
+  }
+  if (isAimingBow && c.aim?.length) {
+    return c.aim[0];
+  }
+  if (isMoving) {
+    const clip = (isRunning && c.run?.length) ? c.run : c.walk;
+    if (clip && clip.length) {
+      const ph = ((actor?.walkPhase || 0) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+      return clip[Math.floor((ph / (Math.PI * 2)) * clip.length) % clip.length];
+    }
+  }
+  if (c.idle?.length) {
+    const off = ((actor?.homeX || actor?.wx || 0) * 0.13);
+    const idx = Math.floor(((nowSec * 1.8 + off) % c.idle.length + c.idle.length) % c.idle.length);
+    return c.idle[idx];
+  }
+  return mesh;
+}
+
 // ---------------------------------------------------------------------------
 // Wanderer & AI Update Functions
 // ---------------------------------------------------------------------------
 function updateWanderer(p, dt, isFrozen) {
-  if (p.wanderR <= 0) return;
+  if (p.wanderR <= 0) { p.isMoving = false; p.isRunning = false; return; }
   if (isFrozen) {
+    p.isMoving = false; p.isRunning = false;
     const dx = player.x - p.wx, dz = player.z - p.wz;
     if (dx * dx + dz * dz > 0.01) p.yaw = Math.atan2(dx, dz);
     return;
   }
-  if (p.wait > 0) { p.wait -= dt; return; }
+  if (p.wait > 0) { p.wait -= dt; p.isMoving = false; p.isRunning = false; return; }
   const dx = p.targetX - p.wx, dz = p.targetZ - p.wz;
   const dist = Math.hypot(dx, dz);
   if (dist < 0.8) {
+    p.isMoving = false; p.isRunning = false;
     p.wait = 1.6 + Math.random() * 3.5;
     const a = Math.random() * Math.PI * 2;
     const r = Math.random() * p.wanderR;
@@ -6503,10 +6530,12 @@ function updateWanderer(p, dt, isFrozen) {
   const step = Math.min(dist, p.speed * dt);
   const nx = p.wx + (dx / dist) * step, nz = p.wz + (dz / dist) * step;
   const nextH = getHeight(nx, nz);
-  if (Math.abs(nextH - p.wy) > 2.4) { p.targetX = p.wx; p.targetZ = p.wz; p.wait = 0.8; return; }
+  if (Math.abs(nextH - p.wy) > 2.4) { p.targetX = p.wx; p.targetZ = p.wz; p.wait = 0.8; p.isMoving = false; p.isRunning = false; return; }
   p.wx = nx; p.wz = nz; p.wy = nextH;
   p.yaw = Math.atan2(dx, dz);
-  p.walkPhase += dt * 7.2;
+  p.walkPhase += dt * 5.6;
+  p.isMoving = true;
+  p.isRunning = false;
 }
 
 function updateCombatSimulation(rawDt, worldDt, nowSec) {
@@ -6811,6 +6840,10 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
   // Update Enemies & Wild Animals (affected by Slow-Mo `worldDt`!)
   for (const e of combat.entities) {
     if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - rawDt);
+    if (e.swingAnim > 0) e.swingAnim = Math.max(0, e.swingAnim - rawDt);
+    e.isMoving = false;
+    e.isRunning = false;
+    e.isAimingBow = false;
     if (e.state === "dead") {
       if (e.isWild) {
         e.respawnTimer -= worldDt;
@@ -6838,6 +6871,7 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
         e.wy = getHeight(e.wx, e.wz);
         e.yaw = Math.atan2(dx, dz);
         e.walkPhase += worldDt * 12;
+        e.isMoving = true; e.isRunning = true;
       }
       continue;
     }
@@ -6850,6 +6884,7 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
       e.wx = nx; e.wz = nz; e.wy = getHeight(nx, nz);
       e.yaw = Math.atan2(awayX, awayZ);
       e.walkPhase += worldDt * 11;
+      e.isMoving = true; e.isRunning = true;
       if (distP > 72) e.state = "idle";
       continue;
     }
@@ -6879,9 +6914,13 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
           e.wz += (dzT / distT) * (e.speed * 0.72) * worldDt;
           e.wy = getHeight(e.wx, e.wz);
           e.walkPhase += worldDt * 7.0;
+          e.isMoving = true; e.isRunning = false;
+        } else {
+          e.isAimingBow = true;
         }
         if (e.attackCooldown <= 0) {
           e.attackCooldown = 2.6;
+          e.swingAnim = 0.28;
           const spd = 34;
           const flightT = distT / spd;
           const aimY = (protectAlly.wy + 1.3) - (e.wy + 1.8) + 0.5 * 12 * flightT * flightT;
@@ -6899,8 +6938,10 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
           e.wz += (dzT / distT) * (e.speed * 0.72) * worldDt;
           e.wy = getHeight(e.wx, e.wz);
           e.walkPhase += worldDt * 8.5;
+          e.isMoving = true; e.isRunning = true;
         } else if (e.attackCooldown <= 0) {
           e.attackCooldown = 1.65;
+          e.swingAnim = 0.34;
           damageAlly(protectAlly, 9, Boolean(e.escortMissionId));
           SoundFX.melee();
         }
@@ -6929,6 +6970,7 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
       e.wy = getHeight(e.wx, e.wz);
       e.yaw = Math.atan2(dxE, dzE);
       e.walkPhase += worldDt * (wounded ? 12.0 : 8.0);
+      e.isMoving = true; e.isRunning = wounded;
       continue;
     }
 
@@ -6950,9 +6992,13 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
           e.wz += (dzP / distP) * e.speed * worldDt;
           e.wy = getHeight(e.wx, e.wz);
           e.walkPhase += worldDt * 7.5;
+          e.isMoving = true; e.isRunning = false;
+        } else {
+          e.isAimingBow = true;
         }
         if (distP <= e.attackRange && e.attackCooldown <= 0) {
           e.attackCooldown = e.isBoss ? 1.55 : 2.3;
+          e.swingAnim = 0.26;
           const spd = 40;
           const flightT = distP / spd;
           const aimY = (player.y - 0.5) - (e.wy + 1.8) + 0.5 * 12 * flightT * flightT;
@@ -6970,8 +7016,10 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
           e.wz += (dzP / distP) * e.speed * worldDt;
           e.wy = getHeight(e.wx, e.wz);
           e.walkPhase += worldDt * 9.5;
+          e.isMoving = true; e.isRunning = true;
         } else if (e.attackCooldown <= 0) {
           e.attackCooldown = 1.25;
+          e.swingAnim = 0.34;
           damagePlayer(e.damage, e.name);
         }
       }
@@ -6998,6 +7046,7 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
           e.wy = getHeight(e.wx, e.wz);
           e.yaw = Math.atan2(dx, dz);
           e.walkPhase += worldDt * 5.0;
+          e.isMoving = true; e.isRunning = false;
         }
       }
     }
@@ -7060,6 +7109,7 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
   const runNpcAnimalDefense = (actor, animal) => {
     if (actor.hitFlash > 0) actor.hitFlash = Math.max(0, actor.hitFlash - rawDt);
     if (actor.swingAnim > 0) actor.swingAnim = Math.max(0, actor.swingAnim - rawDt);
+    actor.isMoving = false; actor.isRunning = false; actor.isAimingBow = false;
     if (!animal || animal.state === "dead") return;
     const dx = animal.wx - actor.wx, dz = animal.wz - actor.wz;
     const d = Math.hypot(dx, dz) || 0.01;
@@ -7073,9 +7123,13 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
         actor.wz += (dz / d) * 10.5 * worldDt;
         actor.wy = getHeight(actor.wx, actor.wz);
         actor.walkPhase += worldDt * 11.0;
+        actor.isMoving = true; actor.isRunning = true;
+      } else {
+        actor.isAimingBow = true;
       }
       if (d <= 54 && actor.attackCooldown <= 0) {
         actor.attackCooldown = 0.95 + Math.random() * 0.3;
+        actor.swingAnim = 0.22;
         SoundFX.bowShoot(0.6, false);
         applyDamageToEntity(animal, 24, false, false, true);
       }
@@ -7087,9 +7141,10 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
         actor.wz += (dz / d) * moveSpd * worldDt;
         actor.wy = getHeight(actor.wx, actor.wz);
         actor.walkPhase += worldDt * 13.5;
+        actor.isMoving = true; actor.isRunning = true;
       } else if (actor.attackCooldown <= 0) {
         actor.attackCooldown = 0.72;
-        actor.swingAnim = 0.28;
+        actor.swingAnim = 0.30;
         SoundFX.melee();
         applyDamageToEntity(animal, dmg, false, false, true);
       }
@@ -7100,7 +7155,9 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
   const runNpcCombatBehavior = (actor, isHostileNow) => {
     if (actor.hitFlash > 0) actor.hitFlash = Math.max(0, actor.hitFlash - rawDt);
     if (actor.swingAnim > 0) actor.swingAnim = Math.max(0, actor.swingAnim - rawDt);
+    actor.isAimingBow = false;
     if (!isHostileNow || cloaked) return;
+    actor.isMoving = false; actor.isRunning = false;
 
     const isVillageDefender = actor.alignment !== "evil" && !actor.isRural;
     const dx = player.x - actor.wx, dz = player.z - actor.wz;
@@ -7118,14 +7175,19 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
         actor.wz += (dz / d) * bowChaseSpd * worldDt;
         actor.wy = getHeight(actor.wx, actor.wz);
         actor.walkPhase += worldDt * 11.0;
+        actor.isMoving = true; actor.isRunning = true;
       } else if (d < 10) {
         actor.wx -= (dx / d) * 4.8 * worldDt;
         actor.wz -= (dz / d) * 4.8 * worldDt;
         actor.wy = getHeight(actor.wx, actor.wz);
         actor.walkPhase += worldDt * 7.5;
+        actor.isMoving = true; actor.isRunning = false;
+      } else {
+        actor.isAimingBow = true;
       }
       if (d <= 62 && actor.attackCooldown <= 0) {
         actor.attackCooldown = isVillageDefender ? (0.95 + Math.random() * 0.35) : (1.9 + Math.random() * 0.5);
+        actor.swingAnim = 0.24;
         const spd = isVillageDefender ? 56 : 42;
         const flightT = d / spd;
         const aimY = (player.y - 0.5) - (actor.wy + 1.8) + 0.5 * 12 * flightT * flightT;
@@ -7149,9 +7211,10 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
         actor.wz += (dz / d) * moveSpd * worldDt;
         actor.wy = getHeight(actor.wx, actor.wz);
         actor.walkPhase += worldDt * (isVillageDefender ? 15.0 : 9.8);
+        actor.isMoving = true; actor.isRunning = true;
       } else if (actor.attackCooldown <= 0) {
         actor.attackCooldown = isVillageDefender ? 0.68 : (actor.weapon === "fists" ? 0.95 : 1.25);
-        actor.swingAnim = 0.28;
+        actor.swingAnim = 0.30;
         SoundFX.melee();
         damagePlayer(dmg, `${actor.name} (${actor.weapon})`);
       }
@@ -7185,6 +7248,7 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
   // Escort Missions Update (array)
   for (let ei = combat.escorts.length - 1; ei >= 0; ei--) {
     const esc = combat.escorts[ei];
+    esc.isMoving = false;
     const dPlayer = Math.hypot(player.x - esc.wx, player.z - esc.wz);
     const dx = esc.destX - esc.wx, dz = esc.destZ - esc.wz;
     const dDest = Math.hypot(dx, dz);
@@ -7198,6 +7262,7 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
       esc.wy = getHeight(esc.wx, esc.wz);
       esc.yaw = Math.atan2(dx, dz);
       esc.walkPhase += worldDt * 7.5;
+      esc.isMoving = true;
 
       if ((esc.wavesSpawned === 0 && dDest < 95) || (esc.wavesSpawned === 1 && dDest < 45)) {
         esc.wavesSpawned += 1;
@@ -7217,6 +7282,7 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
   // PI Tailing Missions Update (array — waits until Sparrow approaches within 44m!)
   for (let piIdx = combat.piTails.length - 1; piIdx >= 0; piIdx--) {
     const pi = combat.piTails[piIdx];
+    pi.isMoving = false;
     const dx = pi.destX - pi.wx, dz = pi.destZ - pi.wz;
     const dDest = Math.hypot(dx, dz);
     const dP = Math.hypot(player.x - pi.wx, player.z - pi.wz);
@@ -7237,6 +7303,7 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
       pi.wy = getHeight(pi.wx, pi.wz);
       pi.yaw = Math.atan2(dx, dz);
       pi.walkPhase += worldDt * 6.5;
+      pi.isMoving = true;
 
       if (!cloaked && dP < 11) {
         pi.suspicion = Math.min(100, pi.suspicion + worldDt * 34);
@@ -7520,7 +7587,12 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
         clampActorToMap(ch);
         ch.wy = getHeight(ch.wx, ch.wz);
         ch.yaw = Math.atan2(dx, dz);
-        ch.walkPhase += rawDt * (matchSpd > 16 ? 15 : 10);
+        ch.walkPhase += rawDt * (matchSpd > 16 ? 12 : 8.5);
+        ch.isMoving = true;
+        ch.isRunning = matchSpd > 15;
+      } else {
+        ch.isMoving = false;
+        ch.isRunning = false;
       }
       // Auto-reunite when walking right up to the waiting parent!
       if (Math.hypot(player.x - ch.parentWx, player.z - ch.parentWz) <= 8.5) {
@@ -8817,10 +8889,18 @@ function frame(now) {
     const isFighting = npc.provoked || (!npc.isShop && npc.alignment !== "evil" && (isTownsHostile(state) || hostileVillages.has(npc.villageKey) || isVillageHot(state, npc.villageKey)));
     if (canMove && !isFighting && !npc.defendingAnimal && !activeDuelNpc) updateWanderer(npc, worldDt, dialogueOpen && activeDialogNpc?.id === npc.id);
     if (Math.hypot(camX - npc.wx, camZ - npc.wz) < 190) {
-      const mesh = GLB_CACHE[npc.model] || GLB_CACHE.hooded_stranger || GLB_CACHE.adventurer || GLB_CACHE.farmer;
+      const baseMesh = GLB_CACHE[npc.model] || GLB_CACHE.hooded_stranger || GLB_CACHE.adventurer || GLB_CACHE.farmer;
       const halRunning = introSeq?.phase === "hal_run_in" && npc.id === "hal";
-      const runBob = halRunning ? Math.abs(Math.sin(npc.walkPhase)) * 0.22 : 0;
-      const runTilt = halRunning ? Math.sin(npc.walkPhase) * 0.10 : 0;
+      const duelAiming = Boolean(activeDuelNpc && (activeDuelNpc.turn === "npc_draw" || activeDuelNpc.turn === "npc_flight"));
+      const mesh = pickCharacterFrame(baseMesh, npc, nowSec, {
+        isMoving: halRunning || Boolean(npc.isMoving),
+        isRunning: halRunning || Boolean(npc.isRunning),
+        swingAnim: npc.swingAnim || 0,
+        swingDur: 0.30,
+        isAimingBow: duelAiming || Boolean(npc.isAimingBow),
+      });
+      const runBob = halRunning ? Math.abs(Math.sin(npc.walkPhase)) * 0.14 : 0;
+      const runTilt = halRunning ? Math.sin(npc.walkPhase) * 0.05 : 0;
       if (mesh) glbQueue.push({ mesh, mat: mat4Character(npc.wx, npc.wy + runBob, npc.wz, npc.yaw, 1, 1, 1, runTilt) });
       else dyn.addBox(npc.wx, npc.wy + 1.3 + runBob, npc.wz, 0.9, 2.5, 0.9, npc.isShop ? [0.25, 0.78, 0.45] : [0.5, 0.4, 0.3]);
       if (isFighting) {
@@ -8849,10 +8929,9 @@ function frame(now) {
   // Field Payoff Runner (3D sprinting client/courier delivering your Coin right in the wilds!)
   if (fieldPayoffSeq) {
     const rn = fieldPayoffSeq.runner;
-    const mesh = GLB_CACHE[rn.model];
-    const runBob = Math.abs(Math.sin(rn.walkPhase)) * 0.22;
-    const runTilt = Math.sin(rn.walkPhase) * 0.10;
-    if (mesh) glbQueue.push({ mesh, mat: mat4Character(rn.wx, rn.wy + runBob, rn.wz, rn.yaw, 1, 1, 1, runTilt) });
+    const mesh = pickCharacterFrame(GLB_CACHE[rn.model] || GLB_CACHE.adventurer, rn, nowSec, { isMoving: true, isRunning: true });
+    const runBob = Math.abs(Math.sin(rn.walkPhase)) * 0.14;
+    if (mesh) glbQueue.push({ mesh, mat: mat4Character(rn.wx, rn.wy + runBob, rn.wz, rn.yaw, 1, 1, 1, 0) });
     else dyn.addBox(rn.wx, rn.wy + 1.3 + runBob, rn.wz, 0.9, 2.5, 0.9, [0.35, 0.72, 0.92]);
     dyn.addPyramid(rn.wx, rn.wy + 3.4 + runBob, rn.wz, 0.42, 0.85, 4, [1.0, 0.88, 0.28], 1.7);
   }
@@ -8864,7 +8943,13 @@ function frame(now) {
       const isFighting = bg.provoked || isTownsHostile(state) || hostileVillages.has(bg.villageKey) || isVillageHot(state, bg.villageKey);
       if (canMove && !isFighting && !bg.defendingAnimal) updateWanderer(bg, worldDt, false);
       if (Math.hypot(camX - bg.wx, camZ - bg.wz) < 155) {
-        const mesh = GLB_CACHE[bg.model];
+        const mesh = pickCharacterFrame(GLB_CACHE[bg.model] || GLB_CACHE.man_long_sleeves || GLB_CACHE.farmer, bg, nowSec, {
+          isMoving: Boolean(bg.isMoving),
+          isRunning: Boolean(bg.isRunning),
+          swingAnim: bg.swingAnim || 0,
+          swingDur: 0.30,
+          isAimingBow: Boolean(bg.isAimingBow),
+        });
         if (mesh) glbQueue.push({ mesh, mat: mat4Character(bg.wx, bg.wy, bg.wz, bg.yaw, 1, 1, 1, 0) });
         if (isFighting && Math.hypot(player.x - bg.wx, player.z - bg.wz) < 55) {
           addNpcWeaponMesh(dyn, bg, nowSec);
@@ -8894,9 +8979,15 @@ function frame(now) {
         dyn.addPyramid(e.wx, e.wy + (e.height || 1.4) + 0.95 + Math.sin(nowSec * 4) * 0.22, e.wz, 0.38, 0.88, 4, col, 1.4);
       }
     } else {
-      const mesh = GLB_CACHE[e.model];
+      const mesh = pickCharacterFrame(GLB_CACHE[e.model] || GLB_CACHE.soldier, e, nowSec, {
+        isMoving: Boolean(e.isMoving),
+        isRunning: Boolean(e.isRunning),
+        swingAnim: e.swingAnim || 0,
+        swingDur: 0.34,
+        isAimingBow: Boolean(e.isAimingBow),
+      });
       const sc = e.isBoss ? 1.32 : 1.02;
-      if (mesh) glbQueue.push({ mesh, mat: mat4Character(e.wx, e.wy, e.wz, e.yaw, sc, sc, sc, Math.sin(e.walkPhase) * 0.04) });
+      if (mesh) glbQueue.push({ mesh, mat: mat4Character(e.wx, e.wy, e.wz, e.yaw, sc, sc, sc, 0) });
       else dyn.addBox(e.wx, e.wy + 1.3, e.wz, 0.9, 2.5, 0.9, [0.75, 0.2, 0.2], e.hitFlash > 0 ? 0.8 : 0);
       // Boss golden crown beacon or enemy alert diamond
       if (e.isBoss) dyn.addPyramid(e.wx, e.wy + 3.9 + Math.sin(nowSec * 4) * 0.25, e.wz, 0.52, 1.0, 4, [1.0, 0.84, 0.22], 1.4);
@@ -8995,8 +9086,11 @@ function frame(now) {
       if ((state.rescuedChildren || []).includes(ch.id)) continue;
       const isFollowing = state.activeLostChild === ch.id;
       if (Math.hypot(camX - ch.wx, camZ - ch.wz) < 160) {
-        const mesh = GLB_CACHE[ch.model];
-        const hop = isFollowing ? Math.abs(Math.sin(ch.walkPhase)) * 0.16 : Math.abs(Math.sin(nowSec * 3.5)) * 0.18;
+        const mesh = pickCharacterFrame(GLB_CACHE[ch.model] || GLB_CACHE.adventurer, ch, nowSec, {
+          isMoving: isFollowing && Boolean(ch.isMoving),
+          isRunning: isFollowing && Boolean(ch.isRunning),
+        });
+        const hop = !isFollowing ? Math.abs(Math.sin(nowSec * 3.5)) * 0.14 : 0;
         if (mesh) glbQueue.push({ mesh, mat: mat4Character(ch.wx, ch.wy + hop, ch.wz, ch.yaw, 0.64, 0.64, 0.64, 0) });
         else dyn.addBox(ch.wx, ch.wy + 0.9 + hop, ch.wz, 0.6, 1.6, 0.6, [0.42, 0.86, 1.0], 0.3);
         if (!isFollowing) {
@@ -9025,7 +9119,7 @@ function frame(now) {
 
   // Protected Allies (for 'protect' missions — green shield beacon & 3D character!)
   for (const prot of combat.protectees) {
-    const mesh = GLB_CACHE[prot.model];
+    const mesh = pickCharacterFrame(GLB_CACHE[prot.model], prot, nowSec, { isMoving: false });
     if (mesh) glbQueue.push({ mesh, mat: mat4Character(prot.wx, prot.wy, prot.wz, Math.atan2(player.x - prot.wx, player.z - prot.wz), 1, 1, 1, 0) });
     else dyn.addBox(prot.wx, prot.wy + 1.3, prot.wz, 0.9, 2.5, 0.9, [0.28, 0.86, 0.52], prot.hitFlash > 0 ? 0.9 : 0.25);
     dyn.addPyramid(prot.wx, prot.wy + 3.4 + Math.sin(nowSec * 4) * 0.2, prot.wz, 0.38, 0.85, 4, [0.30, 0.96, 0.56], 1.35);
@@ -9033,7 +9127,7 @@ function frame(now) {
 
   // Escort Allies (+ Destination Cyan Pillars), PI Suspects, Raider Scout Camps, Delivery Crates & Missing Persons
   for (const esc of combat.escorts) {
-    const mesh = GLB_CACHE[esc.model];
+    const mesh = pickCharacterFrame(GLB_CACHE[esc.model], esc, nowSec, { isMoving: Boolean(esc.isMoving) });
     if (mesh) glbQueue.push({ mesh, mat: mat4Character(esc.wx, esc.wy, esc.wz, esc.yaw, 1, 1, 1, 0) });
     else dyn.addBox(esc.wx, esc.wy + 1.3, esc.wz, 0.9, 2.5, 0.9, [0.25, 0.72, 0.88], 0.2);
     dyn.addPyramid(esc.wx, esc.wy + 3.4 + Math.sin(nowSec * 3.5) * 0.2, esc.wz, 0.36, 0.8, 4, [0.35, 0.95, 1.0], 1.3);
@@ -9043,7 +9137,7 @@ function frame(now) {
     dyn.addBox(esc.destX, dy + 5.0, esc.destZ, 0.35, 10.0, 0.35, [0.35, 0.95, 1.0], 1.2);
   }
   for (const pi of combat.piTails) {
-    const mesh = GLB_CACHE[pi.model];
+    const mesh = pickCharacterFrame(GLB_CACHE[pi.model], pi, nowSec, { isMoving: Boolean(pi.isMoving) });
     if (mesh) glbQueue.push({ mesh, mat: mat4Character(pi.wx, pi.wy, pi.wz, pi.yaw, 1, 1, 1, 0) });
     else dyn.addBox(pi.wx, pi.wy + 1.3, pi.wz, 0.9, 2.5, 0.9, [0.32, 0.24, 0.44], 0.2);
     dyn.addPyramid(pi.wx, pi.wy + 3.5 + Math.sin(nowSec * 3.5) * 0.2, pi.wz, 0.36, 0.8, 4, [1.0, 0.84, 0.24], 1.35);
