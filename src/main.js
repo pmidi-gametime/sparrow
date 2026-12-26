@@ -929,6 +929,36 @@ class MeshBuilder {
       }
     }
   }
+  addCylinder(cx, baseY, cz, rBot, rTop, height, sides, color, emissive = 0, rotY = 0) {
+    const topY = baseY + height;
+    const cTop = [cx, topY, cz], cBot = [cx, baseY, cz];
+    for (let i = 0; i < sides; i++) {
+      const a0 = rotY + (i / sides) * Math.PI * 2;
+      const a1 = rotY + ((i + 1) / sides) * Math.PI * 2;
+      const ca0 = Math.cos(a0), sa0 = Math.sin(a0), ca1 = Math.cos(a1), sa1 = Math.sin(a1);
+      const b0 = [cx + ca0 * rBot, baseY, cz + sa0 * rBot];
+      const b1 = [cx + ca1 * rBot, baseY, cz + sa1 * rBot];
+      const t0 = [cx + ca0 * rTop, topY, cz + sa0 * rTop];
+      const t1 = [cx + ca1 * rTop, topY, cz + sa1 * rTop];
+      this.pushTri(b0, t0, t1, color, emissive);
+      this.pushTri(b0, t1, b1, color, emissive);
+      if (rTop > 0.001) this.pushTri(cTop, t1, t0, color, emissive, [0, 1, 0]);
+      if (rBot > 0.001) this.pushTri(cBot, b0, b1, color, emissive, [0, -1, 0]);
+    }
+  }
+  addOctahedron(cx, cy, cz, rx, ry, rz, color, emissive = 0, rotY = 0) {
+    const top = [cx, cy + ry, cz], bot = [cx, cy - ry, cz];
+    const ring = [];
+    for (let i = 0; i < 4; i++) {
+      const a = rotY + (i / 4) * Math.PI * 2;
+      ring.push([cx + Math.cos(a) * rx, cy, cz + Math.sin(a) * rz]);
+    }
+    for (let i = 0; i < 4; i++) {
+      const p0 = ring[i], p1 = ring[(i + 1) % 4];
+      this.pushTri(p0, top, p1, color, emissive);
+      this.pushTri(p1, bot, p0, color, emissive);
+    }
+  }
   upload() {
     const make = (arr) => {
       const b = gl.createBuffer();
@@ -945,13 +975,44 @@ class MeshBuilder {
 // ---------------------------------------------------------------------------
 function addMangroveTree(mb, x, y, z, s) {
   const bark = [0.24, 0.17, 0.12];
-  for (let r = 0; r < 4; r++) {
-    const a = (r / 4) * Math.PI * 2 + x * 0.1;
-    mb.addBox(x + Math.cos(a) * 1.4 * s, y + 1.4 * s, z + Math.sin(a) * 1.4 * s, 0.4 * s, 3.0 * s, 0.4 * s, bark, 0, a);
+  for (let r = 0; r < 5; r++) {
+    const a = (r / 5) * Math.PI * 2 + x * 0.1;
+    mb.addCylinder(x + Math.cos(a) * 1.15 * s, y, z + Math.sin(a) * 1.15 * s, 0.24 * s, 0.16 * s, 2.6 * s, 5, bark, 0, a);
+    mb.addBox(x + Math.cos(a) * 0.65 * s, y + 2.2 * s, z + Math.sin(a) * 0.65 * s, 0.28 * s, 0.28 * s, 1.1 * s, bark, 0, a);
   }
-  mb.addBox(x, y + 3.4 * s, z, 0.85 * s, 2.8 * s, 0.85 * s, bark);
-  mb.addPyramid(x, y + 4.2 * s, z, 3.4 * s, 3.2 * s, 7, [0.14, 0.34, 0.20]);
-  mb.addBox(x + 0.8 * s, y + 1.2 * s, z + 0.5 * s, 0.35 * s, 0.35 * s, 0.35 * s, [0.25, 0.92, 0.88], 0.85);
+  mb.addCylinder(x, y + 1.8 * s, z, 0.56 * s, 0.36 * s, 3.0 * s, 6, bark);
+  mb.addPyramid(x, y + 4.0 * s, z, 3.6 * s, 2.4 * s, 8, [0.13, 0.33, 0.19]);
+  mb.addPyramid(x + 0.35 * s, y + 5.1 * s, z - 0.25 * s, 2.5 * s, 2.2 * s, 7, [0.18, 0.42, 0.24]);
+  mb.addOctahedron(x + 0.9 * s, y + 1.3 * s, z + 0.5 * s, 0.24 * s, 0.24 * s, 0.24 * s, [0.25, 0.94, 0.88], 0.95);
+}
+
+// Sculpted multi-tiered pine tree (tapered hexagonal trunk + 3 overlapping conical bough layers!)
+function addDetailedPineTree(mb, wx, wy, wz, s, trunkCol, leafCol, snowTop = false) {
+  mb.addCylinder(wx, wy - 0.2, wz, 0.40 * s, 0.22 * s, 3.1 * s, 6, trunkCol);
+  const darkLeaf = [leafCol[0] * 0.88, leafCol[1] * 0.90, leafCol[2] * 0.88];
+  const liteLeaf = [Math.min(1, leafCol[0] * 1.10), Math.min(1, leafCol[1] * 1.09), Math.min(1, leafCol[2] * 1.06)];
+  mb.addPyramid(wx, wy + 2.0 * s, wz, 2.65 * s, 2.8 * s, 8, darkLeaf);
+  mb.addPyramid(wx, wy + 3.6 * s, wz, 2.05 * s, 2.6 * s, 8, leafCol);
+  mb.addPyramid(wx, wy + 5.1 * s, wz, 1.35 * s, 2.3 * s, 7, snowTop ? [0.84, 0.91, 0.97] : liteLeaf);
+}
+
+// Sculpted curved desert palm tree with arched 6-frond radial palm crown!
+function addDetailedPalmTree(mb, wx, wy, wz, s, seed = 0) {
+  const leanA = seed * 6.28;
+  const lx = Math.cos(leanA) * 0.45 * s, lz = Math.sin(leanA) * 0.45 * s;
+  const trunk1 = [0.50, 0.35, 0.20], trunk2 = [0.44, 0.30, 0.17];
+  mb.addCylinder(wx, wy - 0.15, wz, 0.36 * s, 0.28 * s, 2.0 * s, 6, trunk1);
+  mb.addCylinder(wx + lx * 0.45, wy + 1.8 * s, wz + lz * 0.45, 0.28 * s, 0.22 * s, 2.0 * s, 6, trunk2);
+  mb.addCylinder(wx + lx, wy + 3.7 * s, wz + lz, 0.22 * s, 0.16 * s, 1.8 * s, 6, trunk1);
+  const topX = wx + lx * 1.2, topY = wy + 5.45 * s, topZ = wz + lz * 1.2;
+  mb.addSphere(topX, topY - 0.15 * s, topZ, 0.36 * s, 0.28 * s, 0.36 * s, [0.34, 0.24, 0.14]); // coconuts
+  for (let f = 0; f < 6; f++) {
+    const a = leanA + (f / 6) * Math.PI * 2;
+    const cf = Math.cos(a), sf = Math.sin(a);
+    const frondCol = f % 2 === 0 ? [0.22, 0.52, 0.21] : [0.28, 0.58, 0.24];
+    mb.addBox(topX + cf * 1.15 * s, topY + 0.18 * s, topZ + sf * 1.15 * s, 2.1 * s, 0.10 * s, 0.62 * s, frondCol, 0, -a);
+    mb.addBox(topX + cf * 2.35 * s, topY - 0.32 * s, topZ + sf * 2.35 * s, 1.45 * s, 0.08 * s, 0.46 * s, [0.19, 0.45, 0.18], 0, -a);
+  }
 }
 
 function buildWorldMesh() {
@@ -1040,40 +1101,68 @@ function buildWorldMesh() {
       lbox(ax, 3.08, 1.46, 0.14, 0.20, 0.10, fCol, 0.35);                             // bright feathers
     }
 
-    // Two overflowing wooden arrow quiver barrels standing beside the front corners!
+    // Two overflowing round wooden stave quiver barrels standing beside the front corners!
     for (const bx of [-2.35, 2.35]) {
-      lbox(bx, 0.58, 1.25, 0.76, 1.15, 0.76, [0.40, 0.25, 0.14]);
-      lbox(bx, 0.82, 1.25, 0.80, 0.10, 0.80, [0.32, 0.34, 0.38]); // iron hoop
-      lbox(bx, 0.32, 1.25, 0.80, 0.10, 0.80, [0.32, 0.34, 0.38]);
+      const [bwx, bwy, bwz] = lpt(bx, 0, 1.25);
+      mb.addCylinder(bwx, bwy, bwz, 0.40, 0.44, 0.60, 10, [0.42, 0.26, 0.14]);
+      mb.addCylinder(bwx, bwy + 0.58, bwz, 0.44, 0.40, 0.58, 10, [0.39, 0.24, 0.13]);
+      mb.addCylinder(bwx, bwy + 0.26, bwz, 0.44, 0.44, 0.09, 10, [0.30, 0.32, 0.36]);
+      mb.addCylinder(bwx, bwy + 0.84, bwz, 0.44, 0.44, 0.09, 10, [0.30, 0.32, 0.36]);
       for (let k = 0; k < 5; k++) {
-        const ox = ((k % 3) - 1) * 0.18, oz = (Math.floor(k / 3) - 0.5) * 0.18;
-        lbox(bx + ox, 1.42, 1.25 + oz, 0.045, 0.78, 0.045, [0.82, 0.68, 0.42]);
-        lbox(bx + ox, 1.78, 1.25 + oz, 0.14, 0.18, 0.12, fletchPalette[k % fletchPalette.length], 0.35);
+        const ox = ((k % 3) - 1) * 0.16, oz = (Math.floor(k / 3) - 0.5) * 0.16;
+        lbox(bx + ox, 1.44, 1.25 + oz, 0.045, 0.82, 0.045, [0.82, 0.68, 0.42]);
+        lbox(bx + ox, 1.82, 1.25 + oz, 0.14, 0.18, 0.12, fletchPalette[k % fletchPalette.length], 0.35);
       }
     }
 
-    // Back-wall wooden bow rack inside the hut + glowing counter lantern!
+    // Back-wall wooden bow rack inside the hut + sculpted wrought-iron glowing lanterns!
     lbox(0, 1.95, -0.95, 3.6, 0.14, 0.16, [0.36, 0.22, 0.12]);
     lbox(0, 1.35, -0.95, 3.6, 0.14, 0.16, [0.36, 0.22, 0.12]);
-    lbox(-1.65, 2.72, 1.60, 0.28, 0.42, 0.28, [1.0, 0.78, 0.28], 1.35); // glowing shop lantern
-    lbox( 1.65, 2.72, 1.60, 0.28, 0.42, 0.28, [1.0, 0.78, 0.28], 1.35); // glowing shop lantern
+    for (const lx of [-1.65, 1.65]) {
+      const [lwx, lwy, lwz] = lpt(lx, 2.52, 1.60);
+      mb.addCylinder(lwx, lwy, lwz, 0.15, 0.18, 0.38, 6, [1.0, 0.80, 0.30], 1.45);
+      mb.addPyramid(lwx, lwy + 0.38, lwz, 0.24, 0.18, 6, [0.22, 0.20, 0.24]);
+      mb.addCylinder(lwx, lwy - 0.06, lwz, 0.19, 0.19, 0.06, 6, [0.22, 0.20, 0.24]);
+    }
 
-    // Painted Archery Bullseye Target Sign mounted beside every shop hut (with stuck arrows!)
+    // Round Woven-Straw Archery Bullseye Target mounted on a 3-legged wooden easel beside every shop hut!
     const tx = 3.15, tz = 0.65;
-    lbox(tx, 1.15, tz, 0.22, 2.3, 0.22, [0.40, 0.26, 0.14]);
-    lbox(tx, 1.95, tz + 0.12, 1.55, 1.55, 0.22, [0.92, 0.84, 0.62]);
-    lbox(tx, 1.95, tz + 0.25, 1.00, 1.00, 0.06, [0.88, 0.22, 0.18], 0.15);
-    lbox(tx, 1.95, tz + 0.29, 0.42, 0.42, 0.06, [1.0, 0.86, 0.24], 0.35);
-    lbox(tx + 0.06, 1.98, tz + 0.66, 0.05, 0.05, 0.75, [0.85, 0.72, 0.46]);           // stuck bullseye arrow
-    lbox(tx + 0.06, 1.98, tz + 1.02, 0.14, 0.14, 0.14, [0.95, 0.28, 0.24], 0.4);      // red fletching
+    lbox(tx - 0.46, 1.05, tz - 0.06, 0.13, 2.25, 0.13, [0.40, 0.26, 0.14], 0, 0.08);
+    lbox(tx + 0.46, 1.05, tz - 0.06, 0.13, 2.25, 0.13, [0.40, 0.26, 0.14], 0, -0.08);
+    lbox(tx, 1.02, tz - 0.62, 0.13, 2.10, 0.13, [0.34, 0.22, 0.12]);
+    lbox(tx, 1.24, tz + 0.04, 1.25, 0.12, 0.14, [0.42, 0.28, 0.15]);
+    const [twx, twy, twz] = lpt(tx, 1.98, tz + 0.18);
+    mb.addSphere(twx, twy, twz, 0.84, 0.84, 0.20, [0.88, 0.78, 0.50]);
+    const [r1x, r1y, r1z] = lpt(tx, 1.98, tz + 0.29);
+    mb.addSphere(r1x, r1y, r1z, 0.64, 0.64, 0.08, [0.95, 0.94, 0.90], 0.10);
+    const [r2x, r2y, r2z] = lpt(tx, 1.98, tz + 0.34);
+    mb.addSphere(r2x, r2y, r2z, 0.44, 0.44, 0.08, [0.88, 0.20, 0.18], 0.18);
+    const [r3x, r3y, r3z] = lpt(tx, 1.98, tz + 0.38);
+    mb.addSphere(r3x, r3y, r3z, 0.20, 0.20, 0.08, [1.0, 0.86, 0.24], 0.42);
+    lbox(tx + 0.06, 2.00, tz + 0.72, 0.045, 0.045, 0.78, [0.85, 0.72, 0.46]);
+    lbox(tx + 0.06, 2.00, tz + 1.08, 0.14, 0.14, 0.14, [0.95, 0.28, 0.24], 0.4);
   }
 
-  // Mirehollow Boardwalk (Monolith is rendered dynamically in frame() so it shifts Red -> Cyan after boss defeat!)
+  // Mirehollow Boardwalk: Timber pilings, plank deck, side railing posts & warm bog lanterns!
+  let bwStep = 0;
   for (let bx = 64; bx <= 116; bx += 3) {
     const bz = -20 + Math.sin(bx * 0.12) * 6;
     const [wx, wz] = toWorld(bx, bz);
-    const bY = getHeight(wx, wz) + 0.18;
-    mb.addBox(wx, bY, wz, 7.2, 0.32, 4.4, [0.45, 0.31, 0.19]);
+    const bY = getHeight(wx, wz) + 0.22;
+    mb.addBox(wx, bY, wz, 7.2, 0.32, 4.4, [0.46, 0.32, 0.19]);
+    mb.addBox(wx, bY - 0.18, wz - 1.95, 7.2, 0.24, 0.28, [0.34, 0.23, 0.14]);
+    mb.addBox(wx, bY - 0.18, wz + 1.95, 7.2, 0.24, 0.28, [0.34, 0.23, 0.14]);
+    // Submerged corner pilings & handrail posts
+    for (const side of [-1, 1]) {
+      mb.addCylinder(wx, bY - 2.6, wz + side * 2.05, 0.22, 0.18, 3.9, 6, [0.32, 0.21, 0.13]);
+      mb.addBox(wx, bY + 1.12, wz + side * 2.05, 7.2, 0.12, 0.12, [0.42, 0.29, 0.17]);
+    }
+    if (bwStep % 3 === 0) {
+      const lSide = bwStep % 6 === 0 ? 1 : -1;
+      mb.addCylinder(wx, bY + 0.15, wz + lSide * 2.15, 0.13, 0.10, 3.0, 6, [0.26, 0.19, 0.13]);
+      mb.addOctahedron(wx, bY + 3.25, wz + lSide * 2.15, 0.24, 0.32, 0.24, [1.0, 0.78, 0.30], 1.4);
+    }
+    bwStep++;
   }
 
   for (let i = 0; i < 64; i++) {
@@ -1085,25 +1174,51 @@ function buildWorldMesh() {
     addMangroveTree(mb, wx, getHeight(wx, wz) - 0.15, wz, 1.1 + hash2(i, 91) * 0.7);
   }
 
-  // Great Conduit Stonehenge Crater
+  // Great Conduit Stonehenge Crater: Carved stepped monoliths, beveled trilithons & inlaid circular ritual dais!
   const craterFloorY = getHeight(0, 0), hengeR = 23;
+  // 3-tier octagonal stepped ritual stone floor + 8 glowing radial rune conduits!
+  mb.addCylinder(0, craterFloorY - 0.3, 0, 12.2, 11.4, 0.65, 16, [0.22, 0.25, 0.31]);
+  mb.addCylinder(0, craterFloorY + 0.35, 0, 8.8, 8.2, 0.45, 16, [0.27, 0.30, 0.37]);
+  for (let r = 0; r < 8; r++) {
+    const ra = (r / 8) * Math.PI * 2;
+    mb.addBox(Math.cos(ra) * 15.2, craterFloorY + 0.14, Math.sin(ra) * 15.2, 11.5, 0.12, 0.38, [0.26, 0.88, 1.0], 0.75, -ra);
+  }
   for (let i = 0; i < 10; i++) {
     const a = (i / 10) * Math.PI * 2, sx = Math.cos(a) * hengeR, sz = Math.sin(a) * hengeR, sy = getHeight(sx, sz);
-    const hStone = i === 3 ? 6.2 : 8.5;
-    mb.addBox(sx, sy + hStone * 0.5 - 0.3, sz, 2.8, hStone, 1.8, [0.26, 0.28, 0.33], 0, a + (i === 3 ? 0.22 : 0));
-    mb.addBox(sx * 0.93, sy + hStone * 0.52, sz * 0.93, 0.8, 2.0, 0.8, [0.28, 0.88, 1.0], 0.85, a);
+    const hStone = i === 3 ? 6.6 : 9.0;
+    const rot = a + (i === 3 ? 0.18 : 0);
+    // Stepped stone plinth + tapered hexagonal carved megalith + overhanging stone cap
+    mb.addCylinder(sx, sy - 0.4, sz, 2.5, 2.1, 1.1, 6, [0.22, 0.24, 0.29], 0, rot);
+    mb.addCylinder(sx, sy + 0.65, sz, 1.85, 1.38, hStone - 1.1, 6, [0.28, 0.31, 0.37], 0, rot);
+    mb.addCylinder(sx, sy + hStone - 0.55, sz, 1.48, 1.72, 0.55, 6, [0.33, 0.36, 0.42], 0, rot);
+    // Glowing cyan rune channel carved down the inner face of every monolith!
+    mb.addBox(sx * 0.925, sy + hStone * 0.52, sz * 0.925, 0.36, hStone * 0.44, 0.46, [0.28, 0.92, 1.0], 1.05, a);
+    mb.addOctahedron(sx * 0.91, sy + hStone * 0.72, sz * 0.91, 0.32, 0.52, 0.32, [0.55, 0.98, 1.0], 1.35, a);
     if (i === 0 || i === 4 || i === 8) {
       const aN = ((i + 1) / 10) * Math.PI * 2;
-      mb.addBox((sx + Math.cos(aN) * hengeR) * 0.5, sy + 8.6, (sz + Math.sin(aN) * hengeR) * 0.5, 2.2, 1.4, 15.5, [0.31, 0.33, 0.38], 0, (a + aN) * 0.5);
+      const midX = (sx + Math.cos(aN) * hengeR) * 0.5;
+      const midZ = (sz + Math.sin(aN) * hengeR) * 0.5;
+      const midA = (a + aN) * 0.5;
+      mb.addBox(midX, sy + 9.25, midZ, 2.4, 1.35, 15.8, [0.30, 0.33, 0.40], 0, midA);
+      mb.addBox(midX, sy + 10.05, midZ, 2.8, 0.42, 16.4, [0.36, 0.39, 0.46], 0, midA);
+      mb.addBox(midX * 0.97, sy + 9.25, midZ * 0.97, 0.32, 0.36, 12.2, [0.30, 0.90, 1.0], 0.95, midA);
     }
   }
-  mb.addBox(0, craterFloorY + 0.9, 0, 4.5, 1.8, 4.5, [0.26, 0.28, 0.33], 0, 0.3);
-  mb.addBox(0, craterFloorY + 2.1, 0, 1.8, 1.0, 1.8, [0.42, 0.82, 1.0], 0.95, 0.3);
+  // Ornate central Conduit Altar beneath the Portal
+  mb.addCylinder(0, craterFloorY + 0.75, 0, 3.2, 2.5, 1.2, 8, [0.26, 0.29, 0.36], 0, 0.3);
+  mb.addCylinder(0, craterFloorY + 1.95, 0, 1.6, 1.2, 0.55, 8, [0.36, 0.88, 1.0], 1.05, 0.3);
 
+  // Ancient Verdant Canopy Mother-Tree (fluted root buttresses + layered emerald canopy!)
   const [canX, canZ] = toWorld(118, 108);
   const canY = getHeight(canX, canZ);
-  mb.addBox(canX, canY + 7, canZ, 5.5, 14, 5.5, [0.34, 0.20, 0.12]);
-  mb.addPyramid(canX, canY + 12, canZ, 12, 11, 7, [0.16, 0.44, 0.22]);
+  mb.addCylinder(canX, canY - 0.5, canZ, 4.2, 2.6, 14.5, 8, [0.32, 0.19, 0.11]);
+  for (let r = 0; r < 6; r++) {
+    const a = (r / 6) * Math.PI * 2;
+    mb.addCylinder(canX + Math.cos(a) * 3.4, canY - 0.5, canZ + Math.sin(a) * 3.4, 1.4, 0.5, 4.8, 6, [0.28, 0.17, 0.10], 0, a);
+  }
+  mb.addPyramid(canX, canY + 11.2, canZ, 13.5, 8.2, 9, [0.13, 0.38, 0.19]);
+  mb.addPyramid(canX, canY + 15.8, canZ, 9.8, 7.6, 8, [0.17, 0.46, 0.23]);
+  mb.addPyramid(canX, canY + 20.2, canZ, 5.8, 6.2, 7, [0.22, 0.54, 0.27]);
 
   // Groves across all biomes + dense Deep Woods ring around Sparrow's starting glade (58, 100)
   const canopyGroves = [[60, 44], [84, 52], [112, 42], [136, 56], [70, 82], [96, 74], [122, 82], [140, 106], [78, 118], [104, 128], [132, 134], [54, 102]];
@@ -1117,8 +1232,7 @@ function buildWorldMesh() {
     const wy = getHeight(wx, wz);
     const s = 0.60 + Math.pow(hash2(i, 41), 1.35) * 2.0;
     const tint = (hash2(i, 61) - 0.5) * 0.08;
-    mb.addBox(wx, wy + 1.45 * s, wz, 0.68 * s, 2.9 * s, 0.68 * s, [0.27 + tint * 0.3, 0.17, 0.10]);
-    mb.addPyramid(wx, wy + 2.5 * s, wz, 2.6 * s, 4.9 * s, 6, [0.13 + tint * 0.5, 0.37 + tint, 0.18 + tint * 0.3]);
+    addDetailedPineTree(mb, wx, wy, wz, s, [0.27 + tint * 0.3, 0.17, 0.10], [0.13 + tint * 0.5, 0.37 + tint, 0.18 + tint * 0.3]);
   }
   // Extra lush forest ring encircling the Deep Woods Boar Glade (58, 100)
   for (let i = 0; i < 42; i++) {
@@ -1128,8 +1242,7 @@ function buildWorldMesh() {
     const [wx, wz] = toWorld(dx, dz);
     const wy = getHeight(wx, wz);
     const s = 1.15 + hash2(i, 331) * 1.35;
-    mb.addBox(wx, wy + 1.5 * s, wz, 0.72 * s, 3.0 * s, 0.72 * s, [0.26, 0.16, 0.09]);
-    mb.addPyramid(wx, wy + 2.6 * s, wz, 2.7 * s, 5.2 * s, 6, [0.13, 0.36, 0.17]);
+    addDetailedPineTree(mb, wx, wy, wz, s, [0.26, 0.16, 0.09], [0.13, 0.36, 0.17]);
   }
   const plainsCopses = [[-16, 62], [22, 68], [-28, 108], [26, 106], [42, 34], [-48, 72], [44, 96], [-18, 42], [-66, 98], [-58, 48], [32, 132], [-24, 134], [48, 12], [-44, 124]];
   for (let i = 0; i < 520; i++) {
@@ -1144,8 +1257,7 @@ function buildWorldMesh() {
     if (wy > 28) continue;
     const s = 0.55 + Math.pow(hash2(i, 53), 1.3) * 1.75;
     const tint = (hash2(i, 67) - 0.5) * 0.08;
-    mb.addBox(wx, wy + 1.3 * s, wz, 0.62 * s, 2.6 * s, 0.62 * s, [0.30, 0.19, 0.11]);
-    mb.addPyramid(wx, wy + 2.3 * s, wz, 2.3 * s, 4.5 * s, 6, [0.16 + tint * 0.4, 0.39 + tint, 0.18]);
+    addDetailedPineTree(mb, wx, wy, wz, s, [0.30, 0.19, 0.11], [0.16 + tint * 0.4, 0.39 + tint, 0.18]);
   }
   for (let i = 0; i < 240; i++) {
     const dx = -52 + hash2(i, 131) * 104, dz = -140 + hash2(i, 137) * 86;
@@ -1154,9 +1266,7 @@ function buildWorldMesh() {
     const wy = getHeight(wx, wz);
     if (wy < 9 || wy > 38) continue;
     const s = 0.65 + hash2(i, 149) * 1.5;
-    mb.addBox(wx, wy + 1.3 * s, wz, 0.58 * s, 2.6 * s, 0.58 * s, [0.24, 0.18, 0.14]);
-    mb.addPyramid(wx, wy + 2.2 * s, wz, 2.1 * s, 4.0 * s, 6, [0.14, 0.30, 0.24]);
-    mb.addPyramid(wx, wy + 3.8 * s, wz, 1.4 * s, 2.8 * s, 6, [0.76, 0.84, 0.90]);
+    addDetailedPineTree(mb, wx, wy, wz, s, [0.24, 0.18, 0.14], [0.14, 0.30, 0.24], true);
   }
   for (let i = 0; i < 80; i++) {
     const a = (i / 80) * Math.PI * 2 + 0.2;
@@ -1167,51 +1277,87 @@ function buildWorldMesh() {
     const wy = getHeight(wx, wz);
     if (wy < 0.8 || wy > 24) continue;
     const s = 0.85 + hash2(i, 163) * 1.05;
-    mb.addBox(wx, wy + 2.6 * s, wz, 0.45 * s, 5.2 * s, 0.45 * s, [0.48, 0.34, 0.20]);
-    mb.addPyramid(wx, wy + 4.8 * s, wz, 2.8 * s, 1.6 * s, 7, [0.24, 0.48, 0.20]);
+    addDetailedPalmTree(mb, wx, wy, wz, s, hash2(i, 173));
   }
 
-  // ---- NEW DESERT LANDMARKS, MONUMENTS, OASES & SCENIC SANDSTONE FORMATIONS ----
-  // 1. Sunken Sun-Spire Ruins (Far-West Monument at -132, -54): 3-tier Stepped Pyramid + Colonnade + Golden Sun-Obelisk!
+  // ---- DETAILED DESERT LANDMARKS, MONUMENTS, OASES & SCENIC SANDSTONE FORMATIONS ----
+  // 1. Sunken Sun-Spire Ruins (-132, -54): Intricate Stepped Sandstone Temple, Grand Staircase, Fluted Colonnade & Solar Apex!
   {
     const [px, pz] = toWorld(-132, -54);
     const py = getHeight(px, pz);
-    const sand1 = [0.80, 0.56, 0.32], sand2 = [0.85, 0.63, 0.37], sand3 = [0.90, 0.70, 0.42];
-    mb.addBox(px, py + 2.4, pz, 26.0, 4.8, 26.0, sand1);
-    mb.addBox(px, py + 6.4, pz, 18.5, 3.6, 18.5, sand2);
-    mb.addBox(px, py + 9.8, pz, 11.5, 3.2, 11.5, sand3);
-    mb.addPyramid(px, py + 11.4, pz, 7.6, 11.5, 4, [0.92, 0.74, 0.38], 0.14);
-    mb.addBox(px, py + 24.4, pz, 1.9, 4.2, 1.9, [1.0, 0.88, 0.34], 1.25, 0.78); // Glowing Sun-Crystal Obelisk!
-    // Ceremonial East Approach Colonnade Pillars (some weathered & broken!)
+    const sand1 = [0.78, 0.54, 0.30], sand2 = [0.85, 0.62, 0.36], sand3 = [0.92, 0.72, 0.44], trim = [0.66, 0.42, 0.22];
+    // 3 stepped temple tiers with carved overhanging cornice ledges & corner buttresses!
+    mb.addBox(px, py + 2.2, pz, 26.5, 4.6, 26.5, sand1);
+    mb.addBox(px, py + 4.55, pz, 27.6, 0.55, 27.6, trim);
+    mb.addBox(px, py + 6.4, pz, 19.0, 3.6, 19.0, sand2);
+    mb.addBox(px, py + 8.30, pz, 20.0, 0.48, 20.0, trim);
+    mb.addBox(px, py + 10.0, pz, 12.2, 3.2, 12.2, sand3);
+    mb.addBox(px, py + 11.75, pz, 13.0, 0.42, 13.0, trim);
+    // 4 Corner Gilded Obelisk Finials on the upper terrace!
+    for (const sx of [-5.2, 5.2]) {
+      for (const sz of [-5.2, 5.2]) {
+        mb.addCylinder(px + sx, py + 11.9, pz + sz, 0.85, 0.45, 3.8, 4, sand2, 0, 0.78);
+        mb.addPyramid(px + sx, py + 15.7, pz + sz, 0.62, 1.3, 4, [1.0, 0.84, 0.30], 0.45);
+      }
+    }
+    // Monumental 10-step Grand Eastern Staircase with flanked sandstone balustrades!
+    for (let st = 0; st < 10; st++) {
+      const frac = st / 9;
+      const sx = px + 14.5 - frac * 8.2;
+      const sy = py + 0.55 + frac * 10.6;
+      mb.addBox(sx, sy, pz, 1.4, 1.1, 6.2, st % 2 === 0 ? sand2 : sand3);
+    }
+    mb.addBox(px + 10.4, py + 6.2, pz - 3.4, 9.2, 1.4, 0.85, trim, 0, 0);
+    mb.addBox(px + 10.4, py + 6.2, pz + 3.4, 9.2, 1.4, 0.85, trim, 0, 0);
+    // Sculpted Pyramid Crown + Ornate Floating Faceted Golden Sun-Crystal!
+    mb.addPyramid(px, py + 11.9, pz, 7.6, 10.6, 4, [0.92, 0.74, 0.38], 0.16);
+    mb.addCylinder(px, py + 22.1, pz, 1.4, 1.1, 1.0, 8, trim);
+    mb.addOctahedron(px, py + 25.4, pz, 1.8, 3.2, 1.8, [1.0, 0.89, 0.34], 1.45, 0.4);
+    // Fluted Cylindrical Colonnade Pillars with stepped plinths & wide capitals!
     for (let k = 0; k < 6; k++) {
       const side = k % 2 === 0 ? -1 : 1;
       const stepIdx = Math.floor(k / 2);
-      const cx = px + 17.5 + stepIdx * 6.8;
-      const cz = pz + side * 6.2;
+      const cx = px + 18.2 + stepIdx * 6.8;
+      const cz = pz + side * 6.4;
       const cy = getHeight(cx, cz);
-      const hCol = k === 3 ? 5.2 : k === 4 ? 7.2 : 9.4;
-      mb.addBox(cx, cy + hCol * 0.5, cz, 1.8, hCol, 1.8, sand2, 0, k === 3 ? 0.18 : 0);
-      mb.addBox(cx, cy + hCol + 0.35, cz, 2.4, 0.7, 2.4, sand3);
+      const hCol = k === 3 ? 5.2 : k === 4 ? 7.4 : 9.6;
+      mb.addBox(cx, cy + 0.5, cz, 2.6, 1.0, 2.6, trim);
+      mb.addCylinder(cx, cy + 0.95, cz, 1.05, 0.86, hCol - 1.2, 10, sand2);
+      mb.addCylinder(cx, cy + hCol - 0.3, cz, 0.92, 1.38, 0.75, 10, sand3);
+      mb.addBox(cx, cy + hCol + 0.55, cz, 2.6, 0.45, 2.6, trim);
     }
-    // Sandstone Entry Archway framing the ruins
-    const ax = px + 16.5, ay = getHeight(ax, pz);
-    mb.addBox(ax, ay + 9.8, pz, 2.2, 1.8, 14.5, sand3);
+    // Ornate Twin-Lintel Sun Gate with glowing Solar Disc Emblem!
+    const ax = px + 18.2, ay = getHeight(ax, pz);
+    mb.addBox(ax, ay + 10.4, pz, 2.4, 1.4, 15.6, sand3);
+    mb.addBox(ax, ay + 11.5, pz, 2.9, 0.65, 16.4, trim);
+    mb.addSphere(ax + 1.1, ay + 10.6, pz, 0.45, 1.25, 1.25, [1.0, 0.86, 0.30], 1.15);
   }
 
-  // 2. Whispering Sandstone Arch spanning the Emerald Mirage Oasis (-128, 46)!
+  // 2. Whispering Sandstone Arch (-128, 46): 11-Segment Sculpted Parabolic Natural Arch + Sedimentary Rock Buttresses!
   {
     const [mx, mz] = toWorld(-128, 46);
     const my = getHeight(mx, mz);
-    const archCol = [0.72, 0.38, 0.21], archTop = [0.78, 0.44, 0.24];
-    mb.addBox(mx - 15.0, my + 7.5, mz, 5.2, 16.0, 5.8, archCol, 0, 0.12);
-    mb.addBox(mx + 15.0, my + 7.5, mz, 5.2, 16.0, 5.8, archCol, 0, -0.14);
-    mb.addBox(mx - 8.5, my + 15.2, mz, 11.5, 4.0, 5.2, archTop, 0, 0.06);
-    mb.addBox(mx + 8.5, my + 15.2, mz, 11.5, 4.0, 5.2, archTop, 0, -0.06);
-    mb.addBox(mx, my + 16.8, mz, 13.0, 3.6, 4.8, archTop);
-    // Secondary smaller canyon arch framing the north shore
-    mb.addBox(mx - 5.5, my + 4.8, mz - 19.0, 3.2, 10.5, 3.4, archCol, 0, 0.3);
-    mb.addBox(mx + 5.5, my + 4.8, mz - 19.0, 3.2, 10.5, 3.4, archCol, 0, -0.2);
-    mb.addBox(mx, my + 10.2, mz - 19.0, 14.0, 2.6, 3.2, archTop);
+    const archCol = [0.72, 0.38, 0.21], archTop = [0.80, 0.46, 0.25], archDark = [0.58, 0.28, 0.16];
+    // Tapered layered canyon buttresses on east & west shores
+    mb.addCylinder(mx - 15.5, my - 1.0, mz, 4.6, 3.0, 10.2, 7, archDark);
+    mb.addCylinder(mx + 15.5, my - 1.0, mz, 4.6, 3.0, 10.2, 7, archDark);
+    // 11 smooth overlapping arch stones forming a graceful natural sandstone curve!
+    for (let s = 0; s <= 10; s++) {
+      const u = (s / 10) * 2 - 1; // -1..+1
+      const ax = mx + u * 15.2;
+      const ay = my + 8.6 + (1 - u * u) * 9.8;
+      const thick = 3.2 + Math.abs(u) * 1.4;
+      mb.addCylinder(ax, ay - thick * 0.5, mz, thick * 0.85, thick * 0.78, thick, 7, s % 2 === 0 ? archCol : archTop, 0, u * 0.4);
+    }
+    // Secondary graceful curved northern arch framing the oasis water
+    for (let s = 0; s <= 6; s++) {
+      const u = (s / 6) * 2 - 1;
+      const ax = mx + u * 6.8;
+      const ay = my + 4.8 + (1 - u * u) * 5.8;
+      mb.addCylinder(ax, ay - 1.3, mz - 19.0, 2.0, 1.75, 2.8, 7, s % 2 === 0 ? archCol : archTop, 0, u * 0.35);
+    }
+    mb.addCylinder(mx - 6.8, my - 0.8, mz - 19.0, 2.5, 1.8, 6.0, 7, archDark);
+    mb.addCylinder(mx + 6.8, my - 0.8, mz - 19.0, 2.5, 1.8, 6.0, 7, archDark);
   }
 
   // 3. Desert Palm Groves around Mirage Oasis (-128, 46) and Red-Dune Spring (-114, -94)
@@ -1227,25 +1373,26 @@ function buildWorldMesh() {
       const [wx, wz] = toWorld(dx, dz);
       const wy = getHeight(wx, wz);
       const s = 0.85 + hash2(i, seed + 29) * 1.1;
-      mb.addBox(wx, wy + 2.7 * s, wz, 0.46 * s, 5.4 * s, 0.46 * s, [0.48, 0.34, 0.20], 0, a);
-      mb.addPyramid(wx, wy + 5.0 * s, wz, 2.9 * s, 1.7 * s, 7, [0.22, 0.49, 0.20]);
+      addDetailedPalmTree(mb, wx, wy, wz, s, hash2(i, seed + 41));
     }
   }
 
-  // 4. Sculpted Red-Rock Sandstone Hoodoos / Spires & Saguaro Cacti across the wide NW & SW Desert!
+  // 4. Sculpted Multi-Tier Red-Rock Sandstone Hoodoos / Spires & Rounded Saguaro Cacti across NW & SW Desert!
   for (let i = 0; i < 42; i++) {
     const dx = -56 - hash2(i, 811) * 86;
     const dz = -132 + hash2(i, 823) * 252;
-    // Keep all settlements, trails, duel meadow (-74, 108), and oases completely clear!
     if (ringRoadDistD(dx, dz) < 6.5) continue;
     if (Math.hypot(dx + 112, dz + 14) < 24 || Math.hypot(dx + 102, dz + 86) < 22 || Math.hypot(dx + 98, dz - 74) < 22) continue;
     if (Math.hypot(dx + 132, dz + 54) < 22 || Math.hypot(dx + 128, dz - 46) < 18 || Math.hypot(dx + 74, dz - 108) < 26) continue;
     const [wx, wz] = toWorld(dx, dz);
     const wy = getHeight(wx, wz);
     const s = 0.9 + hash2(i, 839) * 1.6;
+    const rot = hash2(i, 863) * 3.14;
     const rock = [0.68 + hash2(i, 853) * 0.10, 0.35 + hash2(i, 857) * 0.08, 0.20];
-    mb.addBox(wx, wy + 2.6 * s, wz, 2.6 * s, 5.4 * s, 2.4 * s, rock, 0, hash2(i, 863) * 3.14);
-    mb.addBox(wx, wy + 5.5 * s, wz, 3.6 * s, 1.6 * s, 3.4 * s, [rock[0] + 0.07, rock[1] + 0.06, rock[2] + 0.03], 0, hash2(i, 877) * 3.14);
+    const cap = [rock[0] + 0.09, rock[1] + 0.07, rock[2] + 0.04];
+    mb.addCylinder(wx, wy - 0.4, wz, 2.3 * s, 1.35 * s, 2.4 * s, 7, [rock[0] * 0.88, rock[1] * 0.85, rock[2] * 0.85], 0, rot);
+    mb.addCylinder(wx, wy + 1.9 * s, wz, 1.25 * s, 1.65 * s, 2.8 * s, 7, rock, 0, rot + 0.4);
+    mb.addCylinder(wx, wy + 4.6 * s, wz, 2.4 * s, 1.8 * s, 1.45 * s, 7, cap, 0, rot + 0.8);
   }
   for (let i = 0; i < 56; i++) {
     const dx = -52 - hash2(i, 907) * 88;
@@ -1258,9 +1405,10 @@ function buildWorldMesh() {
     const s = 0.8 + hash2(i, 929) * 0.8;
     const rot = hash2(i, 941) * Math.PI;
     const cac = [0.22, 0.46, 0.22];
-    mb.addBox(wx, wy + 1.8 * s, wz, 0.55 * s, 3.6 * s, 0.55 * s, cac, 0, rot);
-    mb.addBox(wx + Math.cos(rot) * 0.7 * s, wy + 2.3 * s, wz + Math.sin(rot) * 0.7 * s, 0.42 * s, 1.4 * s, 0.42 * s, cac, 0, rot);
-    mb.addBox(wx - Math.cos(rot) * 0.65 * s, wy + 1.9 * s, wz - Math.sin(rot) * 0.65 * s, 0.40 * s, 1.2 * s, 0.40 * s, cac, 0, rot);
+    mb.addCylinder(wx, wy - 0.1, wz, 0.34 * s, 0.28 * s, 3.6 * s, 7, cac, 0, rot);
+    mb.addSphere(wx, wy + 3.5 * s, wz, 0.28 * s, 0.26 * s, 0.28 * s, cac);
+    mb.addCylinder(wx + Math.cos(rot) * 0.65 * s, wy + 1.55 * s, wz + Math.sin(rot) * 0.65 * s, 0.22 * s, 0.19 * s, 1.45 * s, 6, cac);
+    mb.addCylinder(wx - Math.cos(rot) * 0.60 * s, wy + 1.25 * s, wz - Math.sin(rot) * 0.60 * s, 0.21 * s, 0.18 * s, 1.25 * s, 6, cac);
   }
   return mb.upload();
 }
@@ -1294,6 +1442,61 @@ function buildStarMesh() {
     const col = starCols[i % starCols.length];
     mb.pushTri([x - s, y, z], [x, y + s, z], [x + s, y, z], col, 1.8, [0, 1, 0]);
     mb.pushTri([x - s, y, z], [x + s, y, z], [x, y - s, z], col, 1.8, [0, 1, 0]);
+  }
+  return mb.upload();
+}
+
+// Crisp vibrant cerulean-to-sky-blue daytime gradient dome (zero muddy brown haze!)
+function buildDaySkyDomeMesh() {
+  const mb = new MeshBuilder();
+  const r = 380, segs = 32;
+  const bands = [
+    { phi: -0.22, col: [0.68, 0.87, 0.99] },
+    { phi:  0.00, col: [0.64, 0.85, 0.99] },
+    { phi:  0.18, col: [0.44, 0.74, 0.98] },
+    { phi:  0.46, col: [0.24, 0.58, 0.95] },
+    { phi:  0.90, col: [0.14, 0.44, 0.89] },
+    { phi:  1.56, col: [0.10, 0.36, 0.82] },
+  ];
+  const nUp = [0, 1, 0];
+  for (let bi = 0; bi < bands.length - 1; bi++) {
+    const b0 = bands[bi], b1 = bands[bi + 1];
+    const cp0 = Math.cos(b0.phi), sp0 = Math.sin(b0.phi);
+    const cp1 = Math.cos(b1.phi), sp1 = Math.sin(b1.phi);
+    for (let i = 0; i < segs; i++) {
+      const a0 = (i / segs) * Math.PI * 2, a1 = ((i + 1) / segs) * Math.PI * 2;
+      const v00 = [Math.cos(a0) * cp0 * r, sp0 * r, Math.sin(a0) * cp0 * r];
+      const v10 = [Math.cos(a1) * cp0 * r, sp0 * r, Math.sin(a1) * cp0 * r];
+      const v01 = [Math.cos(a0) * cp1 * r, sp1 * r, Math.sin(a0) * cp1 * r];
+      const v11 = [Math.cos(a1) * cp1 * r, sp1 * r, Math.sin(a1) * cp1 * r];
+      mb.pushTriSmooth(v00, v01, v11, nUp, nUp, nUp, b0.col, b1.col, b1.col, 1.0, 1.0, 1.0);
+      mb.pushTriSmooth(v00, v11, v10, nUp, nUp, nUp, b0.col, b1.col, b0.col, 1.0, 1.0, 1.0);
+    }
+  }
+  // Radiant golden daytime sun disc high in the blue sky!
+  const sx = 0.55 * 340, sy = 0.72 * 340, sz = 0.32 * 340;
+  mb.addSphere(sx, sy, sz, 22, 22, 22, [1.0, 0.97, 0.84], 1.6);
+  return mb.upload();
+}
+
+// Soft sculpted 3D drifting cumulus cloud clusters floating across the blue daytime sky!
+function buildCloudMesh() {
+  const mb = new MeshBuilder();
+  const topCol = [0.99, 0.995, 1.0];
+  const midCol = [0.92, 0.96, 1.0];
+  const underCol = [0.80, 0.89, 0.98];
+  for (let i = 0; i < 56; i++) {
+    const a = (i / 56) * Math.PI * 2 + hash2(i, 613) * 0.35;
+    const ring = 90 + hash2(i, 617) * 235;
+    const cx = Math.cos(a) * ring;
+    const cz = Math.sin(a) * ring;
+    const cy = 62 + hash2(i, 619) * 86;
+    const sc = 0.85 + hash2(i, 631) * 1.45;
+    mb.addSphere(cx, cy - 2.2 * sc, cz, 16 * sc, 4.2 * sc, 11 * sc, underCol, 0.88);
+    mb.addSphere(cx - 8.5 * sc, cy + 0.4 * sc, cz + 1.8 * sc, 10.5 * sc, 5.8 * sc, 8.2 * sc, midCol, 0.95);
+    mb.addSphere(cx + 8.8 * sc, cy + 0.2 * sc, cz - 1.5 * sc, 10.2 * sc, 5.4 * sc, 8.0 * sc, midCol, 0.95);
+    mb.addSphere(cx - 1.5 * sc, cy + 3.6 * sc, cz, 11.2 * sc, 7.2 * sc, 9.0 * sc, topCol, 1.02);
+    mb.addSphere(cx + 5.2 * sc, cy + 2.5 * sc, cz + 2.6 * sc, 7.8 * sc, 5.5 * sc, 6.8 * sc, topCol, 1.0);
   }
   return mb.upload();
 }
@@ -1348,6 +1551,8 @@ function buildFoliageMesh() {
 const worldMesh = buildWorldMesh();
 const waterMesh = buildWaterMesh();
 const starMesh = buildStarMesh();
+const daySkyDomeMesh = buildDaySkyDomeMesh();
+const cloudMesh = buildCloudMesh();
 const foliageMesh = buildFoliageMesh();
 
 // ---------------------------------------------------------------------------
@@ -4873,10 +5078,13 @@ function spawnWorldPopup(wx, wy, wz, text, crit = false) {
 
 function firePlayerArrow() {
   const bowStats = computeBowStats(state, UPGRADES);
-  const charge = Math.max(0.22, combat.bow.charge);
+  const rawCharge = Math.max(0.0, Math.min(1.0, combat.bow.charge));
+  // Arrow velocity & attack power scale directly with draw amount:
+  // Quick mash drops close to your feet with low power; half draw = half speed & half power; full draw = 100%!
+  const drawPower = Math.max(0.11, rawCharge);
   combat.bow.drawing = false;
   combat.bow.charge = 0;
-  combat.bow.recoil = 1.0;
+  combat.bow.recoil = 0.35 + 0.65 * drawPower;
 
   const camX = player.x;
   const camY = player.y + (settings.headBob && player.onGround ? Math.sin(player.bob) * 0.11 : 0);
@@ -4885,8 +5093,8 @@ function firePlayerArrow() {
   const fy = Math.sin(player.pitch);
   const fz = -Math.cos(player.yaw) * Math.cos(player.pitch);
 
-  // Spread scales down with draw charge & accuracy upgrades
-  const spreadRad = ((bowStats.spreadDeg * (1.35 - 0.72 * charge)) * Math.PI) / 180;
+  // Spread tightens smoothly as you draw further back
+  const spreadRad = ((bowStats.spreadDeg * (1.45 - 0.82 * drawPower)) * Math.PI) / 180;
   const randYaw = (Math.random() - 0.5) * 2 * spreadRad + combat.bow.swayX * 0.008;
   const randPitch = (Math.random() - 0.5) * 2 * spreadRad + combat.bow.swayY * 0.008;
 
@@ -4894,8 +5102,8 @@ function firePlayerArrow() {
   const sp = Math.sin(player.pitch + randPitch), cp = Math.cos(player.pitch + randPitch);
   const dx = -sy * cp, dy = sp, dz = -cy * cp;
 
-  const speed = bowStats.speed * (0.48 + 0.52 * charge);
-  const dmg = Math.round(bowStats.damage * (0.45 + 0.55 * charge));
+  const speed = bowStats.speed * drawPower;
+  const dmg = Math.max(3, Math.round(bowStats.damage * drawPower));
 
   // Spawn slightly forward along aim ray so shots track cleanly onto crosshair
   const isTutActive = state.tutorialStep === 2 || state.tutorialStep === 3;
@@ -4912,7 +5120,7 @@ function firePlayerArrow() {
       age: 0,
     });
     state.stats.shotsFired += 1;
-    SoundFX.bowShoot(charge, bowStats.bowTier === 4);
+    SoundFX.bowShoot(drawPower, bowStats.bowTier === 4);
     return;
   }
 
@@ -4928,7 +5136,7 @@ function firePlayerArrow() {
       age: 0,
     });
     state.stats.shotsFired += 1;
-    SoundFX.bowShoot(charge, bowStats.bowTier === 4);
+    SoundFX.bowShoot(drawPower, bowStats.bowTier === 4);
     return;
   }
 
@@ -4954,7 +5162,7 @@ function firePlayerArrow() {
   });
 
   state.stats.shotsFired += 1;
-  SoundFX.bowShoot(charge, bowStats.bowTier === 4);
+  SoundFX.bowShoot(drawPower, bowStats.bowTier === 4);
 }
 
 function performMeleeSwing() {
@@ -6542,14 +6750,21 @@ function beginBowDrawInput() {
 
 function releaseBowDrawInput() {
   if (!combat.bow.drawing) return;
-  // Bow only fires once fully drawn (charge >= 0.98); releasing early cancels cleanly!
-  if (!isUiBlocking() && combat.bow.charge >= 0.98) {
-    firePlayerArrow();
-  } else {
+  if (isUiBlocking()) {
+    combat.bow.drawing = false;
+    combat.bow.charge = 0;
+    return;
+  }
+  // During the opening on-rails tutorial, nudge for a full draw so players learn full bow power;
+  // everywhere else, you can release at ANY draw amount (velocity & attack power scale directly with draw!)
+  if (state.tutorialStep === 2 && combat.bow.charge < 0.85) {
     combat.bow.drawing = false;
     combat.bow.charge = 0;
     SoundFX.tick(240);
+    toast("Hold to draw your bow all the way back before releasing!");
+    return;
   }
+  firePlayerArrow();
 }
 
 function triggerMeleeInput() {
@@ -8984,10 +9199,11 @@ function frame(now) {
   // -------------------------------------------------------------------------
   const dl = onTitle ? 1.0 : cutsceneCam ? Math.max(player.dayLight, 0.88) : player.dayLight;
   const useNight = dl < 0.45;
-  const warm = Math.sin(dl * Math.PI);
+  // Keep full daytime crisp vibrant blue (no murky brown haze!); only add subtle dawn/dusk warmth near twilight!
+  const twilightWarm = Math.pow(Math.max(0, Math.sin(dl * Math.PI)), 2.6);
   const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-  const baseFog = mix3([0.04, 0.07, 0.14], [0.58, 0.72, 0.86], dl);
-  const fogCol = mix3(baseFog, [0.76, 0.46, 0.30], warm * 0.45);
+  const baseFog = mix3([0.03, 0.06, 0.13], [0.62, 0.83, 0.98], dl);
+  const fogCol = mix3(baseFog, [0.92, 0.68, 0.48], twilightWarm * 0.24);
 
   gl.clearColor(fogCol[0], fogCol[1], fogCol[2], 1.0);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -9020,7 +9236,7 @@ function frame(now) {
     crosshairDist.textContent = hit ? formatDist(hit) : "—";
   }
 
-  const proj = mat4Perspective(((cutsceneCam ? 62 : onTitle ? 58 : currentFov) * Math.PI) / 180, canvas.width / canvas.height, 0.25, cutsceneCam ? 1250 : onTitle ? 900 : 440);
+  const proj = mat4Perspective(((cutsceneCam ? 62 : onTitle ? 58 : currentFov) * Math.PI) / 180, canvas.width / canvas.height, 0.25, cutsceneCam ? 1250 : onTitle ? 900 : 480);
   const view = mat4View(camX, camY, camZ, camYaw, camPitch);
   gl.uniformMatrix4fv(loc.uProj, false, proj);
   gl.uniform1f(loc.uWindTime, nowSec);
@@ -9031,14 +9247,15 @@ function frame(now) {
   gl.uniform3f(loc.uCamPos, camX, camY, camZ);
 
   const sunDir = mix3([-0.4, 0.65, -0.5], [0.55, 0.78, 0.32], dl);
-  const sunCol = mix3(mix3([0.24, 0.32, 0.52], [1.05, 0.96, 0.82], dl), [1.10, 0.62, 0.34], warm * 0.5);
-  const ambSky = mix3(mix3([0.18, 0.24, 0.40], [0.42, 0.54, 0.68], dl), [0.48, 0.34, 0.34], warm * 0.35);
-  const ambGnd = mix3([0.08, 0.10, 0.14], [0.26, 0.24, 0.18], dl);
+  const sunCol = mix3(mix3([0.24, 0.32, 0.52], [1.05, 0.99, 0.90], dl), [1.10, 0.72, 0.44], twilightWarm * 0.32);
+  const ambSky = mix3(mix3([0.18, 0.24, 0.40], [0.40, 0.60, 0.84], dl), [0.52, 0.42, 0.42], twilightWarm * 0.22);
+  const ambGnd = mix3([0.08, 0.10, 0.14], [0.26, 0.26, 0.22], dl);
   gl.uniform3f(loc.uSunDir, sunDir[0], sunDir[1], sunDir[2]);
   gl.uniform3f(loc.uSunColor, sunCol[0], sunCol[1], sunCol[2]);
   gl.uniform3f(loc.uAmbientSky, ambSky[0], ambSky[1], ambSky[2]);
   gl.uniform3f(loc.uAmbientGround, ambGnd[0], ambGnd[1], ambGnd[2]);
-  const finalFogDensity = cutsceneCam ? (0.0028 * cutsceneCam.fogMult) : onTitle ? 0.0013 : (0.0052 + (0.0029 - 0.0052) * dl);
+  // Crisp clear daytime air (far less hazy!) while keeping rich nighttime fog
+  const finalFogDensity = cutsceneCam ? (0.0020 * cutsceneCam.fogMult) : onTitle ? 0.0011 : (0.0046 + (0.00145 - 0.0046) * dl);
   gl.uniform3f(loc.uFogColor, fogCol[0], fogCol[1], fogCol[2]);
   gl.uniform1f(loc.uFogDensity, finalFogDensity);
 
@@ -9051,12 +9268,48 @@ function frame(now) {
   gl.uniform3f(loc.uFirePos, cf0.wx, cf0.wy + 1.4, cf0.wz);
   gl.uniform1f(loc.uFireStrength, 2.4 * flicker);
 
-  if (useNight) {
+  // Sky Pass: Vibrant blue gradient sky dome + drifting 3D fluffy cumulus clouds by day, starry night sky by night!
+  {
+    const skyView = mat4View(0, 0, 0, camYaw, camPitch);
     gl.depthMask(false); gl.disable(gl.CULL_FACE);
-    gl.uniformMatrix4fv(loc.uView, false, mat4View(0, 0, 0, camYaw, camPitch));
+    gl.uniformMatrix4fv(loc.uView, false, skyView);
     gl.uniform1f(loc.uFogDensity, 0.0);
-    drawBuffers(starMesh);
+    gl.uniform3f(loc.uCamPos, 0, 0, 0);
+    gl.uniform1f(loc.uLanternStrength, 0.0);
+    gl.uniform1f(loc.uFireStrength, 0.0);
+    gl.uniform1f(loc.uConduitStrength, 0.0);
+
+    // Zero out world lighting during sky pass so sky dome & clouds render their exact rich cerulean/white colors without 2x overexposure!
+    gl.uniform3f(loc.uSunColor, 0.0, 0.0, 0.0);
+    gl.uniform3f(loc.uAmbientSky, 0.0, 0.0, 0.0);
+    gl.uniform3f(loc.uAmbientGround, 0.0, 0.0, 0.0);
+
+    const daySkyAlpha = smoothstep(0.06, 0.62, dl);
+    if (daySkyAlpha > 0.01) {
+      gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.uniformMatrix4fv(loc.uModel, false, MAT4_ID);
+      gl.uniform1f(loc.uAlpha, daySkyAlpha);
+      drawBuffers(daySkyDomeMesh);
+      // Slowly drifting fluffy white clouds across the rich blue sky!
+      gl.uniformMatrix4fv(loc.uModel, false, mat4Character(0, 0, 0, nowSec * 0.0055, 1, 1, 1, 0));
+      gl.uniform1f(loc.uAlpha, daySkyAlpha * 0.94);
+      drawBuffers(cloudMesh);
+      gl.uniformMatrix4fv(loc.uModel, false, MAT4_ID);
+      gl.disable(gl.BLEND);
+    }
+    if (useNight) {
+      gl.uniform1f(loc.uAlpha, 1.0);
+      drawBuffers(starMesh);
+    }
+    gl.uniform3f(loc.uSunColor, sunCol[0], sunCol[1], sunCol[2]);
+    gl.uniform3f(loc.uAmbientSky, ambSky[0], ambSky[1], ambSky[2]);
+    gl.uniform3f(loc.uAmbientGround, ambGnd[0], ambGnd[1], ambGnd[2]);
+    gl.uniform1f(loc.uAlpha, 1.0);
     gl.uniform1f(loc.uFogDensity, finalFogDensity);
+    gl.uniform3f(loc.uCamPos, camX, camY, camZ);
+    gl.uniform1f(loc.uLanternStrength, !onTitle && state.lanternLit ? 3.2 * flicker : 0.0);
+    gl.uniform1f(loc.uFireStrength, 2.4 * flicker);
+    gl.uniform1f(loc.uConduitStrength, 2.4 + Math.sin(now * 0.0024) * 1.4);
     gl.uniformMatrix4fv(loc.uView, false, view);
     gl.enable(gl.CULL_FACE); gl.depthMask(true);
   }
@@ -9090,66 +9343,114 @@ function frame(now) {
     dyn.addPyramid(sh.wx, sh.wy + 4.4 + Math.sin(nowSec * 3) * 0.22, sh.wz, 0.42, 0.90, 4, [0.32, 0.98, 0.62], 1.25);
   }
 
-  // 5 Village Sanctuary Shrines — Myma Waystone Obelisk Art (Dims while 30s Heal/Shield cooldown recharges!)
+  // 5 Village Sanctuary Shrines — Sculpted Octagonal Waystone Obelisk with Recessed Rune Chamber & Floating Crystals!
   for (const sr of VILLAGE_SHRINES) {
     if (Math.hypot(camX - sr.wx, camZ - sr.wz) > 220) continue;
     const onCd = (shrineCooldowns.get(sr.id) || 0) > 0;
-    dyn.addBox(sr.wx, sr.wy + 2.4, sr.wz, 1.6, 4.8, 1.6, [0.34, 0.36, 0.44], 0.08);
-    dyn.addBox(sr.wx, sr.wy + 2.9, sr.wz, 1.76, 0.96, 1.76, onCd ? [0.16, 0.42, 0.52] : [0.24, 0.94, 1.0], onCd ? 0.32 : 1.65);
+    const stone1 = [0.28, 0.31, 0.38], stone2 = [0.36, 0.39, 0.47];
+    const runeCol = onCd ? [0.16, 0.42, 0.52] : [0.26, 0.96, 1.0];
+    const runeEm = onCd ? 0.35 : 1.75;
+    dyn.addCylinder(sr.wx, sr.wy - 0.1, sr.wz, 1.85, 1.55, 0.55, 8, stone1);
+    dyn.addCylinder(sr.wx, sr.wy + 0.45, sr.wz, 1.25, 0.96, 2.0, 8, stone2);
+    // Glowing recessed rune chamber framed by 4 slender corner pillars
+    dyn.addCylinder(sr.wx, sr.wy + 2.45, sr.wz, 0.74, 0.74, 1.25, 8, runeCol, runeEm);
+    for (let c = 0; c < 4; c++) {
+      const ca = (c / 4) * Math.PI * 2 + 0.78;
+      dyn.addCylinder(sr.wx + Math.cos(ca) * 0.88, sr.wy + 2.35, sr.wz + Math.sin(ca) * 0.88, 0.16, 0.14, 1.45, 6, stone1);
+    }
+    dyn.addCylinder(sr.wx, sr.wy + 3.70, sr.wz, 1.08, 0.80, 0.85, 8, stone2);
+    dyn.addCylinder(sr.wx, sr.wy + 4.48, sr.wz, 0.82, 1.08, 0.22, 8, stone1);
+    dyn.addPyramid(sr.wx, sr.wy + 4.68, sr.wz, 1.08, 1.05, 8, stone1);
+    dyn.addOctahedron(sr.wx, sr.wy + 6.15 + Math.sin(nowSec * 3.0) * 0.16, sr.wz, 0.34, 0.55, 0.34, runeCol, runeEm, nowSec * 1.4);
     for (const o of sr.orbs) {
       const a = o.ang0 + nowSec * (onCd ? o.speed * 0.28 : o.speed);
       const ox = sr.wx + Math.cos(a) * o.r;
       const oz = sr.wz + Math.sin(a) * o.r;
       const oy = o.yBase + Math.sin(nowSec * 1.9 + o.phase) * 0.45;
-      dyn.addPyramid(ox, oy, oz, o.size, o.size * 1.9, 4, o.col, onCd ? 0.45 : 1.7);
+      dyn.addOctahedron(ox, oy, oz, o.size * 0.85, o.size * 1.4, o.size * 0.85, o.col, onCd ? 0.45 : 1.7, a);
     }
   }
 
-  // Rural Outlaw Covens (Sinister Crimson Bonfires, Tents & Syndicate Banners outside good villages!)
+  // Rural Outlaw Covens (Sinister Crimson Bonfires, Peaked War Tents, Palisade Stakes & Syndicate Banners!)
   for (const cov of OUTLAW_COVENS) {
     if (Math.hypot(camX - cov.wx, camZ - cov.wz) > 210) continue;
     const fy = cov.wy;
-    dyn.addDisc(cov.wx, fy + 0.08, cov.wz, 3.8, 3.8, 12, [0.16, 0.08, 0.10], 0.2);
-    dyn.addPyramid(cov.wx, fy + 0.2, cov.wz, 0.65, 1.45 + Math.sin(nowSec * 11 + cov.wx) * 0.3, 5, [1.0, 0.24, 0.16], 1.7);
-    dyn.addPyramid(cov.wx - 4.2, fy, cov.wz - 3.2, 3.0, 3.6, 4, [0.22, 0.09, 0.14], 0.15);
-    dyn.addBox(cov.wx + 3.6, fy + 3.2, cov.wz - 2.4, 0.28, 6.4, 0.28, [0.26, 0.16, 0.14]);
+    dyn.addDisc(cov.wx, fy + 0.08, cov.wz, 3.8, 3.8, 16, [0.16, 0.08, 0.10], 0.2);
+    for (let st = 0; st < 8; st++) {
+      const a = (st / 8) * Math.PI * 2;
+      dyn.addSphere(cov.wx + Math.cos(a) * 1.15, fy + 0.22, cov.wz + Math.sin(a) * 1.15, 0.32, 0.24, 0.32, [0.24, 0.22, 0.24]);
+    }
+    dyn.addPyramid(cov.wx, fy + 0.2, cov.wz, 0.65, 1.45 + Math.sin(nowSec * 11 + cov.wx) * 0.3, 6, [1.0, 0.24, 0.16], 1.7);
+    // Peaked Dark Crimson War Tent with timber ridge & side poles
+    dyn.addPyramid(cov.wx - 4.2, fy, cov.wz - 3.2, 3.2, 3.8, 6, [0.24, 0.09, 0.15], 0.15);
+    dyn.addCylinder(cov.wx - 4.2, fy, cov.wz - 3.2, 0.14, 0.10, 4.3, 6, [0.34, 0.22, 0.14]);
+    dyn.addCylinder(cov.wx + 3.6, fy, cov.wz - 2.4, 0.16, 0.12, 6.6, 6, [0.26, 0.16, 0.14]);
     dyn.addBox(cov.wx + 4.8, fy + 5.3, cov.wz - 2.4, 2.4, 1.5, 0.16, [0.92, 0.16, 0.22], 1.15);
+    dyn.addBox(cov.wx + 4.8, fy + 6.1, cov.wz - 2.4, 2.6, 0.16, 0.18, [0.85, 0.72, 0.32], 0.4);
   }
 
-  // Mirehollow Monolith — Towering CRIMSON RED before Malvex is defeated -> Serene CYAN Health Shrine after!
+  // Mirehollow Monolith — Intricate Carved Gothic/Arcane Obelisk (CRIMSON RED before Malvex -> CYAN Sanctuary Shrine after!)
   if (Math.hypot(camX - MIRE_MONOLITH.wx, camZ - MIRE_MONOLITH.wz) < 280) {
     const purified = state.completedMissions.includes("mire_demon_monolith");
     const monOnCd = purified && (shrineCooldowns.get("mire_monolith") || 0) > 0;
-    const monCol = purified ? (monOnCd ? [0.16, 0.44, 0.48] : [0.28, 0.88, 0.84]) : [0.92, 0.14, 0.18];
-    const monEm = purified ? (monOnCd ? 0.30 : 0.90) : (1.05 + Math.sin(nowSec * 3.5) * 0.25);
-    dyn.addBox(MIRE_MONOLITH.wx, MIRE_MONOLITH.wy + 4.0, MIRE_MONOLITH.wz, 2.4, 8.0, 2.4, monCol, monEm);
+    const monCol = purified ? (monOnCd ? [0.16, 0.44, 0.48] : [0.28, 0.92, 0.88]) : [0.95, 0.14, 0.18];
+    const stoneDark = purified ? [0.24, 0.34, 0.38] : [0.22, 0.14, 0.18];
+    const monEm = purified ? (monOnCd ? 0.30 : 1.05) : (1.15 + Math.sin(nowSec * 3.5) * 0.25);
+    const mx = MIRE_MONOLITH.wx, my = MIRE_MONOLITH.wy, mz = MIRE_MONOLITH.wz;
+    // 3-tier octagonal stepped pedestal
+    dyn.addCylinder(mx, my - 0.2, mz, 3.6, 3.2, 0.75, 8, stoneDark);
+    dyn.addCylinder(mx, my + 0.55, mz, 2.7, 2.3, 0.75, 8, stoneDark);
+    // Tapered 8-sided fluted obelisk core with glowing energy heart & pyramidion apex
+    dyn.addCylinder(mx, my + 1.3, mz, 1.65, 1.15, 7.2, 8, monCol, monEm);
+    dyn.addPyramid(mx, my + 8.5, mz, 1.15, 2.6, 8, monCol, monEm + 0.25);
+    // 4 Corner Gothic Stone Buttress Spires with glowing crystal tips!
+    for (let c = 0; c < 4; c++) {
+      const ca = (c / 4) * Math.PI * 2 + 0.78;
+      const bx = mx + Math.cos(ca) * 2.15, bz = mz + Math.sin(ca) * 2.15;
+      dyn.addCylinder(bx, my + 0.5, bz, 0.52, 0.32, 5.2, 6, stoneDark, 0, ca);
+      dyn.addOctahedron(bx, my + 6.15, bz, 0.34, 0.55, 0.34, monCol, monEm + 0.35, nowSec + c);
+    }
+    // Floating Crown Crystal above apex
+    dyn.addOctahedron(mx, my + 12.2 + Math.sin(nowSec * 2.6) * 0.35, mz, 0.62, 1.05, 0.62, monCol, monEm + 0.45, nowSec * 1.2);
     const wCol1 = purified ? [0.36, 0.98, 0.86] : [1.0, 0.20, 0.24];
     const wCol2 = purified ? [1.0, 0.90, 0.48] : [0.95, 0.42, 0.16];
     for (let k = 0; k < 8; k++) {
       const a = nowSec * (monOnCd ? 0.35 : (k % 2 ? 1.2 : -0.95)) + (k / 8) * Math.PI * 2;
-      const r = 2.6 + (k % 3) * 1.1;
-      const wy = MIRE_MONOLITH.wy + 1.5 + (k % 4) * 1.8 + Math.sin(nowSec * 2.5 + k) * 0.5;
-      dyn.addPyramid(MIRE_MONOLITH.wx + Math.cos(a) * r, wy, MIRE_MONOLITH.wz + Math.sin(a) * r, 0.34, 0.85, 4, k % 2 ? wCol1 : wCol2, monOnCd ? 0.45 : 1.8);
+      const r = 3.2 + (k % 3) * 1.1;
+      const wy = my + 1.8 + (k % 4) * 1.9 + Math.sin(nowSec * 2.5 + k) * 0.5;
+      dyn.addOctahedron(mx + Math.cos(a) * r, wy, mz + Math.sin(a) * r, 0.32, 0.62, 0.32, k % 2 ? wCol1 : wCol2, monOnCd ? 0.45 : 1.8, a);
     }
   }
 
-  // Center Crater Great Conduit Ethereal Portal (0, 0) — Towering glowing cosmic rift arch & swirling vortex!
+  // Center Crater Great Conduit Ethereal Portal (0, 0) — Ornate Carved Stone & Gold Curved Rift Archway!
   if (Math.hypot(camX - CONDUIT_PORTAL.wx, camZ - CONDUIT_PORTAL.wz) < 340) {
     const px = CONDUIT_PORTAL.wx, py = CONDUIT_PORTAL.wy, pz = CONDUIT_PORTAL.wz;
     const bossInCrater = state.activeMissions.some((id) => id === "fin_good_4" || id === "fin_evil_4");
     const portalCol = bossInCrater ? [1.0, 0.34, 0.28] : [0.36, 0.94, 1.0];
-    dyn.addDisc(px, py + 0.15, pz, 6.2, 6.2, 16, portalCol, 0.65);
-    // Twin rune pillars + cosmic arch crown
-    dyn.addBox(px - 4.2, py + 4.5, pz, 1.2, 9.0, 1.2, [0.22, 0.24, 0.34], 0.3);
-    dyn.addBox(px + 4.2, py + 4.5, pz, 1.2, 9.0, 1.2, [0.22, 0.24, 0.34], 0.3);
-    dyn.addBox(px, py + 9.2, pz, 9.8, 1.1, 1.3, [0.96, 0.82, 0.38], 1.1);
-    // Swirling central portal vortex core + 6 orbiting crystal shards
+    const goldTrim = [0.96, 0.82, 0.38], archStone = [0.23, 0.26, 0.36];
+    dyn.addDisc(px, py + 0.18, pz, 6.4, 6.4, 24, portalCol, 0.65);
+    // Fluted twin portal pillars with stepped bases & gilded collars
+    for (const sx of [-4.2, 4.2]) {
+      dyn.addCylinder(px + sx, py, pz, 1.05, 0.88, 0.9, 8, archStone, 0.25);
+      dyn.addCylinder(px + sx, py + 0.9, pz, 0.72, 0.64, 7.6, 8, archStone, 0.3);
+      dyn.addCylinder(px + sx, py + 4.4, pz, 0.84, 0.84, 0.42, 8, goldTrim, 0.95);
+      dyn.addCylinder(px + sx, py + 8.3, pz, 0.88, 1.05, 0.65, 8, goldTrim, 1.05);
+    }
+    // 7-segment curved ornate golden-stone archway spanning over the vortex!
+    for (let s = 0; s <= 6; s++) {
+      const u = (s / 6) * 2 - 1;
+      const ax = px + u * 4.2;
+      const ay = py + 8.8 + (1 - u * u) * 2.2;
+      dyn.addCylinder(ax, ay - 0.55, pz, 0.72, 0.72, 1.1, 8, s % 2 === 0 ? goldTrim : archStone, s % 2 === 0 ? 1.1 : 0.45);
+    }
+    dyn.addOctahedron(px, py + 12.1 + Math.sin(nowSec * 3.0) * 0.22, pz, 0.58, 0.95, 0.58, portalCol, 1.85, nowSec);
+    // Swirling central portal vortex core + 6 orbiting faceted crystal octahedrons
     const vp = 1 + Math.sin(nowSec * 3.5) * 0.12;
-    dyn.addSphere(px, py + 4.6, pz, 2.6 * vp, 3.6 * vp, 0.45, portalCol, 1.75);
-    dyn.addSphere(px, py + 4.6, pz, 1.45 * vp, 2.2 * vp, 0.55, [0.85, 0.56, 1.0], 1.9);
+    dyn.addSphere(px, py + 4.8, pz, 2.7 * vp, 3.7 * vp, 0.45, portalCol, 1.75);
+    dyn.addSphere(px, py + 4.8, pz, 1.5 * vp, 2.3 * vp, 0.55, [0.85, 0.56, 1.0], 1.9);
     for (let k = 0; k < 6; k++) {
       const a = nowSec * 1.1 + (k / 6) * Math.PI * 2;
-      dyn.addPyramid(px + Math.cos(a) * 4.8, py + 4.5 + Math.sin(a * 2) * 1.4, pz + Math.sin(a) * 4.8, 0.32, 0.85, 4, [1.0, 0.88, 0.42], 1.55);
+      dyn.addOctahedron(px + Math.cos(a) * 4.9, py + 4.8 + Math.sin(a * 2) * 1.4, pz + Math.sin(a) * 4.9, 0.34, 0.68, 0.34, goldTrim, 1.55, a);
     }
   }
 
@@ -9309,37 +9610,68 @@ function frame(now) {
     dyn.addPyramid(amb.wx, amb.wy + 2.8 + Math.sin(nowSec * 3.2) * 0.25, amb.wz, 0.34, 0.78, 4, ringCol, 1.35);
   }
 
-  // Rope-Cut Rescue: Tall Wooden Gibbet Frame + Suspended Bog Cage + Captive + Glowing Taut Rope!
+  // Rope-Cut Rescue: Braced Timber Gallows + Open-Barred Hanging Iron Cage + Captive + Glowing Taut Rope!
   for (const rope of combat.ropeRescues) {
     if (rope.cut) continue;
     const gx = rope.wx, gy = rope.groundY, gz = rope.wz;
-    dyn.addBox(gx - 2.6, gy + 3.6, gz, 0.42, 7.2, 0.42, [0.36, 0.22, 0.12]);
-    dyn.addBox(gx - 1.0, gy + 7.1, gz, 3.6, 0.42, 0.42, [0.36, 0.22, 0.12]);
-    // Glowing Snipable Rope!
-    dyn.addBox(rope.ropeX, rope.ropeY, rope.ropeZ, 0.18, 2.2, 0.18, [1.0, 0.90, 0.28], 1.85);
-    dyn.addSphere(rope.ropeX, rope.ropeY, rope.ropeZ, 0.42, 0.42, 0.42, [1.0, 0.45, 0.18], 1.75);
-    // Suspended Cage & Captive
-    dyn.addBox(gx, gy + 3.1, gz, 1.8, 2.2, 1.8, [0.28, 0.26, 0.30], 0.15);
-    dyn.addBox(gx, gy + 3.1, gz, 0.8, 1.6, 0.8, [0.32, 0.88, 0.56], 0.35);
+    const wood = [0.36, 0.22, 0.12], iron = [0.24, 0.25, 0.30];
+    dyn.addCylinder(gx - 2.6, gy, gz, 0.26, 0.22, 7.4, 8, wood);
+    dyn.addBox(gx - 2.6, gy + 0.22, gz, 1.1, 0.44, 1.1, [0.28, 0.28, 0.32]);
+    dyn.addBox(gx - 1.0, gy + 7.2, gz, 3.8, 0.36, 0.36, wood);
+    dyn.addBox(gx - 1.85, gy + 6.3, gz, 1.65, 0.22, 0.22, wood, 0, 0.0); // timber brace
+    // Glowing Snipable Braided Rope!
+    dyn.addCylinder(rope.ropeX, rope.ropeY - 1.1, rope.ropeZ, 0.09, 0.09, 2.2, 6, [1.0, 0.90, 0.28], 1.85);
+    dyn.addOctahedron(rope.ropeX, rope.ropeY, rope.ropeZ, 0.34, 0.34, 0.34, [1.0, 0.48, 0.18], 1.85, nowSec * 2.0);
+    // Open-Barred Iron Hanging Cage + Visible Captive inside!
+    dyn.addCylinder(gx, gy + 2.0, gz, 1.05, 1.05, 0.16, 10, iron, 0.15);
+    dyn.addCylinder(gx, gy + 4.1, gz, 1.05, 1.05, 0.16, 10, iron, 0.15);
+    for (let b = 0; b < 8; b++) {
+      const ba = (b / 8) * Math.PI * 2;
+      dyn.addCylinder(gx + Math.cos(ba) * 0.96, gy + 2.1, gz + Math.sin(ba) * 0.96, 0.05, 0.05, 2.05, 5, iron, 0.15);
+    }
+    dyn.addCylinder(gx, gy + 2.2, gz, 0.34, 0.28, 1.25, 8, [0.30, 0.84, 0.56], 0.30); // Captive torso
+    dyn.addSphere(gx, gy + 3.68, gz, 0.28, 0.28, 0.28, [0.82, 0.64, 0.48], 0.25);     // Captive head
   }
 
-  // Night-Signal Smugglers: 4 Blinking Electric-Blue Lantern Posts!
+  // Night-Signal Smugglers: Ornate Wrought-Iron Crook Lamp-Posts with Octagonal Electric-Blue Lanterns!
   for (const ns of combat.nightSignals) {
     for (const lt of ns.lanterns) {
       const blink = player.isNight ? (0.45 + 0.55 * Math.max(0, Math.sin(nowSec * 4.5 + lt.phase))) : 0.08;
-      dyn.addBox(lt.wx, lt.wy - 1.7, lt.wz, 0.24, 3.4, 0.24, [0.24, 0.18, 0.14]);
-      dyn.addSphere(lt.wx, lt.wy, lt.wz, 0.52, 0.62, 0.52, player.isNight ? [0.22, 0.82, 1.0] : [0.24, 0.32, 0.38], blink * 2.0);
+      const iron = [0.22, 0.20, 0.24];
+      dyn.addCylinder(lt.wx, lt.wy - 3.4, lt.wz, 0.22, 0.11, 3.2, 6, iron);
+      dyn.addBox(lt.wx + 0.28, lt.wy + 0.25, lt.wz, 0.72, 0.12, 0.12, iron);
+      dyn.addPyramid(lt.wx + 0.42, lt.wy + 0.05, lt.wz, 0.42, 0.34, 6, iron);
+      dyn.addOctahedron(lt.wx + 0.42, lt.wy - 0.25, lt.wz, 0.36, 0.48, 0.36, player.isNight ? [0.22, 0.84, 1.0] : [0.24, 0.32, 0.38], blink * 2.0, nowSec);
     }
   }
 
-  // Silent Sabotage: Rival Supply Wagon + Glowing Wheel Spoke & Hanging Lantern!
+  // Silent Sabotage: Detailed Covered Supply Wagon (4 Spoked Wheels, Plank Bed, Curved Canvas Hoops, Driver Seat & Oil Lantern!)
   for (const sab of combat.sabotages) {
     const gx = sab.wx, gy = sab.groundY, gz = sab.wz;
-    dyn.addBox(gx, gy + 1.6, gz, 4.4, 1.8, 2.4, [0.46, 0.28, 0.15], 0.05);
-    dyn.addBox(gx, gy + 2.8, gz, 4.0, 1.1, 2.2, [0.78, 0.72, 0.58], 0.05);
+    const wood = [0.46, 0.28, 0.15], darkWood = [0.30, 0.19, 0.11], canvasCol = [0.84, 0.78, 0.64];
+    // Plank wagon bed + wooden side rails + driver bench + hitch shafts
+    dyn.addBox(gx, gy + 1.25, gz, 4.6, 0.36, 2.4, darkWood);
+    dyn.addBox(gx, gy + 1.75, gz - 1.15, 4.6, 0.72, 0.14, wood);
+    dyn.addBox(gx, gy + 1.75, gz + 1.15, 4.6, 0.72, 0.14, wood);
+    dyn.addBox(gx - 2.25, gy + 1.75, gz, 0.14, 0.72, 2.3, wood);
+    dyn.addBox(gx + 2.45, gy + 1.55, gz, 0.75, 0.32, 2.0, darkWood); // driver seat
+    dyn.addBox(gx + 3.45, gy + 1.15, gz - 0.65, 1.8, 0.14, 0.14, darkWood);
+    dyn.addBox(gx + 3.45, gy + 1.15, gz + 0.65, 1.8, 0.14, 0.14, darkWood);
+    // Curved ribbed canvas canopy!
+    for (let h = -1.6; h <= 1.65; h += 0.8) {
+      dyn.addCylinder(gx + h, gy + 2.05, gz, 1.22, 1.18, 0.72, 8, canvasCol, 0.05);
+    }
+    // 4 Round Wheels with hubs & axles!
+    for (const wxOff of [-1.45, 1.45]) {
+      dyn.addBox(gx + wxOff, gy + 0.78, gz, 0.22, 0.22, 2.85, darkWood);
+      for (const wzOff of [-1.36, 1.36]) {
+        dyn.addSphere(gx + wxOff, gy + 0.78, gz + wzOff, 0.78, 0.78, 0.16, darkWood);
+        dyn.addSphere(gx + wxOff, gy + 0.78, gz + wzOff, 0.24, 0.24, 0.24, [0.58, 0.44, 0.24]);
+      }
+    }
     for (const st of sab.targets) {
       if (st.hit) continue;
-      dyn.addSphere(st.wx, st.wy, st.wz, 0.58, 0.58, 0.58, [1.0, 0.78, 0.20], 1.85);
+      dyn.addOctahedron(st.wx, st.wy, st.wz, 0.56, 0.56, 0.56, [1.0, 0.80, 0.22], 1.9, nowSec * 2.2);
     }
   }
 
@@ -9419,25 +9751,33 @@ function frame(now) {
   for (const sp of combat.scoutPoints) {
     const col = sp.scanned ? [0.35, 0.95, 0.52] : [1.0, 0.32, 0.20];
     const gy = sp.groundY !== undefined ? sp.groundY : (sp.wy - 4.8);
-    // Full 3D Raider Camp: Tent + Tall Banner Pole + Glowing Banner + Crackling Campfire!
-    dyn.addPyramid(sp.wx - 2.4, gy, sp.wz + 1.2, 2.6, 3.2, 4, [0.58, 0.20, 0.16], 0.15);
-    dyn.addPyramid(sp.wx + 1.8, gy + 0.3, sp.wz + 1.5, 0.55, 1.4 + Math.sin(nowSec * 10 + sp.wx) * 0.3, 5, [1.0, 0.54, 0.12], 1.4);
-    dyn.addBox(sp.wx, gy + 3.2, sp.wz, 0.32, 6.4, 0.32, [0.38, 0.24, 0.14]);
-    dyn.addBox(sp.wx + 1.4, gy + 5.3, sp.wz, 2.8, 1.8, 0.18, col, 1.3);
+    // Detailed 3D Raider Camp: Peaked War Tent + Palisade Stakes + Stone-Ringed Campfire + Heraldic War Banner!
+    dyn.addPyramid(sp.wx - 2.4, gy, sp.wz + 1.2, 2.8, 3.4, 6, [0.58, 0.20, 0.16], 0.15);
+    dyn.addCylinder(sp.wx - 2.4, gy, sp.wz + 1.2, 0.14, 0.10, 3.9, 6, [0.34, 0.22, 0.13]);
+    for (let st = 0; st < 5; st++) {
+      dyn.addCylinder(sp.wx - 3.6 + st * 0.72, gy, sp.wz - 1.6, 0.16, 0.05, 1.9, 5, [0.36, 0.24, 0.14]);
+    }
+    dyn.addDisc(sp.wx + 1.8, gy + 0.08, sp.wz + 1.5, 1.1, 1.1, 10, [0.22, 0.20, 0.22]);
+    dyn.addPyramid(sp.wx + 1.8, gy + 0.2, sp.wz + 1.5, 0.55, 1.4 + Math.sin(nowSec * 10 + sp.wx) * 0.3, 6, [1.0, 0.54, 0.12], 1.4);
+    dyn.addCylinder(sp.wx, gy, sp.wz, 0.16, 0.12, 6.6, 6, [0.38, 0.24, 0.14]);
+    dyn.addBox(sp.wx + 1.4, gy + 6.25, sp.wz, 3.0, 0.18, 0.20, [0.82, 0.68, 0.30], 0.35);
+    dyn.addBox(sp.wx + 1.4, gy + 5.2, sp.wz, 2.8, 1.9, 0.16, col, 1.3);
   }
   for (const dp of combat.deliverPoints) {
     if (dp.kind === "find") {
-      // Missing Person (Cartographer Elena) with guaranteed fallback + warm signal campfire!
       if (dp.model && GLB_CACHE[dp.model]) glbQueue.push({ mesh: GLB_CACHE[dp.model], mat: mat4Character(dp.wx, dp.wy, dp.wz, Math.atan2(player.x - dp.wx, player.z - dp.wz), 1, 1, 1, 0) });
       else dyn.addBox(dp.wx, dp.wy + 1.3, dp.wz, 0.9, 2.5, 0.9, [0.24, 0.62, 0.86], 0.25);
-      dyn.addPyramid(dp.wx + 1.8, dp.wy + 0.3, dp.wz + 1.2, 0.45, 1.1 + Math.sin(nowSec * 9) * 0.25, 5, [1.0, 0.58, 0.14], 1.3);
+      dyn.addPyramid(dp.wx + 1.8, dp.wy + 0.3, dp.wz + 1.2, 0.45, 1.1 + Math.sin(nowSec * 9) * 0.25, 6, [1.0, 0.58, 0.14], 1.3);
     } else {
-      // Unmistakable 3D Delivery Crate Pedestal + Glowing Ground Ring!
-      dyn.addDisc(dp.wx, dp.wy + 0.10, dp.wz, 1.9, 1.9, 14, [0.32, 0.92, 1.0], 0.55);
-      dyn.addBox(dp.wx, dp.wy + 0.65, dp.wz, 1.4, 1.3, 1.4, [0.58, 0.38, 0.18], 0.15, 0.3);
-      dyn.addBox(dp.wx, dp.wy + 1.45, dp.wz, 0.95, 0.55, 0.95, [0.76, 0.60, 0.32], 0.2, 0.6);
+      // Detailed Banded Cargo Pallet + Iron-Strapped Crates + Glowing Delivery Beacon!
+      dyn.addDisc(dp.wx, dp.wy + 0.10, dp.wz, 2.0, 2.0, 18, [0.32, 0.92, 1.0], 0.55);
+      dyn.addBox(dp.wx, dp.wy + 0.14, dp.wz, 2.1, 0.20, 1.9, [0.38, 0.25, 0.14]);
+      dyn.addBox(dp.wx - 0.18, dp.wy + 0.78, dp.wz, 1.35, 1.15, 1.35, [0.60, 0.40, 0.20], 0.15, 0.25);
+      dyn.addBox(dp.wx - 0.18, dp.wy + 0.78, dp.wz, 1.42, 0.14, 1.42, [0.28, 0.30, 0.34], 0.1, 0.25);
+      dyn.addCylinder(dp.wx + 0.62, dp.wy + 0.22, dp.wz + 0.35, 0.36, 0.38, 0.88, 8, [0.46, 0.29, 0.16]);
+      dyn.addBox(dp.wx - 0.18, dp.wy + 1.56, dp.wz, 0.92, 0.52, 0.92, [0.76, 0.60, 0.34], 0.2, 0.55);
     }
-    dyn.addPyramid(dp.wx, dp.wy + 3.2 + Math.sin(nowSec * 3.2) * 0.3, dp.wz, 0.52, 1.25, 4, [0.42, 0.96, 1.0], 1.4);
+    dyn.addOctahedron(dp.wx, dp.wy + 3.4 + Math.sin(nowSec * 3.2) * 0.3, dp.wz, 0.48, 0.95, 0.48, [0.42, 0.96, 1.0], 1.55, nowSec);
   }
 
   // Arrows (Player, Enemy & Stuck)
