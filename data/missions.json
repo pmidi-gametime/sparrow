@@ -27,9 +27,9 @@
     "alignDelta": 5,
     "reward": 160,
     "tier": 1,
-    "desc": "Journey across all 5 biomes and touch every Village Sanctuary Shrine (glowing cyan Waystone) to unlock Fast Travel across the Ring!",
-    "pitch": "Before you chase contracts far and wide, Sparrow, seek out the glowing cyan Sanctuary Shrines in all five villages\u2014Oakhaven, Verdant Canopy, Sunreach, Mirehollow, and Frostspire. Each shrine restores your strength, grants a Shield, and unlocks Fast Travel! Attune all five for 160 Coin.",
-    "completeLine": "Every Sanctuary Shrine across the Five Hearths now answers your call! Fast Travel is unlocked everywhere\u2014here is your 160 Coin explorer bounty!",
+    "desc": "Journey across all 5 biomes and attune every glowing cyan Village Sanctuary Shrine (Full Health + 50 Shield)!",
+    "pitch": "Before you chase contracts far and wide, Sparrow, seek out the glowing cyan Sanctuary Shrines in all five villages\u2014Oakhaven, Verdant Canopy, Sunreach, Mirehollow, and Frostspire. Each shrine restores your strength and grants a +50 Shield! Attune all five for 160 Coin.",
+    "completeLine": "Every Sanctuary Shrine across the Five Hearths now shines in your honor! Here is your 160 Coin explorer bounty!",
     "targetDx": 6,
     "targetDz": 98,
     "count": 5

@@ -33,7 +33,7 @@ if (!gl) {
 const [UPGRADES, NPCS, MISSIONS] = await Promise.all([
   fetch("./data/upgrades.json?v=24").then((r) => r.json()),
   fetch("./data/npcs.json?v=26").then((r) => r.json()),
-  fetch("./data/missions.json?v=27").then((r) => r.json()),
+  fetch("./data/missions.json?v=28").then((r) => r.json()),
 ]);
 
 let state = createDefaultState(1);
@@ -543,25 +543,46 @@ const STRUCT_FILES = {
 const STRUCT_CACHE = {};
 
 (async function runGlbQueue() {
-  const priorityChars = ["farmer", "man_long_sleeves", "hooded_stranger", "adventurer", "soldier", "evil_wizard", "viking"];
+  // Prioritize ALL named NPC models + core structures, and load concurrently in batches of 6 (with retry)
+  // so no NPC ever falls back to a placeholder box!
+  const namedCharModels = [...new Set(NPCS.map((n) => n.model).filter((m) => MODEL_FILES[m]))];
+  const remainingChars = Object.keys(MODEL_FILES).filter((k) => !namedCharModels.includes(k));
   const priorityStructs = ["tavern", "windmill", "house_medieval", "market_stall", "well", "campfire", "wagon_cart"];
-  const jobs = [];
-  for (const k of priorityStructs) {
+  const remainingStructs = Object.keys(STRUCT_FILES).filter((k) => !priorityStructs.includes(k));
+
+  const loadChar = async (k) => {
+    const url = MODEL_FILES[k];
+    const h = 2.85 * (MODEL_HEIGHT_MULT[k] || 1.0);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        GLB_CACHE[k] = await loadGlbMesh(gl, url, h);
+        return;
+      } catch (e) {
+        if (attempt === 1) console.warn(`GLB char load failed (${k}):`, e);
+      }
+    }
+  };
+  const loadStruct = async (k) => {
     const [url, th] = STRUCT_FILES[k];
-    jobs.push(() => loadGlbMesh(gl, url, th, "idle", true).then((m) => { STRUCT_CACHE[k] = m; }));
-  }
-  for (const k of priorityChars) {
-    jobs.push(() => loadGlbMesh(gl, MODEL_FILES[k], 2.85 * (MODEL_HEIGHT_MULT[k] || 1.0)).then((m) => { GLB_CACHE[k] = m; }));
-  }
-  for (const [k, [url, th]] of Object.entries(STRUCT_FILES)) {
-    if (!priorityStructs.includes(k)) jobs.push(() => loadGlbMesh(gl, url, th, "idle", true).then((m) => { STRUCT_CACHE[k] = m; }));
-  }
-  for (const [k, url] of Object.entries(MODEL_FILES)) {
-    if (!priorityChars.includes(k)) jobs.push(() => loadGlbMesh(gl, url, 2.85 * (MODEL_HEIGHT_MULT[k] || 1.0)).then((m) => { GLB_CACHE[k] = m; }));
-  }
-  for (const job of jobs) {
-    try { await job(); } catch (e) { console.warn("GLB load failed:", e); }
-    await new Promise((r) => setTimeout(r, 16));
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        STRUCT_CACHE[k] = await loadGlbMesh(gl, url, th, "idle", true);
+        return;
+      } catch (e) {
+        if (attempt === 1) console.warn(`GLB struct load failed (${k}):`, e);
+      }
+    }
+  };
+
+  const jobs = [
+    ...namedCharModels.map((k) => () => loadChar(k)),
+    ...priorityStructs.map((k) => () => loadStruct(k)),
+    ...remainingChars.map((k) => () => loadChar(k)),
+    ...remainingStructs.map((k) => () => loadStruct(k)),
+  ];
+  const BATCH = 6;
+  for (let i = 0; i < jobs.length; i += BATCH) {
+    await Promise.allSettled(jobs.slice(i, i + BATCH).map((fn) => fn()));
   }
 })();
 
@@ -891,16 +912,13 @@ function buildWorldMesh() {
     lbox(tx + 0.06, 1.98, tz + 1.02, 0.14, 0.14, 0.14, [0.95, 0.28, 0.24], 0.4);      // red fletching
   }
 
-  // Mirehollow Boardwalk & Monolith
+  // Mirehollow Boardwalk (Monolith is rendered dynamically in frame() so it shifts Red -> Cyan after boss defeat!)
   for (let bx = 64; bx <= 116; bx += 3) {
     const bz = -20 + Math.sin(bx * 0.12) * 6;
     const [wx, wz] = toWorld(bx, bz);
     const bY = getHeight(wx, wz) + 0.18;
     mb.addBox(wx, bY, wz, 7.2, 0.32, 4.4, [0.45, 0.31, 0.19]);
   }
-  const [monX, monZ] = toWorld(126, -58);
-  const monY = getHeight(monX, monZ);
-  mb.addBox(monX, monY + 4.0, monZ, 2.4, 8.0, 2.4, [0.28, 0.88, 0.84], 0.85);
 
   for (let i = 0; i < 64; i++) {
     const mx = 56 + hash2(i, 71) * 92, mz = -142 + hash2(i, 83) * 168;
@@ -2078,20 +2096,37 @@ function enterDemonBossFromOverworld() {
 
 function openMireMonolithModal() {
   const cleared = state.completedMissions.includes("mire_demon_monolith");
+  // Once Malvex is banished, the boss is NOT repeatable — the Purified Cyan Monolith acts as a Health & Shield Shrine!
+  if (cleared) {
+    const remCd = shrineCooldowns.get("mire_monolith") || 0;
+    if (remCd > 0) {
+      SoundFX.tick(260);
+      toast(`⏳ Purified Mirehollow Monolith is recharging — Heal & Shield ready in ${Math.ceil(remCd)}s!`);
+    } else {
+      state.player.hp = state.player.maxHp;
+      state.player.shield = state.player.maxShield || 50;
+      shrineCooldowns.set("mire_monolith", SHRINE_COOLDOWN_SEC);
+      SoundFX.shrineBless();
+      if (shieldRow) {
+        shieldRow.classList.add("shrine-flash");
+        setTimeout(() => shieldRow.classList.remove("shrine-flash"), 900);
+      }
+      toast(`✦ Purified Mirehollow Monolith — Full Health (${state.player.hp}/${state.player.maxHp}) & +${state.player.shield} Shield! (30s recharge)`);
+      autoSave();
+    }
+    return;
+  }
   openBetaModal(
-    cleared ? "✦ PURIFIED MIREHOLLOW MONOLITH — ETHEREAL REMATCH" : "👹 MIREHOLLOW CURSED MONOLITH — ETHEREAL BOSS RIFT",
-    `<p style="font-size:16px;">${cleared
-      ? "The towering monolith hums peacefully since you banished <strong>Malvex, the Floating Demon Spirit</strong>. Step back through the rift anytime for a rematch!"
-      : "An ancient glowing monolith towers over the bog—its surface cracks with crimson lightning. Stepping through tears open an Ethereal Abyss haunted by <strong>Malvex, the Floating Demon Spirit</strong>!"
-    }</p>
+    "👹 MIREHOLLOW CURSED MONOLITH — ETHEREAL BOSS RIFT",
+    `<p style="font-size:16px;">An ancient crimson monolith towers over the bog—its surface cracks with dark red lightning. Stepping through tears open an Ethereal Abyss haunted by <strong>Malvex, the Floating Demon Spirit</strong>!</p>
      <div class="beta-note">
        <div><strong>3-Phase Ethereal Boss Fight:</strong> Strafe across the floating obsidian platform to dodge—or shoot incoming fiery <strong>Spirit Orbs</strong> right out of the sky!</div>
        <div><strong>Phase II Twist:</strong> Shatter all 3 orbiting <strong>Cursed Soul-Lanterns</strong> to break Malvex's barrier and stun it!</div>
-       <div><strong>Reward:</strong> ${cleared ? "Glory & Practice (Already Cleared)" : "<strong>🪙 220 Coin + 18 Good Reputation</strong>"}</div>
+       <div><strong>Reward:</strong> <strong>🪙 220 Coin + 18 Good Reputation</strong> &amp; purifies the Monolith into a permanent <strong>Health Shrine</strong>!</div>
      </div>`,
     [
       {
-        label: cleared ? "👹 Enter Rift — Rematch Malvex" : "👹 Step Through Monolith Rift → Fight Demon Spirit!",
+        label: "👹 Step Through Monolith Rift → Fight Demon Spirit!",
         className: "start-btn",
         onClick: () => { closeBetaModal(true); enterDemonBossFromOverworld(); },
       },
@@ -2118,10 +2153,9 @@ function showDemonBossVictory(session) {
     "★ DEMON SPIRIT BANISHED — MIREHOLLOW MONOLITH PURIFIED! ★",
     `<p style="font-size:17px;color:#ffe69b;"><strong>You shattered Malvex, the Floating Demon Spirit, and cleansed the Mirehollow Monolith!</strong></p>
      <p>Spirit Orbs Deflected Mid-Air: <strong>${session.orbsShotDown}</strong>${firstClear ? ` &bull; Reward: <strong style="color:#7dffb0;">+🪙 ${monM.reward} Coin &amp; +18 Good!</strong>` : ""}</p>
-     <p class="beta-note">The eerie crimson aura lifts from the Mirehollow Swamp. You may return to the monolith anytime for a rematch!</p>`,
+     <p class="beta-note">The crimson curse is gone forever! The Mirehollow Monolith now glows serene cyan and serves as a permanent <strong>Health &amp; Shield Shrine</strong>.</p>`,
     [
       { label: "✦ Return to Mirehollow Swamp", className: "start-btn", onClick: () => { closeBetaModal(true); exitDemonBossToOverworld(); } },
-      { label: "👹 Rematch Malvex", className: "hud-btn", onClick: () => { closeBetaModal(true); startDemonBossBattle(); } },
     ]
   );
 }
@@ -3742,7 +3776,7 @@ function showMissionStartPopup(m, isDynamic = false) {
   } else if (mType === "shrines") {
     const doneS = (state.unlockedShrines || []).length;
     steps.push(`Follow the <strong>★ Gold Star</strong> to each of the <strong>5 glowing cyan Village Sanctuary Shrines</strong> (${doneS}/5 attuned so far).`);
-    steps.push(`Click or press <strong>[${intKey}]</strong> on each shrine to heal, gain a +50 Shield, and permanently unlock <strong>Fast Travel</strong> to that village!`);
+    steps.push(`Click or press <strong>[${intKey}]</strong> on each shrine to restore full Health, gain a +50 Shield, and attune that village's Hearth!`);
     steps.push(`Attune all 5 shrines across the Ring to earn <strong>🪙 ${m.reward} Coin</strong>!`);
   } else if (mType === "boss_finale") {
     steps.push(`Travel to the <strong>Great Conduit Stonehenge Crater (0, 0)</strong> (<strong>${dist}m ${dir}</strong>).`);
@@ -3923,7 +3957,7 @@ function openNpcDialogue(target) {
     return;
   }
 
-  // Village Sanctuary Shrine (30s Cooldown for HP/Shield + Unlocks Fast Travel + Advances 5-Shrines Quest!)
+  // Village Sanctuary Shrine (30s Cooldown for HP/Shield + Advances 5-Shrines Quest — no Fast Travel!)
   if (target.kind === "sanctuary_shrine") {
     if (!state.unlockedShrines) state.unlockedShrines = [];
     const isNew = !state.unlockedShrines.includes(target.id);
@@ -3939,7 +3973,7 @@ function openNpcDialogue(target) {
       SoundFX.tick(260);
       toast(
         isNew
-          ? `✦ ${target.name} ATTUNED! Fast Travel UNLOCKED (${count}/5) • Heal/Shield recharging (${Math.ceil(remCd)}s)`
+          ? `✦ ${target.name} ATTUNED! (${count}/5 Shrines) • Heal/Shield recharging (${Math.ceil(remCd)}s)`
           : `⏳ ${target.name} is recharging — Heal & Shield ready in ${Math.ceil(remCd)}s!`
       );
     } else {
@@ -3954,7 +3988,7 @@ function openNpcDialogue(target) {
       }
       toast(
         isNew
-          ? `✦ ${target.name} ATTUNED! Fast Travel UNLOCKED (${count}/5 Shrines) • Full HP & +${state.player.shield} Shield! (30s recharge)`
+          ? `✦ ${target.name} ATTUNED! (${count}/5 Shrines) • Full HP & +${state.player.shield} Shield! (30s recharge)`
           : `✦ ${target.name} — Full Health (${state.player.hp}/${state.player.maxHp}) & +${state.player.shield} Shield! (30s recharge)`
       );
     }
@@ -4969,7 +5003,13 @@ function getNearbyTarget() {
     const dot = dMon < 0.2 ? 1 : ((MIRE_MONOLITH.wx - player.x) * fx + (MIRE_MONOLITH.wz - player.z) * fz) / dMon;
     if (dot >= monCos) {
       const done = state.completedMissions.includes("mire_demon_monolith");
-      return { ...MIRE_MONOLITH, name: done ? "Mirehollow Monolith (Rematch Demon Spirit)" : "Enter Mirehollow Monolith Rift (Demon Spirit Boss!)" };
+      const monCd = Math.ceil(shrineCooldowns.get("mire_monolith") || 0);
+      return {
+        ...MIRE_MONOLITH,
+        name: done
+          ? (monCd > 0 ? `Purified Monolith Shrine (Recharging ${monCd}s)` : "Purified Monolith Shrine (Heal + Shield)")
+          : "Enter Cursed Monolith Rift (Demon Spirit Boss!)",
+      };
     }
   }
   // Center Crater Ethereal Conduit Portal (unless Act IV final boss is actively occupying the crater!)
@@ -5336,7 +5376,12 @@ function updateCompasses(playerDeg, objNav) {
     }
     const dMonC = Math.hypot(player.x - MIRE_MONOLITH.wx, player.z - MIRE_MONOLITH.wz);
     if (dMonC < 150) {
-      markers.push({ glyph: "👹", label: "Mirehollow Monolith (Demon Spirit)", wx: MIRE_MONOLITH.wx, wz: MIRE_MONOLITH.wz, cls: "solid evil", clamp: false });
+      const monPurified = state.completedMissions.includes("mire_demon_monolith");
+      markers.push(
+        monPurified
+          ? { glyph: "✦", label: "Purified Monolith (Health Shrine)", wx: MIRE_MONOLITH.wx, wz: MIRE_MONOLITH.wz, cls: "solid waypoint", clamp: false }
+          : { glyph: "👹", label: "Mirehollow Cursed Monolith (Demon Spirit)", wx: MIRE_MONOLITH.wx, wz: MIRE_MONOLITH.wz, cls: "solid evil", clamp: false }
+      );
     }
     for (const sr of VILLAGE_SHRINES) {
       const d = Math.hypot(player.x - sr.wx, player.z - sr.wz);
@@ -5827,38 +5872,23 @@ function buildTestBench() {
 openTestBenchBtn.addEventListener("click", () => { buildTestBench(); testBenchModal.classList.remove("hidden"); });
 closeTestBenchBtn.addEventListener("click", () => testBenchModal.classList.add("hidden"));
 
-// Fast Travel buttons (Discover-to-Unlock via Village Sanctuary Shrines!)
+// Compass Waypoint landmark buttons (Walking-only Ring — clicking sets a ♠ Compass Waypoint, no Fast Travel!)
 function renderFastTravelList() {
   if (!fastTravelList) return;
   fastTravelList.innerHTML = "";
-  FAST_TRAVEL.forEach((ft) => {
-    const unlocked = isVillageFastTravelUnlocked(state, ft.villageKey);
+  FAST_TRAVEL.forEach((ft, idx) => {
     const exiled = isVillageExiled(state, ft.villageKey);
     const btn = document.createElement("button");
-    btn.className = "ft-btn" + (unlocked && !exiled ? "" : " locked");
-    btn.style.opacity = unlocked && !exiled ? "1" : "0.72";
+    btn.className = "ft-btn" + (exiled ? " locked" : "");
     btn.textContent = exiled
-      ? `☠ ${ft.label} (EXILED!)`
-      : unlocked ? `✓ ${ft.label}` : `🔒 ${ft.label} (Touch Shrine to Unlock)`;
+      ? `☠ [${idx + 1}] ${ft.label} (EXILED)`
+      : `♠ [${idx + 1}] ${ft.label}`;
     btn.addEventListener("click", () => {
-      if (exiled) {
-        toast(`☠ You are EXILED from ${ft.label} — Fast Travel denied!`);
-        return;
-      }
-      if (!unlocked) {
-        const sr = VILLAGE_SHRINES.find((s) => s.villageKey === ft.villageKey);
-        if (sr) {
-          state.waypoint = { wx: sr.wx, wz: sr.wz };
-          autoSave();
-          renderMiniMap();
-          toast(`🔒 Hike to ${sr.name} to unlock Fast Travel! (♠ Waypoint set)`);
-        }
-        return;
-      }
       const [wx, wz] = toWorld(ft.dx, ft.dz);
-      player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4; player.vy = 0; player.onGround = true; player.yaw = ft.yaw;
-      closePauseMenu();
-      toast(`Fast-traveled: ${ft.label}`);
+      state.waypoint = { wx, wz };
+      autoSave();
+      renderMiniMap();
+      toast(`♠ Compass Waypoint set: ${ft.label}`);
     });
     fastTravelList.appendChild(btn);
   });
@@ -5981,7 +6011,7 @@ function renderContactsTab() {
   const regionChips = [
     ["oakhaven", "Oakhaven"], ["canopy", "Canopy"], ["sunreach", "Sunreach"], ["mirehollow", "Mirehollow"], ["frostspire", "Frostspire"],
   ].map(([k, lbl]) => {
-    const ft = isVillageFastTravelUnlocked(state, k);
+    const attuned = (state.unlockedShrines || []).includes(`shrine_${k}`);
     const exiled = isVillageExiled(state, k);
     const wary = isVillageWary(state, k);
     const hot = isVillageHot(state, k);
@@ -5994,7 +6024,7 @@ function renderContactsTab() {
       : rec ? `<span style="color:#7dffb0;">★ RECOMMENDED</span>`
       : `${jobsLeft} side-jobs left`;
     return `<div style="background:rgba(16,24,42,0.85);border:1px solid ${exiled || hot ? "#ff6868" : wary ? "#ffca6b" : rec ? "#58f2b0" : "rgba(180,200,230,0.28)"};border-radius:6px;padding:6px 9px;font-size:12px;">
-      <strong style="color:#ffe49c;">${exiled ? "☠" : ft ? "✦" : "🔒"} ${lbl}</strong><br>${status}
+      <strong style="color:#ffe49c;">${exiled ? "☠" : attuned ? "✦" : "◈"} ${lbl}</strong><br>${status}
     </div>`;
   }).join("");
   factionsPanel.innerHTML = `
@@ -8740,16 +8770,20 @@ function frame(now) {
     dyn.addBox(cov.wx + 4.8, fy + 5.3, cov.wz - 2.4, 2.4, 1.5, 0.16, [0.92, 0.16, 0.22], 1.15);
   }
 
-  // Mirehollow Cursed Monolith — Orbiting eerie crimson/violet wisps (turns serene gold-cyan once Malvex is banished!)
-  if (Math.hypot(camX - MIRE_MONOLITH.wx, camZ - MIRE_MONOLITH.wz) < 230) {
+  // Mirehollow Monolith — Towering CRIMSON RED before Malvex is defeated -> Serene CYAN Health Shrine after!
+  if (Math.hypot(camX - MIRE_MONOLITH.wx, camZ - MIRE_MONOLITH.wz) < 280) {
     const purified = state.completedMissions.includes("mire_demon_monolith");
-    const wCol1 = purified ? [0.36, 0.98, 0.86] : [0.95, 0.20, 0.45];
-    const wCol2 = purified ? [1.0, 0.90, 0.48] : [0.72, 0.28, 1.0];
+    const monOnCd = purified && (shrineCooldowns.get("mire_monolith") || 0) > 0;
+    const monCol = purified ? (monOnCd ? [0.16, 0.44, 0.48] : [0.28, 0.88, 0.84]) : [0.92, 0.14, 0.18];
+    const monEm = purified ? (monOnCd ? 0.30 : 0.90) : (1.05 + Math.sin(nowSec * 3.5) * 0.25);
+    dyn.addBox(MIRE_MONOLITH.wx, MIRE_MONOLITH.wy + 4.0, MIRE_MONOLITH.wz, 2.4, 8.0, 2.4, monCol, monEm);
+    const wCol1 = purified ? [0.36, 0.98, 0.86] : [1.0, 0.20, 0.24];
+    const wCol2 = purified ? [1.0, 0.90, 0.48] : [0.95, 0.42, 0.16];
     for (let k = 0; k < 8; k++) {
-      const a = nowSec * (k % 2 ? 1.2 : -0.95) + (k / 8) * Math.PI * 2;
+      const a = nowSec * (monOnCd ? 0.35 : (k % 2 ? 1.2 : -0.95)) + (k / 8) * Math.PI * 2;
       const r = 2.6 + (k % 3) * 1.1;
       const wy = MIRE_MONOLITH.wy + 1.5 + (k % 4) * 1.8 + Math.sin(nowSec * 2.5 + k) * 0.5;
-      dyn.addPyramid(MIRE_MONOLITH.wx + Math.cos(a) * r, wy, MIRE_MONOLITH.wz + Math.sin(a) * r, 0.34, 0.85, 4, k % 2 ? wCol1 : wCol2, 1.8);
+      dyn.addPyramid(MIRE_MONOLITH.wx + Math.cos(a) * r, wy, MIRE_MONOLITH.wz + Math.sin(a) * r, 0.34, 0.85, 4, k % 2 ? wCol1 : wCol2, monOnCd ? 0.45 : 1.8);
     }
   }
 
@@ -8783,7 +8817,7 @@ function frame(now) {
     const isFighting = npc.provoked || (!npc.isShop && npc.alignment !== "evil" && (isTownsHostile(state) || hostileVillages.has(npc.villageKey) || isVillageHot(state, npc.villageKey)));
     if (canMove && !isFighting && !npc.defendingAnimal && !activeDuelNpc) updateWanderer(npc, worldDt, dialogueOpen && activeDialogNpc?.id === npc.id);
     if (Math.hypot(camX - npc.wx, camZ - npc.wz) < 190) {
-      const mesh = GLB_CACHE[npc.model];
+      const mesh = GLB_CACHE[npc.model] || GLB_CACHE.hooded_stranger || GLB_CACHE.adventurer || GLB_CACHE.farmer;
       const halRunning = introSeq?.phase === "hal_run_in" && npc.id === "hal";
       const runBob = halRunning ? Math.abs(Math.sin(npc.walkPhase)) * 0.22 : 0;
       const runTilt = halRunning ? Math.sin(npc.walkPhase) * 0.10 : 0;
@@ -9213,10 +9247,13 @@ function frame(now) {
     }
     {
       const monDone = state.completedMissions.includes("mire_demon_monolith");
+      const monCd = Math.ceil(shrineCooldowns.get("mire_monolith") || 0);
       projectObjectiveTag(
         "mire_monolith_tag", MIRE_MONOLITH.wx, MIRE_MONOLITH.wy + 9.2, MIRE_MONOLITH.wz,
-        monDone ? "✦ PURIFIED MONOLITH — REMATCH DEMON SPIRIT [Click / E]" : "👹 CURSED MONOLITH — FIGHT DEMON SPIRIT [Click / E]",
-        monDone ? "enemy-tag shop" : "enemy-tag hostile", 130
+        monDone
+          ? (monCd > 0 ? `⏳ PURIFIED MONOLITH SHRINE (Recharging ${monCd}s)` : "✦ PURIFIED MONOLITH — HEALTH SHRINE [Click / E]")
+          : "👹 CURSED MONOLITH — FIGHT DEMON SPIRIT [Click / E]",
+        monDone ? (monCd > 0 ? "enemy-tag" : "enemy-tag protectee") : "enemy-tag hostile", 130
       );
     }
   }
