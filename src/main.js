@@ -1715,9 +1715,22 @@ const player = {
   x: tutStartX, z: tutStartZ, y: getHeight(tutStartX, tutStartZ) + 2.4,
   vy: 0, onGround: true, yaw: 0.35, pitch: -0.02, bob: 0,
   moveSpeed: 0,
+  fallingOffEdge: false,
   isNight: false, dayLight: 1.0, cycleSec: 90,
   respawnInvuln: 0,
 };
+
+function isOffMapEdge(wx, wz) {
+  return Math.abs(wx) > HALF || Math.abs(wz) > HALF;
+}
+
+function clampActorToMap(actor) {
+  const lim = HALF - 8;
+  if (actor.wx < -lim) actor.wx = -lim;
+  else if (actor.wx > lim) actor.wx = lim;
+  if (actor.wz < -lim) actor.wz = -lim;
+  else if (actor.wz > lim) actor.wz = lim;
+}
 let boarSpotTimer = 0;
 let missedTutShot = false;
 let listenStartedAt = 0;
@@ -4487,10 +4500,13 @@ function handlePlayerDeath(sourceName) {
     // 1st offense: Respawn right at the closest village (now wary & skeptical, NOT attacking!)
     bestV = assaultedVObj;
   } else {
-    // Normal death OR 2nd offense Exile (MUST respawn in a DIFFERENT non-exiled village!)
+    // Normal death OR 2nd offense Exile (MUST respawn at nearest FRIENDLY non-exiled, non-hostile village!)
     let candidates = isTownsHostile(state)
       ? VILLAGES.filter((v) => v.safeForEvil)
-      : VILLAGES.filter((v) => !v.safeForEvil && !isVillageExiled(state, v.id) && v.id !== assaultedVKey);
+      : VILLAGES.filter((v) => !v.safeForEvil && !isVillageExiled(state, v.id) && !isVillageHot(state, v.id) && v.id !== assaultedVKey);
+    if (!candidates.length) {
+      candidates = VILLAGES.filter((v) => !v.safeForEvil && !isVillageExiled(state, v.id) && v.id !== assaultedVKey);
+    }
     if (!candidates.length) candidates = VILLAGES.filter((v) => v.safeForEvil);
     let bestD = Infinity;
     for (const v of candidates) {
@@ -4519,6 +4535,7 @@ function handlePlayerDeath(sourceName) {
     player.y = getHeight(player.x, player.z) + 2.4;
     player.vy = 0;
     player.onGround = true;
+    player.fallingOffEdge = false;
     player.respawnInvuln = 3.0;
     isPlayerDying = false;
     state.player.hp = state.player.maxHp;
@@ -4542,11 +4559,15 @@ function handlePlayerDeath(sourceName) {
         [{ label: "Stand Up Carefully", className: "choice-btn", onClick: () => closeBetaModal(true) }]
       );
     } else {
+      const fellOff = sourceName === "abyss_fall";
       openBetaModal(
-        "YOU FELL IN BATTLE",
-        `<p>Struck down by <strong>${sourceName}</strong>. You recovered at <strong>${bestV.name}</strong> with full health.</p>
+        fellOff ? "YOU FELL OFF THE EDGE OF THE WORLD" : "YOU FELL IN BATTLE",
+        `<p>${fellOff
+          ? `You plunged off the edge of the Shattered Ring into the abyss! You recovered safely at <strong>${bestV.name}</strong> with full health.`
+          : `Struck down by <strong>${sourceName}</strong>. You recovered at <strong>${bestV.name}</strong> with full health.`
+        }</p>
          <p class="beta-note">All of your active missions, coin, and bow upgrades remain intact. Rest at campfires, touch a Sanctuary Shrine for +50 Shield, or press [H] to heal!</p>`,
-        [{ label: "Get Back in the Fight", className: "choice-btn", onClick: () => closeBetaModal(true) }]
+        [{ label: fellOff ? `Rise in ${bestV.name}` : "Get Back in the Fight", className: "choice-btn", onClick: () => closeBetaModal(true) }]
       );
     }
   }, 420);
@@ -7442,22 +7463,31 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
     }
   }
 
-  // Outer-Map Lost Child Following Player (Matches Sparrow's Exact Speed!)
+  // Keep NPCs, enemies & wild animals safely inside the map bounds (ONLY the player can fall off the edge!)
+  for (const e of combat.entities) {
+    if (e.state !== "dead") { clampActorToMap(e); e.wy = getHeight(e.wx, e.wz); }
+  }
+  for (const n of NPC_WORLD) { clampActorToMap(n); n.wy = getHeight(n.wx, n.wz); }
+  for (const bg of BACKGROUND_NPCS) { if (!bg.dead) { clampActorToMap(bg); bg.wy = getHeight(bg.wx, bg.wz); } }
+
+  // Outer-Map Lost Child Following Player (Matches Sparrow's Exact Speed, stays safely inside map edge!)
   if (state.activeLostChild && !isIntroIsolated()) {
     const ch = LOST_CHILDREN.find((c) => c.id === state.activeLostChild);
-    if (ch) {
+    if (ch && !isOffMapEdge(player.x, player.z)) {
       const dx = player.x - ch.wx, dz = player.z - ch.wz;
       const dist = Math.hypot(dx, dz);
       if (dist > 45) {
-        // Fast-traveled or jumped down a cliff -> teleport gently right behind Sparrow!
+        // Fast-traveled or respawned -> teleport gently right behind Sparrow safely inside map!
         ch.wx = player.x + Math.sin(player.yaw) * 3.5;
         ch.wz = player.z + Math.cos(player.yaw) * 3.5;
+        clampActorToMap(ch);
         ch.wy = getHeight(ch.wx, ch.wz);
       } else if (dist > 3.5) {
         const matchSpd = Math.max(12.8, (player.moveSpeed || 13.5) * 1.06);
         const step = Math.min(dist - 3.0, matchSpd * rawDt);
         ch.wx += (dx / dist) * step;
         ch.wz += (dz / dist) * step;
+        clampActorToMap(ch);
         ch.wy = getHeight(ch.wx, ch.wz);
         ch.yaw = Math.atan2(dx, dz);
         ch.walkPhase += rawDt * (matchSpd > 16 ? 15 : 10);
@@ -8249,10 +8279,14 @@ function frame(now) {
       const speed = (keys[settings.keys.jog] && !combat.bow.drawing ? 23.0 : 13.5) * drawSlowWalk;
       player.moveSpeed = speed;
       const sinY = Math.sin(player.yaw), cosY = Math.cos(player.yaw);
-      const nx = Math.max(-HALF + 16, Math.min(HALF - 16, player.x + (-sinY * fwd + cosY * strafe) * speed * rawDt));
-      const nz = Math.max(-HALF + 16, Math.min(HALF - 16, player.z + (-cosY * fwd - sinY * strafe) * speed * rawDt));
+      // Player CAN walk right off the outer cliffs of the map and fall into the abyss!
+      const nx = player.x + (-sinY * fwd + cosY * strafe) * speed * rawDt;
+      const nz = player.z + (-cosY * fwd - sinY * strafe) * speed * rawDt;
       const maxStep = player.onGround ? 3.2 : 1.5;
-      if (getHeight(nx, nz) + 2.4 - player.y < maxStep) { player.x = nx; player.z = nz; }
+      if (isOffMapEdge(nx, nz) || getHeight(nx, nz) + 2.4 - player.y < maxStep) {
+        player.x = nx;
+        player.z = nz;
+      }
       for (const s of WORLD_STRUCTURES) {
         if (!s.colR) continue;
         const dx = player.x - s.wx, dz = player.z - s.wz;
@@ -8272,14 +8306,32 @@ function frame(now) {
       player.moveSpeed = 0;
     }
 
-    const groundY = getHeight(player.x, player.z);
-    if (player.onGround) {
-      player.y += (groundY + 2.4 - player.y) * Math.min(1, rawDt * 14);
-      player.vy = 0;
-    } else {
-      player.vy -= 28 * rawDt;
+    if (isOffMapEdge(player.x, player.z)) {
+      // Plunging off the edge of the Shattered Ring into the abyss!
+      player.onGround = false;
+      if (!player.fallingOffEdge) {
+        player.fallingOffEdge = true;
+        SoundFX.hurt();
+        toast("⚠ You stepped off the edge of the Shattered Ring!");
+      }
+      player.vy -= 34 * rawDt;
       player.y += player.vy * rawDt;
-      if (player.y <= groundY + 2.4) { player.y = groundY + 2.4; player.vy = 0; player.onGround = true; }
+      combat.damageFlash = Math.max(combat.damageFlash, Math.min(0.85, Math.max(0, (-player.y) / 60)));
+      if (player.y < -62 && !isPlayerDying) {
+        state.player.hp = 0;
+        handlePlayerDeath("abyss_fall");
+      }
+    } else {
+      player.fallingOffEdge = false;
+      const groundY = getHeight(player.x, player.z);
+      if (player.onGround) {
+        player.y += (groundY + 2.4 - player.y) * Math.min(1, rawDt * 14);
+        player.vy = 0;
+      } else {
+        player.vy -= 28 * rawDt;
+        player.y += player.vy * rawDt;
+        if (player.y <= groundY + 2.4) { player.y = groundY + 2.4; player.vy = 0; player.onGround = true; }
+      }
     }
 
     updateCombatSimulation(rawDt, worldDt, nowSec);
@@ -8354,7 +8406,9 @@ function frame(now) {
 
     const deg = (((-player.yaw * 180) / Math.PI) % 360 + 360) % 360;
     headingReadout.textContent = `${["N","NE","E","SE","S","SW","W","NW"][Math.round(deg / 45) % 8]} ${Math.round(deg)}°`;
-    altitudeReadout.textContent = `Elev ${Math.round(getHeight(player.x, player.z))}m`;
+    altitudeReadout.textContent = isOffMapEdge(player.x, player.z)
+      ? `Elev ${Math.round(player.y - 2.4)}m (ABYSS!)`
+      : `Elev ${Math.round(getHeight(player.x, player.z))}m`;
     coinReadout.textContent = `🪙 ${state.player.coins} Coin`;
     const aInfo = getAlignmentInfo(state.alignment);
     alignBadge.textContent = aInfo.badge;
