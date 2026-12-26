@@ -1904,10 +1904,6 @@ function showConduitWaveResult(session) {
 }
 
 function relockPointer() {
-  if (fieldPayoffSeq) {
-    finishFieldPayoffRunner();
-    return;
-  }
   if (isUiBlocking()) return;
   if (document.pointerLockElement !== canvas && canvas.requestPointerLock) {
     try { Promise.resolve(canvas.requestPointerLock()).catch(() => {}); } catch {}
@@ -2326,7 +2322,7 @@ function completeMissionTurnIn(m) {
     const prevH = state.villageHeat[vKey] || 0;
     state.villageHeat[vKey] = Math.min(100, prevH + 25);
     if (prevH < VILLAGE_HEAT_HOSTILE && state.villageHeat[vKey] >= VILLAGE_HEAT_HOSTILE) {
-      hostileVillages.add(vKey);
+      hostileVillages.set(vKey, 120);
       toast(`⚠ ${m.village} Watch is hunting you for your dark deeds! Lay low in ${suggestNextVillageName(vKey)}!`);
     }
   }
@@ -4374,7 +4370,7 @@ canvas.addEventListener("mousedown", (e) => {
     finishPortalWarp();
     return;
   }
-  if (fieldPayoffSeq) {
+  if (fieldPayoffSeq && fieldPayoffSeq.t > 0.35) {
     finishFieldPayoffRunner();
     return;
   }
@@ -4528,10 +4524,6 @@ window.addEventListener("keyup", (e) => {
 let telescopeFov = 24;
 let currentFov = settings.fov;
 window.addEventListener("wheel", (e) => {
-  if (fieldPayoffSeq) {
-    finishFieldPayoffRunner();
-    return;
-  }
   if (isUiBlocking()) return;
   if (keys[settings.keys.zoom]) {
     telescopeFov = Math.max(10, Math.min(48, telescopeFov + (e.deltaY > 0 ? 3 : -3)));
@@ -5016,13 +5008,13 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
       npc.knockedOutTimer = Math.max(0, npc.knockedOutTimer - worldDt);
       continue;
     }
-    const hostileNow = npc.provoked || (!npc.isShop && npc.alignment !== "evil" && (isTownsHostile(state) || hostileVillages.has(npc.villageKey)));
+    const hostileNow = npc.provoked || (!npc.isShop && npc.alignment !== "evil" && (isTownsHostile(state) || hostileVillages.has(npc.villageKey) || isVillageHot(state, npc.villageKey)));
     runNpcCombatBehavior(npc, hostileNow);
   }
 
   for (const bg of BACKGROUND_NPCS) {
     if (bg.dead) continue;
-    const hostileNow = bg.provoked || isTownsHostile(state) || hostileVillages.has(bg.villageKey);
+    const hostileNow = bg.provoked || isTownsHostile(state) || hostileVillages.has(bg.villageKey) || isVillageHot(state, bg.villageKey);
     runNpcCombatBehavior(bg, hostileNow);
   }
 
@@ -5443,11 +5435,7 @@ function frame(now) {
     const w = window.innerWidth, h = window.innerHeight;
     const liveIds = new Set();
     const projTag = (id, wx, wy, wz, text, cls) => {
-      if (fieldPayoffSeq) {
-    finishFieldPayoffRunner();
-    return;
-  }
-  if (isUiBlocking()) return;
+      if (isUiBlocking()) return;
       const vClip = mulMat4Vec4(cProj, mulMat4Vec4(cView, [wx, wy, wz, 1]));
       if (vClip[3] <= 0.2) return;
       const nx = vClip[0] / vClip[3], ny = vClip[1] / vClip[3];
@@ -5712,7 +5700,7 @@ function frame(now) {
           state.tutorialStep = 2;
         }
       }
-    } else {
+    } else if (!fieldPayoffSeq) {
       railBanner.classList.add("hidden");
     }
 
@@ -6333,7 +6321,7 @@ function frame(now) {
 
   for (const bg of BACKGROUND_NPCS) {
     if (bg.dead) continue;
-    const isFighting = bg.provoked || isTownsHostile(state) || hostileVillages.has(bg.villageKey);
+    const isFighting = bg.provoked || isTownsHostile(state) || hostileVillages.has(bg.villageKey) || isVillageHot(state, bg.villageKey);
     if (!isFighting) continue;
     const pct = Math.max(0, Math.min(100, (bg.hp / bg.maxHp) * 100));
     projectObjectiveTag(
