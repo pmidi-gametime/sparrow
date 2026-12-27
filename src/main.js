@@ -13,7 +13,7 @@ import {
 import {
   createDemonBossSession, updateDemonBossSession, buildDemonBossMeshes,
 } from "./demonBoss.js?v=21";
-import { loadGlbMesh } from "./glbLoader.js?v=48";
+import { loadGlbMesh } from "./glbLoader.js?v=49";
 import { renderArcheryShopModal } from "./shopUI.js?v=22";
 import {
   createCombatState, buildBowViewmodel, addAnimalMesh, addTreeTargetMesh,
@@ -398,7 +398,8 @@ function getHeight(wx, wz) {
 
   if (wMire > 0) {
     const islet = smoothNoise(x * 0.08 + 3, z * 0.08 - 2);
-    const basin = -0.55 + (islet > 0.65 ? (islet - 0.65) * 6 : 0);
+    // Clean 1.1m swamp water depth below wy=-0.30 so water NEVER Z-fights with the mud floor at high altitude!
+    const basin = -1.15 + (islet > 0.65 ? (islet - 0.65) * 7.2 : 0);
     h = h * (1 - wMire * 0.92) + basin * (wMire * 0.92);
   }
   if (wCanopy > 0) h += wCanopy * (7.5 + fbm(x * 0.03 + 5, z * 0.03 + 5, 3) * 6.5);
@@ -1143,12 +1144,12 @@ function buildWorldMesh() {
     lbox(tx + 0.06, 2.00, tz + 1.08, 0.14, 0.14, 0.14, [0.95, 0.28, 0.24], 0.4);
   }
 
-  // Mirehollow Boardwalk: Timber pilings, plank deck, side railing posts & warm bog lanterns!
+  // Mirehollow Boardwalk: Timber pilings, plank deck safely above swamp water, side railing posts & warm bog lanterns!
   let bwStep = 0;
   for (let bx = 64; bx <= 116; bx += 3) {
     const bz = -20 + Math.sin(bx * 0.12) * 6;
     const [wx, wz] = toWorld(bx, bz);
-    const bY = getHeight(wx, wz) + 0.22;
+    const bY = Math.max(getHeight(wx, wz), -0.30 * HEIGHT_SCALE + 0.36) + 0.20;
     mb.addBox(wx, bY, wz, 7.2, 0.32, 4.4, [0.46, 0.32, 0.19]);
     mb.addBox(wx, bY - 0.18, wz - 1.95, 7.2, 0.24, 0.28, [0.34, 0.23, 0.14]);
     mb.addBox(wx, bY - 0.18, wz + 1.95, 7.2, 0.24, 0.28, [0.34, 0.23, 0.14]);
@@ -1415,7 +1416,7 @@ function buildWorldMesh() {
 
 function buildWaterMesh() {
   const mb = new MeshBuilder();
-  const wy = -0.35 * HEIGHT_SCALE;
+  const wy = -0.30 * HEIGHT_SCALE;
   const [x0, z0] = toWorld(50, -148), [x1, z1] = toWorld(154, 28);
   const sc = [0.09, 0.38, 0.36];
   mb.pushTri([x0, wy, z0], [x0, wy, z1], [x1, wy, z1], sc, 0.10, [0, 1, 0]);
@@ -9308,7 +9309,9 @@ function frame(now) {
     crosshairDist.textContent = hit ? formatDist(hit) : "—";
   }
 
-  const proj = mat4Perspective(((cutsceneCam ? 62 : onTitle ? 58 : currentFov) * Math.PI) / 180, canvas.width / canvas.height, 0.25, cutsceneCam ? 1250 : onTitle ? 900 : 480);
+  // Raise near plane during high-altitude title/intro zoom-out cutscenes for 14x sharper depth precision (zero water Z-fighting!)
+  const camNear = cutsceneCam ? 3.5 : onTitle ? 2.5 : 0.35;
+  const proj = mat4Perspective(((cutsceneCam ? 62 : onTitle ? 58 : currentFov) * Math.PI) / 180, canvas.width / canvas.height, camNear, cutsceneCam ? 1250 : onTitle ? 900 : 480);
   const view = mat4View(camX, camY, camZ, camYaw, camPitch);
   gl.uniformMatrix4fv(loc.uProj, false, proj);
   gl.uniform1f(loc.uWindTime, nowSec);
@@ -9913,10 +9916,13 @@ function frame(now) {
     gl.enable(gl.CULL_FACE);
   }
 
-  // Water Pass
+  // Water Pass (polygon offset prevents any shoreline/swamp Z-fighting at all camera distances!)
   gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.enable(gl.POLYGON_OFFSET_FILL);
+  gl.polygonOffset(-1.5, -2.0);
   gl.uniform1f(loc.uAlpha, 0.76);
   drawBuffers(waterMesh);
+  gl.disable(gl.POLYGON_OFFSET_FILL);
   gl.disable(gl.BLEND);
 
   // -------------------------------------------------------------------------

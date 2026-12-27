@@ -543,27 +543,28 @@ export async function loadGlbMesh(gl, url, targetHeight = 2.85, poseMode = "idle
     // Lower T-pose / A-pose arms cleanly down along the sides (skip ultra-wide prop-like rigs > 1.65H)
     if (armSpan > 0.52 * targetHeight && armSpan < 1.65 * targetHeight) {
       const cOff = useZLat ? 2 : 0;
-      // Measure actual waist/torso half-width so the shoulder hinge sits flush against the ribcage!
+      // Measure actual core torso half-width (excluding A-pose hands/arms > 0.20H!)
       const waistLats = [];
       for (let i = 0; i < baseRaw.pos.length; i += 3) {
         const y = baseRaw.pos[i + 1];
-        if (y >= 0.44 * targetHeight && y <= 0.56 * targetHeight) {
-          waistLats.push(Math.abs(baseRaw.pos[i + cOff]));
+        const ac = Math.abs(baseRaw.pos[i + cOff]);
+        if (y >= 0.36 * targetHeight && y <= 0.54 * targetHeight && ac < 0.20 * targetHeight) {
+          waistLats.push(ac);
         }
       }
       waistLats.sort((a, b) => a - b);
       const waistHalf = waistLats.length ? waistLats[Math.floor(waistLats.length * 0.85)] : 0.095 * targetHeight;
-      const shDist = Math.min(0.125 * targetHeight, Math.max(0.088 * targetHeight, waistHalf + 0.015 * targetHeight));
+      const shDist = Math.min(0.118 * targetHeight, Math.max(0.085 * targetHeight, waistHalf + 0.012 * targetHeight));
 
-      // Identify outer arm vertices well beyond any wizard hat brim to get exact arm top/bottom & hang angle
-      const outerThresh = Math.max(0.26 * targetHeight, armSpan * 0.30);
+      // Identify outer arm vertices (forearms/hands) + upper-arm shoulder band (works for BOTH T-pose and steep A-pose!)
+      const outerThresh = Math.max(0.24 * targetHeight, armSpan * 0.30);
       const tipThresh = armSpan * 0.39;
       const outerYs = [];
       let tipSumY = 0, tipSumLat = 0, tipCnt = 0;
       for (let i = 0; i < baseRaw.pos.length; i += 3) {
         const y = baseRaw.pos[i + 1];
         const ac = Math.abs(baseRaw.pos[i + cOff]);
-        if (y >= 0.30 * targetHeight && y <= 0.86 * targetHeight && ac > outerThresh) {
+        if (y >= 0.28 * targetHeight && y <= 0.85 * targetHeight && ac > outerThresh) {
           outerYs.push(y);
           if (ac > tipThresh) {
             tipSumY += y;
@@ -574,18 +575,31 @@ export async function loadGlbMesh(gl, url, targetHeight = 2.85, poseMode = "idle
       }
       if (outerYs.length > 0) {
         outerYs.sort((a, b) => a - b);
-        const armTopY = outerYs[Math.floor(outerYs.length * 0.95)];
-        const armBotY = outerYs[0];
-        const armY = armTopY - 0.035 * targetHeight;
+        const outerTopY = outerYs[Math.floor(outerYs.length * 0.95)];
+        const outerBotY = outerYs[0];
+        // Also scan shoulder/upper-arm band right outside torso so steep A-pose upper arms (e.g. mask_woman) rotate from the true deltoid!
+        const shBandYs = [];
+        const shBandLo = Math.max(outerBotY, 0.50 * targetHeight);
+        for (let i = 0; i < baseRaw.pos.length; i += 3) {
+          const y = baseRaw.pos[i + 1];
+          const ac = Math.abs(baseRaw.pos[i + cOff]);
+          if (ac >= shDist + 0.018 * targetHeight && ac <= shDist + 0.13 * targetHeight && y >= shBandLo && y <= 0.785 * targetHeight) {
+            shBandYs.push(y);
+          }
+        }
+        shBandYs.sort((a, b) => a - b);
+        const shTopY = shBandYs.length ? shBandYs[Math.floor(shBandYs.length * 0.98)] : outerTopY;
+        const armTopY = Math.max(outerTopY, Math.min(0.78 * targetHeight, shTopY));
+        const armY = armTopY - 0.030 * targetHeight;
         const tipY = tipCnt > 0 ? tipSumY / tipCnt : armY;
         const tipLat = tipCnt > 0 ? tipSumLat / tipCnt : armSpan * 0.45;
         // Measure current downward angle from shoulder to hand, and rotate just enough to reach ~79° natural side hang!
         const curHang = Math.atan2(armY - tipY, Math.max(0.05 * targetHeight, tipLat - shDist));
         const targetHang = 1.38; // ~79 deg down from horizontal (natural arms by side, matching rigged characters)
         const rotAng = Math.max(0, Math.min(1.42, targetHang - curHang));
-        // Tight shoulder hinge (0.032H smoothstep) bends at the deltoid—zero high-elbow or open-armpit gap!
-        const blendW = 0.032 * targetHeight;
-        const yLo = Math.min(armBotY, tipY) - 0.06 * targetHeight;
+        // Tight shoulder hinge (0.028H smoothstep) bends cleanly right at the deltoid—zero chicken-wing elbows!
+        const blendW = 0.028 * targetHeight;
+        const yLo = Math.min(outerBotY, tipY) - 0.06 * targetHeight;
         const yHi = armTopY + 0.025 * targetHeight; // Strictly below wide wizard hat brims!
 
         limbShLat = Math.max(0.085 * targetHeight, shDist * 0.95);
