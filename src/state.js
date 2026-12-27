@@ -141,16 +141,31 @@ export function getAlignmentInfo(alignment) {
   if (alignment > -20) return { label: "Freelance Bow", color: "#c8d6e8", badge: "◈ NEUTRAL" };
   if (alignment > -45) return { label: "Shady Mercenary", color: "#ffb26b", badge: "⚠ SHADY" };
   if (alignment > -65) return { label: "Wanted Outlaw", color: "#ff7866", badge: "☠ OUTLAW" };
-  return { label: "Notorious Villain", color: "#ff4455", badge: "☠ VILLAIN (HOSTILE TOWNS)" };
+  return { label: "Notorious Villain", color: "#ff4455", badge: "☠ VILLAIN (VIGILANTES)" };
 }
 
+// Villages NEVER mob-attack you just for completing Evil missions or having low alignment!
+// Town militias only fight back if you physically attack villagers inside town (villageOffenses / hostileVillages).
 export function isTownsHostile(state) {
-  return state.alignment <= -65;
+  void state;
+  return false;
 }
 
+// True when Sparrow has progressed deep into the Evil path -> roving Good Vigilantes hunt you (NOT whole villages!)
+export function isVigilanteHunted(state) {
+  return state?.chosenPath === "evil" || (state?.alignment || 0) <= -60;
+}
+
+// True when rumors of your Evil contracts upset this nearby village (refuses Good missions & side-jobs, but does NOT attack!)
+export function isVillageRumored(state, villageKey) {
+  if (!villageKey) return false;
+  return (state?.villageHeat?.[villageKey] || 0) >= VILLAGE_HEAT_HOSTILE;
+}
+
+// True ONLY when physically exiled from a village (attacked villagers inside town a 2nd time)
 export function isVillageHot(state, villageKey) {
   if (!villageKey) return false;
-  return (state?.villageHeat?.[villageKey] || 0) >= VILLAGE_HEAT_HOSTILE || (state?.villageOffenses?.[villageKey] || 0) >= 2;
+  return (state?.villageOffenses?.[villageKey] || 0) >= 2;
 }
 
 export function isVillageWary(state, villageKey) {
@@ -172,9 +187,10 @@ export function isVillageFastTravelUnlocked(state, villageKey) {
 export function isGoodNpcRefusing(state, npc) {
   if (!npc || npc.alignment !== "good" || npc.isShop) return false;
   if (state.chosenPath === "evil") return true;
-  // Progressive lockouts as reputation worsens
-  if (state.alignment <= -45) return true;
-  if (state.alignment <= -20 && ["maren", "finn", "kael", "nadia", "yara", "tamsin"].includes(npc.id)) return true;
+  // Local village rumors after completing a nearby Evil contract shut down Good jobs in THAT village!
+  if (npc.villageKey && isVillageRumored(state, npc.villageKey)) return true;
+  // Progressive global lockouts only when reputation gets deeply Evil
+  if (state.alignment <= -50) return true;
   return false;
 }
 

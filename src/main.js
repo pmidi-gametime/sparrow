@@ -1,11 +1,11 @@
 // SPARROW — Open-World 3D Archery RPG (Built on MYMA 3D WebGL Framework)
 import {
   createDefaultState, loadSlot, saveSlot, eraseSlot, migrateSave,
-  computeBowStats, getAlignmentInfo, isTownsHostile, isGoodNpcRefusing,
+  computeBowStats, getAlignmentInfo, isTownsHostile, isVigilanteHunted, isVillageRumored, isGoodNpcRefusing,
   isUpgradeLocked, POINT_OF_NO_RETURN_COUNT,
   VILLAGE_SIDE_JOB_CAP, VILLAGE_HEAT_HOSTILE, isVillageHot, isVillageWary, isVillageExiled, isVillageFastTravelUnlocked,
   hasClearedAllConduitWaves, getMissingWaveUpgrades, applyPlayerDamageWithShield,
-} from "./state.js?v=24";
+} from "./state.js?v=25";
 import {
   CONDUIT_WAVES, ETHEREAL_REALMS, ALL_15_UPGRADES, getWaveDef,
   createConduitSession, updateConduitSession, buildConduitSceneMeshes,
@@ -2255,10 +2255,20 @@ function isUiBlocking() {
 function getVillageKeyFromName(name) {
   const s = (name || "").toLowerCase();
   if (s.includes("frost")) return "frostspire";
-  if (s.includes("sun")) return "sunreach";
-  if (s.includes("mire") || s.includes("bog")) return "mirehollow";
+  if (s.includes("sun") || s.includes("red-rock") || s.includes("sand-rock") || s.includes("red-dune") || s.includes("scorpion")) return "sunreach";
+  if (s.includes("mire") || s.includes("bog") || s.includes("black-water")) return "mirehollow";
   if (s.includes("canopy")) return "canopy";
   return "oakhaven";
+}
+
+function getVillageDisplayName(vKey) {
+  return {
+    oakhaven: "Oakhaven",
+    frostspire: "Frostspire Keep",
+    sunreach: "Sunreach",
+    mirehollow: "Mirehollow",
+    canopy: "Verdant Canopy",
+  }[vKey] || "Oakhaven";
 }
 
 function suggestNextVillageName(currentVillageKey) {
@@ -3666,8 +3676,9 @@ function completeMissionTurnIn(m, { suppressPopup = false, onClose = null } = {}
 
   state.player.coins += m.reward;
   state.stats.coinsEarned += m.reward;
-  const prevHostile = isTownsHostile(state);
+  const prevVigilante = isVigilanteHunted(state);
   const vKey = getVillageKeyFromName(m.village);
+  const vName = getVillageDisplayName(vKey);
 
   if (m.alignDelta) {
     state.alignment = Math.max(-100, Math.min(100, state.alignment + m.alignDelta));
@@ -3676,16 +3687,15 @@ function completeMissionTurnIn(m, { suppressPopup = false, onClose = null } = {}
   const extraBadges = [];
   const extraNotes = [];
 
-  // Regional Heat (Evil contracts heat up the local village, pushing you toward Mirehollow / Sunreach!)
+  // Local Rumors (Completing Evil contracts upsets the nearby village so Good jobs dry up there—NEVER makes the village mob-attack you!)
   if (m.alignDelta < 0) {
     if (!state.villageHeat) state.villageHeat = {};
     const prevH = state.villageHeat[vKey] || 0;
     state.villageHeat[vKey] = Math.min(100, prevH + 25);
     if (prevH < VILLAGE_HEAT_HOSTILE && state.villageHeat[vKey] >= VILLAGE_HEAT_HOSTILE) {
-      hostileVillages.set(vKey, 120);
       const nextV = suggestNextVillageName(vKey);
-      toast(`⚠ ${m.village} Watch is hunting you for your dark deeds! Lay low in ${nextV}!`);
-      extraNotes.push(`⚠ <strong>${m.village} Watch is now hunting you!</strong> Lay low in ${nextV}.`);
+      toast(`⚠ Rumors of your dark deeds reached ${vName}! Good contracts there are closed—try ${nextV} farther away.`);
+      extraNotes.push(`⚠ <strong>${vName} is upset by rumors of your dark deeds</strong> and will no longer offer Good contracts—travel to <strong>${nextV}</strong> for honest work (villagers will NOT attack you).`);
     }
   }
 
@@ -3694,8 +3704,8 @@ function completeMissionTurnIn(m, { suppressPopup = false, onClose = null } = {}
   if (m.alignDelta > 0) {
     if (isVillageWary(state, vKey)) {
       state.villageOffenses[vKey] = 0;
-      toast(`✦ REDEEMED! ${m.village} forgives your past offense and trusts you once more!`);
-      extraBadges.push({ cls: "good", text: `✦ ${m.village} Redeemed!` });
+      toast(`✦ REDEEMED! ${vName} forgives your past offense and trusts you once more!`);
+      extraBadges.push({ cls: "good", text: `✦ ${vName} Redeemed!` });
     }
     if (!state.villageGoodDone) state.villageGoodDone = {};
     if (!state.recommendedVillages) state.recommendedVillages = [];
@@ -3706,9 +3716,9 @@ function completeMissionTurnIn(m, { suppressPopup = false, onClose = null } = {}
       state.player.coins += 30;
       state.stats.coinsEarned += 30;
       const nextV = suggestNextVillageName(vKey);
-      toast(`✦ LETTER OF RECOMMENDATION earned in ${m.village}! (+30 Coin Civic Bonus)`);
+      toast(`✦ LETTER OF RECOMMENDATION earned in ${vName}! (+30 Coin Civic Bonus)`);
       extraBadges.push({ cls: "coin", text: "✦ Letter of Recommendation (+30 Coin)" });
-      extraNotes.push(`Word of your good deeds in ${m.village} has reached <strong>${nextV}</strong>!`);
+      extraNotes.push(`Word of your good deeds in ${vName} has reached <strong>${nextV}</strong>!`);
     }
   }
 
@@ -3721,9 +3731,9 @@ function completeMissionTurnIn(m, { suppressPopup = false, onClose = null } = {}
   if (m.alignDelta < 0) extraBadges.push({ cls: "evil", text: `☠ Evil (${m.alignDelta})` });
   if (m.alignDelta > 0) extraBadges.push({ cls: "good", text: `☀ Good (+${m.alignDelta})` });
 
-  if (!prevHostile && isTownsHostile(state)) {
-    toast("⚠ NOTORIOUS VILLAIN! Friendly villagers will now ATTACK ON SIGHT! Archery Shops remain open.");
-    extraNotes.push("☠ <strong>NOTORIOUS VILLAIN!</strong> Friendly villagers will now attack on sight (Archery Shops stay open).");
+  if (!prevVigilante && isVigilanteHunted(state)) {
+    toast("⚔ NOTORIOUS SHADOW! Good Vigilantes are now hunting you across the Ring!");
+    extraNotes.push("⚔ <strong>GOOD VIGILANTES ARE HUNTING YOU!</strong> Watch the roads for armored bounty hunters (towns remain safe unless you attack villagers).");
   }
 
   autoSave();
@@ -3774,7 +3784,7 @@ function openCrossroadsModal() {
        </div>
        <div class="tut-box" style="border-color:#c79cff;">
          <strong style="color:#c79cff;">☠ EVIL PATH — SHADOW OF THE RING</strong>
-         Unlocks the <strong>Shadow Cloak [Q]</strong> (turn completely unseen for 10 full seconds—even while firing arrows!) and the 4 Syndicate Climax Missions. Friendly townsfolk will hunt you!
+         Unlocks the <strong>Shadow Cloak [Q]</strong> (turn completely unseen for 10 full seconds—even while firing arrows!) and the 4 Syndicate Climax Missions. Villages shut out honest work and roving <strong>Good Vigilantes</strong> will hunt you on the roads!
        </div>
      </div>`,
     [
@@ -4671,6 +4681,14 @@ function openNpcDialogue(target) {
       ok.innerHTML = `<span class="keycap">1</span> Understood—I'll earn back your trust.`;
       ok.addEventListener("click", closeDialogue);
       dlgChoices.appendChild(ok);
+    } else if (isVillageRumored(state, vKey) || state.chosenPath === "evil" || state.alignment <= -50) {
+      const nextV = suggestNextVillageName(vKey);
+      dlgText.textContent = `"Rumors of your dark deeds reached ${target.village}, Sparrow. Folks here are too upset to hire you—try another village farther away like ${nextV}."`;
+      const ok = document.createElement("button");
+      ok.className = "choice-btn";
+      ok.innerHTML = `<span class="keycap">1</span> Move on.`;
+      ok.addEventListener("click", closeDialogue);
+      dlgChoices.appendChild(ok);
     } else if (doneHere >= VILLAGE_SIDE_JOB_CAP) {
       const nextV = suggestNextVillageName(vKey);
       dlgText.textContent = `"Things are quiet around ${target.village} now, Sparrow—everyone's sorted out! Word is ${nextV} is desperate for a sharp bow."`;
@@ -4725,12 +4743,16 @@ function openNpcDialogue(target) {
     return;
   }
 
-  // Good NPC refusal when reputation is too Evil!
+  // Good NPC refusal when local village rumors or deep Evil reputation shut down honest work!
   if (isGoodNpcRefusing(state, npc)) {
     dialogueOpen = true;
     if (document.pointerLockElement === canvas) document.exitPointerLock();
+    const localOnly = npc.villageKey && isVillageRumored(state, npc.villageKey) && state.chosenPath !== "evil" && state.alignment > -50;
+    const farVillage = suggestNextVillageName(npc.villageKey || "oakhaven");
     dlgNameplate.textContent = `${npc.name.toUpperCase()} — ${npc.village.toUpperCase()}`;
-    dlgText.textContent = `"Stay back, Sparrow. Everyone's heard about the blood you've spilled for coin. Honest folk won't hire a cutthroat like you!"`;
+    dlgText.textContent = localOnly
+      ? `"Rumors of your ruthless deeds reached ${npc.village}, Sparrow. We're too upset to trust you with honest work here—try your luck in a distant village like ${farVillage} where folks haven't heard yet."`
+      : `"Stay back, Sparrow. Everyone across the Ring has heard about the blood you've spilled for coin. Honest folk won't hire a shadow like you!"`;
     dlgChoices.innerHTML = "";
     const b = document.createElement("button");
     b.className = "choice-btn";
@@ -5025,6 +5047,9 @@ function handlePlayerDeath(sourceName) {
       if (assaultedVKey && bg.villageKey === assaultedVKey) bg.dead = false;
       bg.provoked = false; bg.hp = bg.maxHp; bg.crimeCounted = false;
     }
+    // Clear any active roving vigilantes on respawn so player recovers cleanly
+    combat.entities = combat.entities.filter((e) => !e.isVigilante);
+    vigilanteCooldown = 36;
     player.x = bestV.wx + 5;
     player.z = bestV.wz + 5;
     player.y = getHeight(player.x, player.z) + 2.4;
@@ -6126,12 +6151,13 @@ function buildTestBench() {
     relockPointer();
   });
 
-  addCard("7. EVIL PATH + Shadow Cloak [Q] + Hostile Town", "10s Shadow Cloak, Notorious Villain (-80), Evil Finale", () => {
+  addCard("7. EVIL PATH + Shadow Cloak [Q] + Good Vigilantes", "10s Shadow Cloak, Notorious Shadow (-80), Roving Good Vigilantes (town stays calm!)", () => {
     state = createDefaultState(1);
     state.tutorialStep = 5;
     state.chosenPath = "evil";
     state.hasCloak = true;
     state.alignment = -80;
+    state.villageHeat = { oakhaven: 25 };
     state.conduit.highestWaveCleared = 30;
     state.upgrades = [...ALL_15_UPGRADES];
     state.player.tonics = 4;
@@ -6139,7 +6165,8 @@ function buildTestBench() {
     player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4; player.yaw = 0;
     resetWorldForState();
     acceptMission(getMissionById("fin_evil_4"));
-    toast("Villagers attack on sight! Press [Q] for 10s Shadow Cloak!");
+    spawnGoodVigilanteSquad(true);
+    toast("Oakhaven is upset by rumors (won't mob you), while Good Vigilantes hunt you! Press [Q] for 10s Shadow Cloak!");
     relockPointer();
   });
 
@@ -6491,16 +6518,16 @@ function renderContactsTab() {
     const attuned = (state.unlockedShrines || []).includes(`shrine_${k}`);
     const exiled = isVillageExiled(state, k);
     const wary = isVillageWary(state, k);
-    const hot = isVillageHot(state, k);
+    const rumored = isVillageRumored(state, k);
     const rec = (state.recommendedVillages || []).includes(k);
     const jobsLeft = Math.max(0, VILLAGE_SIDE_JOB_CAP - (state.villageSideJobsDone?.[k] || 0));
     const status = exiled
       ? `<span style="color:#ff5e5e;">☠ EXILED</span>`
-      : hot ? `<span style="color:#ff7878;">☠ HUNTING YOU</span>`
       : wary ? `<span style="color:#ffca6b;">⚠ WARY (Redeemable)</span>`
+      : rumored ? `<span style="color:#ffb26b;">⚠ UPSET (Good Jobs Closed)</span>`
       : rec ? `<span style="color:#7dffb0;">★ RECOMMENDED</span>`
       : `${jobsLeft} side-jobs left`;
-    return `<div style="background:rgba(16,24,42,0.85);border:1px solid ${exiled || hot ? "#ff6868" : wary ? "#ffca6b" : rec ? "#58f2b0" : "rgba(180,200,230,0.28)"};border-radius:6px;padding:6px 9px;font-size:12px;">
+    return `<div style="background:rgba(16,24,42,0.85);border:1px solid ${exiled ? "#ff6868" : (wary || rumored) ? "#ffca6b" : rec ? "#58f2b0" : "rgba(180,200,230,0.28)"};border-radius:6px;padding:6px 9px;font-size:12px;">
       <strong style="color:#ffe49c;">${exiled ? "☠" : attuned ? "✦" : "◈"} ${lbl}</strong><br>${status}
     </div>`;
   }).join("");
@@ -6514,7 +6541,7 @@ function renderContactsTab() {
         <div class="align-marker" style="left:${pct.toFixed(1)}%;"></div>
       </div>
       <div style="display:flex;justify-content:space-between;font-size:12px;color:#9eb0c7;margin-bottom:8px;">
-        <span style="color:#ff7878;">-100 Notorious Villain (Towns Attack on Sight!)</span>
+        <span style="color:#ff7878;">-100 Notorious Villain (Good Vigilantes Hunt You!)</span>
         <span>0 Freelance</span>
         <span style="color:#7dffb0;">+100 Folk Hero</span>
       </div>
@@ -7022,9 +7049,54 @@ function updateWanderer(p, dt, isFrozen) {
   p.isRunning = false;
 }
 
+// Roving Good Vigilante Bounty Hunters (only spawn when Sparrow has progressed deep into the Evil path!)
+let vigilanteCooldown = 34;
+function spawnGoodVigilanteSquad(forceNear = false) {
+  combat.entities = combat.entities.filter((e) => !e.isVigilante);
+  const aheadDist = forceNear ? 34 : (52 + Math.random() * 14);
+  const baseAng = player.yaw + (Math.random() - 0.5) * 0.55;
+  const specs = [
+    { name: "Oathsworn Vigilante", model: "tariq_templar", isArcher: false, hp: 108, speed: 6.9, damage: 15, attackRange: 3.4, off: -4.5 },
+    { name: "Ring Vigilante Ranger", model: "soldier", isArcher: true, hp: 92, speed: 6.4, damage: 14, attackRange: 48, off: 4.5 },
+  ];
+  const nowId = Date.now();
+  for (let i = 0; i < specs.length; i++) {
+    const sp = specs[i];
+    const sideX = Math.cos(baseAng) * sp.off, sideZ = -Math.sin(baseAng) * sp.off;
+    const vx = Math.max(-HALF + 20, Math.min(HALF - 20, player.x - Math.sin(baseAng) * aheadDist + sideX));
+    const vz = Math.max(-HALF + 20, Math.min(HALF - 20, player.z - Math.cos(baseAng) * aheadDist + sideZ));
+    combat.entities.push(makeEnemyEntity(`vigilante_${nowId}_${i}`, {
+      kind: "bandit",
+      name: sp.name,
+      wx: vx, wy: getHeight(vx, vz), wz: vz,
+      hp: sp.hp, speed: sp.speed, damage: sp.damage,
+      isArcher: sp.isArcher, attackRange: sp.attackRange, aggroRange: 95,
+      model: sp.model, coinDrop: 30,
+      isVigilante: true,
+    }));
+  }
+  vigilanteCooldown = 58 + Math.random() * 22;
+  SoundFX.melee();
+  toast("⚔ GOOD VIGILANTES! Two bounty hunters tracked your dark trail—fight them or vanish with Shadow Cloak [Q]!");
+}
+
 function updateCombatSimulation(rawDt, worldDt, nowSec) {
   const bowStats = computeBowStats(state, UPGRADES);
   const cloaked = combat.cloak.activeTimer > 0;
+
+  // Roving Good Vigilante spawns when fully progressed on the Evil Path (fair 2-man hunting squad, NEVER a whole village!)
+  if (isVigilanteHunted(state) && !isIntroIsolated() && !conduitSession && !demonSession && !isDuelActive() && !isUiBlocking()) {
+    // Despawn vigilantes left far behind
+    combat.entities = combat.entities.filter((e) => !e.isVigilante || (e.state !== "dead" && Math.hypot(player.x - e.wx, player.z - e.wz) < 185));
+    const activeVigs = combat.entities.filter((e) => e.isVigilante && e.state !== "dead").length;
+    if (activeVigs === 0) {
+      vigilanteCooldown -= worldDt;
+      // Only ambush outside village sanctuaries & away from spawn so player always has fair room to fight or cloak!
+      if (vigilanteCooldown <= 0 && !getContainingVillageKey(player.x, player.z)) {
+        spawnGoodVigilanteSquad(false);
+      }
+    }
+  }
 
   if (player.respawnInvuln > 0) player.respawnInvuln = Math.max(0, player.respawnInvuln - rawDt);
   if (combat.damageFlash > 0) combat.damageFlash = Math.max(0, combat.damageFlash - rawDt * 2.4);
