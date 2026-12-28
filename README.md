@@ -74,6 +74,7 @@ git push origin main
 └── assets/
     ├── sparrow_portrait.jpg  # Title screen hero portrait
     ├── sparrow_title_logo.png# Bird-integrated floating title reveal logo
+    ├── audio/                # Background music: 1.mp3 & 2.mp3 (overworld loop), 3.mp3 (Conduit crater waves)
     ├── models/*.glb          # 27 character GLBs (11 skeletal rigged + 16 procedurally animated)
     └── structures/*.glb      # 17 structure/prop GLBs (houses, tavern, windmill, castle, huts, tents, stalls, etc.)
 ```
@@ -89,7 +90,7 @@ Whenever editing JS, CSS, JSON, or diorama files, bump the corresponding `?v=` q
 | `styles.css` | `index.html` | `?v=13` |
 | `diorama/index.html` | `index.html` | `?embed=1&v=7` |
 | `diorama/main.js` | `diorama/index.html` | `?v=7` |
-| `src/main.js` | `index.html` | `?v=42` |
+| `src/main.js` | `index.html` | `?v=43` |
 | `src/state.js` | `src/main.js` | `?v=25` |
 | `src/glbLoader.js` | `src/main.js` | `?v=49` |
 | `src/combat.js` | `src/main.js` | `?v=24` |

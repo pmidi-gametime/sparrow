@@ -1827,8 +1827,153 @@ const SoundFX = (() => {
     },
   };
 })();
-window.addEventListener("pointerdown", () => SoundFX.wake(), { passive: true });
-window.addEventListener("keydown", () => SoundFX.wake(), { passive: true });
+window.addEventListener("pointerdown", () => { SoundFX.wake(); MusicManager.unlock(); }, { passive: true });
+window.addEventListener("keydown", () => { SoundFX.wake(); MusicManager.unlock(); }, { passive: true });
+
+// ---------------------------------------------------------------------------
+// Background Music Manager
+// - Overworld / Game Start: 1.mp3 -> 2.mp3 -> 1.mp3 (endless loop)
+// - Center Conduit Crater Waves: 3.mp3 (loops during waves, smooth crossfade)
+// ---------------------------------------------------------------------------
+const MusicManager = (() => {
+  const OVERWORLD_TRACKS = ["assets/audio/1.mp3", "assets/audio/2.mp3"];
+  const CONDUIT_TRACK = "assets/audio/3.mp3";
+  const BASE_VOL = 0.35;
+  const DUCK_VOL = 0.14;
+  const FADE_SPEED = 0.45; // full fade in ~0.8s
+
+  const overworldAudio = new Audio(OVERWORLD_TRACKS[0]);
+  overworldAudio.preload = "auto";
+  overworldAudio.loop = false;
+  overworldAudio.volume = 0;
+
+  const conduitAudio = new Audio(CONDUIT_TRACK);
+  conduitAudio.preload = "auto";
+  conduitAudio.loop = true;
+  conduitAudio.volume = 0;
+
+  let overworldIdx = 0;
+  let mode = "overworld"; // "overworld" | "conduit"
+  let unlocked = false;
+  let overworldVol = 0;
+  let conduitVol = 0;
+
+  function safePlay(audioEl) {
+    if (!settings.audio) return;
+    const p = audioEl.play();
+    if (p && typeof p.then === "function") {
+      p.then(() => { unlocked = true; }).catch(() => {});
+    }
+  }
+
+  overworldAudio.addEventListener("ended", () => {
+    overworldIdx = (overworldIdx + 1) % OVERWORLD_TRACKS.length;
+    overworldAudio.src = OVERWORLD_TRACKS[overworldIdx];
+    overworldAudio.currentTime = 0;
+    if (settings.audio && mode === "overworld") {
+      overworldAudio.volume = Math.max(0, Math.min(1, overworldVol));
+      safePlay(overworldAudio);
+    }
+  });
+
+  function setMode(nextMode) {
+    if (nextMode === mode) return;
+    mode = nextMode;
+    if (!settings.audio || !unlocked) return;
+    if (mode === "conduit") {
+      conduitAudio.currentTime = 0;
+      conduitVol = Math.min(conduitVol, 0.02);
+      conduitAudio.volume = conduitVol;
+      safePlay(conduitAudio);
+    } else {
+      if (overworldAudio.paused) {
+        overworldAudio.volume = Math.max(0, Math.min(1, overworldVol));
+        safePlay(overworldAudio);
+      }
+    }
+  }
+
+  function unlock() {
+    if (!settings.audio) return;
+    unlocked = true;
+    const active = mode === "conduit" ? conduitAudio : overworldAudio;
+    if (active.paused) {
+      if (mode === "conduit") conduitAudio.volume = Math.max(0.02, conduitVol);
+      else overworldAudio.volume = Math.max(0.02, overworldVol);
+      safePlay(active);
+    }
+  }
+
+  function syncAudioSetting() {
+    if (!settings.audio) {
+      overworldAudio.pause();
+      conduitAudio.pause();
+      overworldVol = 0;
+      conduitVol = 0;
+      overworldAudio.volume = 0;
+      conduitAudio.volume = 0;
+    } else {
+      unlock();
+    }
+  }
+
+  function update(dt, inConduitWaves, duckForFanfare = false) {
+    setMode(inConduitWaves ? "conduit" : "overworld");
+    if (!settings.audio) return;
+
+    const targetVol = duckForFanfare ? DUCK_VOL : BASE_VOL;
+    const owTarget = mode === "overworld" ? targetVol : 0;
+    const cdTarget = mode === "conduit" ? targetVol : 0;
+    const step = FADE_SPEED * Math.min(0.1, dt);
+
+    const approach = (cur, tgt) => (cur < tgt ? Math.min(tgt, cur + step) : Math.max(tgt, cur - step));
+    overworldVol = approach(overworldVol, owTarget);
+    conduitVol = approach(conduitVol, cdTarget);
+
+    overworldAudio.volume = Math.max(0, Math.min(1, overworldVol));
+    conduitAudio.volume = Math.max(0, Math.min(1, conduitVol));
+
+    if (unlocked) {
+      if (mode === "overworld") {
+        if (overworldAudio.paused && overworldVol > 0.005) safePlay(overworldAudio);
+        if (conduitVol <= 0.005 && !conduitAudio.paused) conduitAudio.pause();
+      } else {
+        if (conduitAudio.paused && conduitVol > 0.005) safePlay(conduitAudio);
+        if (overworldVol <= 0.005 && !overworldAudio.paused) overworldAudio.pause();
+      }
+    }
+  }
+
+  // Attempt immediate start at page load (browser may defer until first click/key)
+  if (settings.audio) {
+    overworldVol = BASE_VOL;
+    overworldAudio.volume = BASE_VOL;
+    safePlay(overworldAudio);
+  }
+
+  const api = {
+    unlock,
+    syncAudioSetting,
+    update,
+    getStatus() {
+      return {
+        mode,
+        unlocked,
+        audioEnabled: settings.audio,
+        overworldTrack: OVERWORLD_TRACKS[overworldIdx],
+        overworldPaused: overworldAudio.paused,
+        overworldVolume: Number(overworldAudio.volume.toFixed(3)),
+        overworldTime: Number(overworldAudio.currentTime.toFixed(2)),
+        conduitTrack: CONDUIT_TRACK,
+        conduitPaused: conduitAudio.paused,
+        conduitVolume: Number(conduitAudio.volume.toFixed(3)),
+        conduitTime: Number(conduitAudio.currentTime.toFixed(2)),
+      };
+    },
+  };
+  window.__sparrowMusic = api;
+  return api;
+})();
 
 // ---------------------------------------------------------------------------
 // Named NPCs, Background Villagers & Wild Animals
@@ -6652,7 +6797,7 @@ function syncSettingsUI() {
 
 invertYBtn.addEventListener("click", () => { settings.invertY = !settings.invertY; saveSettings(); syncSettingsUI(); });
 headBobBtn.addEventListener("click", () => { settings.headBob = !settings.headBob; saveSettings(); syncSettingsUI(); });
-audioBtn.addEventListener("click", () => { settings.audio = !settings.audio; saveSettings(); syncSettingsUI(); SoundFX.tick(520); });
+audioBtn.addEventListener("click", () => { settings.audio = !settings.audio; saveSettings(); syncSettingsUI(); MusicManager.syncAudioSetting(); SoundFX.tick(520); });
 sensSlider.addEventListener("input", () => { settings.sensitivity = parseFloat(sensSlider.value); saveSettings(); syncSettingsUI(); });
 fovSlider.addEventListener("input", () => { settings.fov = parseInt(fovSlider.value, 10); saveSettings(); syncSettingsUI(); });
 resetKeysBtn.addEventListener("click", () => { settings = structuredClone(DEFAULT_SETTINGS); saveSettings(); syncSettingsUI(); });
@@ -8223,6 +8368,8 @@ function frame(now) {
   const onTitle = !startOverlay.classList.contains("hidden");
   document.body.classList.toggle("in-conduit", Boolean(conduitSession) && !onTitle);
   document.body.classList.toggle("in-demon-boss", Boolean(demonSession) && !onTitle);
+  const inConduitWavesMusic = !onTitle && (Boolean(conduitSession) || Boolean(portalWarp && portalWarp.mode !== "demon_boss"));
+  MusicManager.update(rawDt, inConduitWavesMusic, introSeq?.phase === "title_reveal");
   const bowStats = computeBowStats(state, UPGRADES);
 
   // Slow-Mo Focus Meter: Base 5s, Tier 1 8s, Tier 2 12s, Tier 3 16s; empty -> full refills in 5s for ALL tiers!
