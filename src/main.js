@@ -58,6 +58,8 @@ const DEFAULT_SETTINGS = {
   invertY: false,
   headBob: true,
   audio: true,
+  music: true,
+  musicVolume: 0.20,
   sensitivity: 1.0,
   fov: 68,
   keys: {
@@ -228,6 +230,9 @@ const packList = document.getElementById("packList");
 const invertYBtn = document.getElementById("invertYBtn");
 const headBobBtn = document.getElementById("headBobBtn");
 const audioBtn = document.getElementById("audioBtn");
+const musicBtn = document.getElementById("musicBtn");
+const musicVolSlider = document.getElementById("musicVolSlider");
+const musicVolVal = document.getElementById("musicVolVal");
 const sensSlider = document.getElementById("sensSlider");
 const sensVal = document.getElementById("sensVal");
 const fovSlider = document.getElementById("fovSlider");
@@ -1838,9 +1843,8 @@ window.addEventListener("keydown", () => { SoundFX.wake(); MusicManager.unlock()
 const MusicManager = (() => {
   const OVERWORLD_TRACKS = ["assets/audio/1.mp3", "assets/audio/2.mp3"];
   const CONDUIT_TRACK = "assets/audio/3.mp3";
-  const BASE_VOL = 0.35;
-  const DUCK_VOL = 0.14;
-  const FADE_SPEED = 0.45; // full fade in ~0.8s
+  const MAX_GAIN = 0.65;
+  const FADE_SPEED = 0.25;
 
   const overworldAudio = new Audio(OVERWORLD_TRACKS[0]);
   overworldAudio.preload = "auto";
@@ -1858,8 +1862,17 @@ const MusicManager = (() => {
   let overworldVol = 0;
   let conduitVol = 0;
 
+  function getTargetGain(duckForFanfare = false) {
+    if (!settings.music) return 0;
+    const raw = Math.max(0, Math.min(1, Number(settings.musicVolume ?? 0.20)));
+    if (raw <= 0.001) return 0;
+    // Gentle perceptual curve: default 20% -> ~0.068 gain (soft ambient bed); 100% -> 0.65 gain
+    const base = Math.pow(raw, 1.4) * MAX_GAIN;
+    return duckForFanfare ? base * 0.42 : base;
+  }
+
   function safePlay(audioEl) {
-    if (!settings.audio) return;
+    if (!settings.music || getTargetGain() <= 0) return;
     const p = audioEl.play();
     if (p && typeof p.then === "function") {
       p.then(() => { unlocked = true; }).catch(() => {});
@@ -1870,7 +1883,7 @@ const MusicManager = (() => {
     overworldIdx = (overworldIdx + 1) % OVERWORLD_TRACKS.length;
     overworldAudio.src = OVERWORLD_TRACKS[overworldIdx];
     overworldAudio.currentTime = 0;
-    if (settings.audio && mode === "overworld") {
+    if (settings.music && mode === "overworld" && getTargetGain() > 0) {
       overworldAudio.volume = Math.max(0, Math.min(1, overworldVol));
       safePlay(overworldAudio);
     }
@@ -1879,10 +1892,10 @@ const MusicManager = (() => {
   function setMode(nextMode) {
     if (nextMode === mode) return;
     mode = nextMode;
-    if (!settings.audio || !unlocked) return;
+    if (!settings.music || !unlocked || getTargetGain() <= 0) return;
     if (mode === "conduit") {
       conduitAudio.currentTime = 0;
-      conduitVol = Math.min(conduitVol, 0.02);
+      conduitVol = Math.min(conduitVol, 0.005);
       conduitAudio.volume = conduitVol;
       safePlay(conduitAudio);
     } else {
@@ -1894,37 +1907,63 @@ const MusicManager = (() => {
   }
 
   function unlock() {
-    if (!settings.audio) return;
+    if (!settings.music || getTargetGain() <= 0) return;
     unlocked = true;
+    const target = getTargetGain();
     const active = mode === "conduit" ? conduitAudio : overworldAudio;
     if (active.paused) {
-      if (mode === "conduit") conduitAudio.volume = Math.max(0.02, conduitVol);
-      else overworldAudio.volume = Math.max(0.02, overworldVol);
+      if (mode === "conduit") {
+        conduitVol = Math.max(Math.min(target, 0.01), conduitVol);
+        conduitAudio.volume = conduitVol;
+      } else {
+        overworldVol = Math.max(Math.min(target, 0.01), overworldVol);
+        overworldAudio.volume = overworldVol;
+      }
       safePlay(active);
     }
   }
 
-  function syncAudioSetting() {
-    if (!settings.audio) {
+  function syncMusicSetting(immediate = false) {
+    const target = getTargetGain();
+    if (!settings.music || target <= 0) {
       overworldAudio.pause();
       conduitAudio.pause();
       overworldVol = 0;
       conduitVol = 0;
       overworldAudio.volume = 0;
       conduitAudio.volume = 0;
-    } else {
-      unlock();
+      return;
     }
+    if (immediate) {
+      if (mode === "conduit") {
+        conduitVol = target;
+        conduitAudio.volume = target;
+        overworldVol = 0;
+        overworldAudio.volume = 0;
+        if (!overworldAudio.paused) overworldAudio.pause();
+      } else {
+        overworldVol = target;
+        overworldAudio.volume = target;
+        conduitVol = 0;
+        conduitAudio.volume = 0;
+        if (!conduitAudio.paused) conduitAudio.pause();
+      }
+    }
+    unlock();
   }
 
   function update(dt, inConduitWaves, duckForFanfare = false) {
     setMode(inConduitWaves ? "conduit" : "overworld");
-    if (!settings.audio) return;
+    const targetVol = getTargetGain(duckForFanfare);
+    if (!settings.music || targetVol <= 0) {
+      if (!overworldAudio.paused) overworldAudio.pause();
+      if (!conduitAudio.paused) conduitAudio.pause();
+      return;
+    }
 
-    const targetVol = duckForFanfare ? DUCK_VOL : BASE_VOL;
     const owTarget = mode === "overworld" ? targetVol : 0;
     const cdTarget = mode === "conduit" ? targetVol : 0;
-    const step = FADE_SPEED * Math.min(0.1, dt);
+    const step = Math.max(0.05, targetVol * 1.4, FADE_SPEED * 0.4) * Math.min(0.1, dt);
 
     const approach = (cur, tgt) => (cur < tgt ? Math.min(tgt, cur + step) : Math.max(tgt, cur - step));
     overworldVol = approach(overworldVol, owTarget);
@@ -1935,38 +1974,41 @@ const MusicManager = (() => {
 
     if (unlocked) {
       if (mode === "overworld") {
-        if (overworldAudio.paused && overworldVol > 0.005) safePlay(overworldAudio);
-        if (conduitVol <= 0.005 && !conduitAudio.paused) conduitAudio.pause();
+        if (overworldAudio.paused && overworldVol > 0.001) safePlay(overworldAudio);
+        if (conduitVol <= 0.001 && !conduitAudio.paused) conduitAudio.pause();
       } else {
-        if (conduitAudio.paused && conduitVol > 0.005) safePlay(conduitAudio);
-        if (overworldVol <= 0.005 && !overworldAudio.paused) overworldAudio.pause();
+        if (conduitAudio.paused && conduitVol > 0.001) safePlay(conduitAudio);
+        if (overworldVol <= 0.001 && !overworldAudio.paused) overworldAudio.pause();
       }
     }
   }
 
   // Attempt immediate start at page load (browser may defer until first click/key)
-  if (settings.audio) {
-    overworldVol = BASE_VOL;
-    overworldAudio.volume = BASE_VOL;
+  const initVol = getTargetGain();
+  if (settings.music && initVol > 0) {
+    overworldVol = initVol;
+    overworldAudio.volume = initVol;
     safePlay(overworldAudio);
   }
 
   const api = {
     unlock,
-    syncAudioSetting,
+    syncMusicSetting,
     update,
     getStatus() {
       return {
         mode,
         unlocked,
-        audioEnabled: settings.audio,
+        musicEnabled: settings.music,
+        musicVolumeSetting: settings.musicVolume,
+        targetGain: Number(getTargetGain().toFixed(4)),
         overworldTrack: OVERWORLD_TRACKS[overworldIdx],
         overworldPaused: overworldAudio.paused,
-        overworldVolume: Number(overworldAudio.volume.toFixed(3)),
+        overworldVolume: Number(overworldAudio.volume.toFixed(4)),
         overworldTime: Number(overworldAudio.currentTime.toFixed(2)),
         conduitTrack: CONDUIT_TRACK,
         conduitPaused: conduitAudio.paused,
-        conduitVolume: Number(conduitAudio.volume.toFixed(3)),
+        conduitVolume: Number(conduitAudio.volume.toFixed(4)),
         conduitTime: Number(conduitAudio.currentTime.toFixed(2)),
       };
     },
@@ -6768,6 +6810,16 @@ function syncSettingsUI() {
   headBobBtn.classList.toggle("active", settings.headBob);
   audioBtn.textContent = settings.audio ? "ON" : "OFF";
   audioBtn.classList.toggle("active", settings.audio);
+  if (musicBtn) {
+    musicBtn.textContent = settings.music ? "ON" : "OFF";
+    musicBtn.classList.toggle("active", settings.music);
+  }
+  if (musicVolSlider && musicVolVal) {
+    const mv = Math.max(0, Math.min(1, Number(settings.musicVolume ?? 0.20)));
+    musicVolSlider.value = mv;
+    musicVolSlider.disabled = !settings.music;
+    musicVolVal.textContent = settings.music ? `${Math.round(mv * 100)}%` : "MUTED";
+  }
   sensSlider.value = settings.sensitivity; sensVal.textContent = `${settings.sensitivity.toFixed(1)}×`;
   fovSlider.value = settings.fov; fovVal.textContent = `${settings.fov}°`;
   hudKeyLantern.textContent = formatKey(settings.keys.lantern);
@@ -6797,10 +6849,27 @@ function syncSettingsUI() {
 
 invertYBtn.addEventListener("click", () => { settings.invertY = !settings.invertY; saveSettings(); syncSettingsUI(); });
 headBobBtn.addEventListener("click", () => { settings.headBob = !settings.headBob; saveSettings(); syncSettingsUI(); });
-audioBtn.addEventListener("click", () => { settings.audio = !settings.audio; saveSettings(); syncSettingsUI(); MusicManager.syncAudioSetting(); SoundFX.tick(520); });
+audioBtn.addEventListener("click", () => { settings.audio = !settings.audio; saveSettings(); syncSettingsUI(); SoundFX.tick(520); });
+if (musicBtn) {
+  musicBtn.addEventListener("click", () => {
+    settings.music = !settings.music;
+    saveSettings();
+    syncSettingsUI();
+    MusicManager.syncMusicSetting(true);
+    SoundFX.tick(520);
+  });
+}
+if (musicVolSlider) {
+  musicVolSlider.addEventListener("input", () => {
+    settings.musicVolume = parseFloat(musicVolSlider.value);
+    saveSettings();
+    syncSettingsUI();
+    MusicManager.syncMusicSetting(true);
+  });
+}
 sensSlider.addEventListener("input", () => { settings.sensitivity = parseFloat(sensSlider.value); saveSettings(); syncSettingsUI(); });
 fovSlider.addEventListener("input", () => { settings.fov = parseInt(fovSlider.value, 10); saveSettings(); syncSettingsUI(); });
-resetKeysBtn.addEventListener("click", () => { settings = structuredClone(DEFAULT_SETTINGS); saveSettings(); syncSettingsUI(); });
+resetKeysBtn.addEventListener("click", () => { settings = structuredClone(DEFAULT_SETTINGS); saveSettings(); syncSettingsUI(); MusicManager.syncMusicSetting(true); });
 
 function openPauseMenu(tab = "map") {
   pauseOpen = true;
