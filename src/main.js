@@ -59,7 +59,7 @@ const DEFAULT_SETTINGS = {
   headBob: true,
   audio: true,
   music: true,
-  musicVolume: 0.20,
+  musicVolume: 0.14,
   sensitivity: 1.0,
   fov: 68,
   keys: {
@@ -87,7 +87,12 @@ function loadSettings() {
     const raw = localStorage.getItem("sparrow_settings_v2");
     if (!raw) return structuredClone(DEFAULT_SETTINGS);
     const parsed = JSON.parse(raw);
-    return { ...DEFAULT_SETTINGS, ...parsed, keys: { ...DEFAULT_SETTINGS.keys, ...(parsed.keys || {}) } };
+    const merged = { ...DEFAULT_SETTINGS, ...parsed, keys: { ...DEFAULT_SETTINGS.keys, ...(parsed.keys || {}) } };
+    if (!parsed._musicVol14 && (parsed.musicVolume === undefined || Math.abs(parsed.musicVolume - 0.2) < 0.001)) {
+      merged.musicVolume = 0.14;
+      merged._musicVol14 = true;
+    }
+    return merged;
   } catch {
     return structuredClone(DEFAULT_SETTINGS);
   }
@@ -1842,7 +1847,7 @@ window.addEventListener("keydown", () => { SoundFX.wake(); MusicManager.unlock()
 // ---------------------------------------------------------------------------
 const MusicManager = (() => {
   const OVERWORLD_TRACKS = ["assets/audio/1.mp3", "assets/audio/2.mp3"];
-  const CONDUIT_TRACK = "assets/audio/3.mp3";
+  const CONDUIT_TRACK = "assets/audio/3.mp3?v=2";
   const MAX_GAIN = 0.65;
   const FADE_SPEED = 0.25;
 
@@ -1864,9 +1869,9 @@ const MusicManager = (() => {
 
   function getTargetGain(duckForFanfare = false) {
     if (!settings.music) return 0;
-    const raw = Math.max(0, Math.min(1, Number(settings.musicVolume ?? 0.20)));
+    const raw = Math.max(0, Math.min(1, Number(settings.musicVolume ?? 0.14)));
     if (raw <= 0.001) return 0;
-    // Gentle perceptual curve: default 20% -> ~0.068 gain (soft ambient bed); 100% -> 0.65 gain
+    // Gentle perceptual curve: default 14% -> ~0.041 gain (soft ambient bed); 100% -> 0.65 gain
     const base = Math.pow(raw, 1.4) * MAX_GAIN;
     return duckForFanfare ? base * 0.42 : base;
   }
@@ -6815,7 +6820,7 @@ function syncSettingsUI() {
     musicBtn.classList.toggle("active", settings.music);
   }
   if (musicVolSlider && musicVolVal) {
-    const mv = Math.max(0, Math.min(1, Number(settings.musicVolume ?? 0.20)));
+    const mv = Math.max(0, Math.min(1, Number(settings.musicVolume ?? 0.14)));
     musicVolSlider.value = mv;
     musicVolSlider.disabled = !settings.music;
     musicVolVal.textContent = settings.music ? `${Math.round(mv * 100)}%` : "MUTED";
