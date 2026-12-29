@@ -95,7 +95,7 @@ export function migrateSave(raw, slot = 1) {
       bestScores: { ...((raw.conduit && raw.conduit.bestScores) || {}) },
     },
     timeOfDay: { ...base.timeOfDay, ...(raw.timeOfDay || {}) },
-    upgrades: Array.isArray(raw.upgrades) ? raw.upgrades : [],
+    upgrades: Array.isArray(raw.upgrades) ? raw.upgrades.filter((id) => !String(id).startsWith("acc_")) : [],
     flags: rawFlags,
     metNpcs: Array.isArray(raw.metNpcs) ? raw.metNpcs : [],
     deadNpcs: Array.isArray(raw.deadNpcs) ? raw.deadNpcs : [],
@@ -203,7 +203,7 @@ export function isGoodNpcRefusing(state, npc) {
 }
 
 export function isUpgradeLocked(state, upgrade, upgradeCatalog) {
-  if (!upgrade || upgrade.tier <= 1) return false;
+  if (!upgrade || upgrade.tier <= 1 || upgrade.noTierLock || upgrade.category === "special") return false;
   const owned = new Set(state.upgrades || []);
   const prev = (upgradeCatalog?.upgrades || []).find(
     (x) => x.category === upgrade.category && x.tier === upgrade.tier - 1
@@ -238,32 +238,30 @@ export function applyPlayerDamageWithShield(state, rawDmg) {
 }
 
 export function computeBowStats(state, upgradeCatalog) {
-  // Base stats: Homemade Willow Bow (weak, short range, noticeable drop & sway)
+  // Base stats: Homemade Willow Bow — pinpoint aim (player adjusts for trajectory arc based on arrow speed!)
   let bowTier = 0;
   let bowName = "Homemade Willow Bow";
   let damage = 18;
   let meleeDamage = 18;
   let speed = 34;          // m/s
-  let gravity = 18.5;      // m/s^2 (steep arc on homemade bow!)
-  let drawTime = 0.92;     // seconds for full draw (-20% faster than 1.15s!)
-  let spreadDeg = 3.4;     // homemade crooked arrows drift noticeably
-  let swayAmp = 1.0;       // visual/aim sway multiplier
+  let gravity = 18.5;      // m/s^2 (steep trajectory arc on homemade bow; flatter with Speed upgrades!)
+  let drawTime = 0.92;     // seconds for full draw
+  let spreadDeg = 0.0;     // Always dead-accurate aim — no random drift!
+  let swayAmp = 0.0;       // Zero reticle sway!
   let slowMo = 0.78;       // Base light slow-mo (5s Focus Meter)
   let drawZoom = 1.15;     // Base slight draw zoom
   let focusMax = 5.0;      // Seconds of Focus Meter: Base 5s, T1 8s, T2 12s, T3 16s
   let critMult = 2.0;
-  let dropGuide = false;
+  let dropGuide = true;    // Trajectory drop ticks always available when drawing!
 
   const owned = new Set(state.upgrades || []);
   const list = upgradeCatalog?.upgrades || [];
 
-  // Best tier per track (or cumulative where sensible — taking highest tier in each track keeps buying any tier out-of-order clean & fair!)
-  let bestBow = null, bestFlight = null, bestAcc = null, bestFocus = null, bestPow = null;
+  let bestBow = null, bestFlight = null, bestFocus = null, bestPow = null;
   for (const u of list) {
     if (!owned.has(u.id)) continue;
     if (u.category === "bow" && (!bestBow || u.tier > bestBow.tier)) bestBow = u;
     if (u.category === "flight" && (!bestFlight || u.tier > bestFlight.tier)) bestFlight = u;
-    if (u.category === "accuracy" && (!bestAcc || u.tier > bestAcc.tier)) bestAcc = u;
     if (u.category === "focus" && (!bestFocus || u.tier > bestFocus.tier)) bestFocus = u;
     if (u.category === "power" && (!bestPow || u.tier > bestPow.tier)) bestPow = u;
   }
@@ -274,17 +272,10 @@ export function computeBowStats(state, upgradeCatalog) {
     damage += bestBow.effects.damage || 0;
     speed += bestBow.effects.speed || 0;
     drawTime = Math.max(0.30, drawTime * (1 - (bestBow.effects.drawSpeed || 0) * 0.65));
-    spreadDeg *= bestBow.effects.spreadMult || 1;
   }
   if (bestFlight) {
     speed += bestFlight.effects.speed || 0;
     gravity *= bestFlight.effects.gravityMult || 1;
-  }
-  if (bestAcc) {
-    spreadDeg *= bestAcc.effects.spreadMult || 1;
-    swayAmp *= bestAcc.effects.swayMult || 1;
-    critMult += bestAcc.effects.critBonus || 0;
-    if (bestAcc.effects.dropGuide) dropGuide = true;
   }
   if (bestFocus) {
     slowMo = bestFocus.effects.slowMo || 0.78;
@@ -296,6 +287,10 @@ export function computeBowStats(state, upgradeCatalog) {
     meleeDamage += bestPow.effects.meleeDamage || 0;
   }
 
+  const doubleArrows = owned.has("special_double");
+  const hasPowerSurge = owned.has("special_surge");
+  const explosiveArrows = owned.has("special_explosive");
+
   // Good Path Legendary Unlock: SUNFEATHER GREATBOW (most powerful bow in the game!)
   if (state.hasSunfeatherBow) {
     bowTier = 4;
@@ -305,10 +300,7 @@ export function computeBowStats(state, upgradeCatalog) {
     speed = Math.max(speed + 26, 128);
     gravity = Math.min(gravity * 0.45, 3.2);
     drawTime = Math.min(drawTime, 0.29);
-    spreadDeg = Math.min(spreadDeg, 0.12);
-    swayAmp = Math.min(swayAmp, 0.04);
     critMult = Math.max(critMult + 0.4, 2.6);
-    dropGuide = true;
   }
 
   return {
@@ -326,5 +318,8 @@ export function computeBowStats(state, upgradeCatalog) {
     focusMax,
     critMult,
     dropGuide,
+    doubleArrows,
+    hasPowerSurge,
+    explosiveArrows,
   };
 }

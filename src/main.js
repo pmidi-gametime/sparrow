@@ -19,7 +19,7 @@ import { renderGamblingModal } from "./gamblingUI.js?v=1";
 import {
   createCombatState, buildBowViewmodel, addAnimalMesh, addTreeTargetMesh,
   addArrowMesh, addNpcWeaponMesh, segmentHitsSphere, makeEnemyEntity,
-} from "./combat.js?v=25";
+} from "./combat.js?v=26";
 
 const canvas = document.getElementById("glCanvas");
 canvas.tabIndex = 0;
@@ -3475,7 +3475,7 @@ function isOnRailsTutorial() {
 }
 
 function isIntroIsolated() {
-  return (state && state.tutorialStep < 5) || Boolean(introSeq);
+  return (state && state.tutorialStep < 5) || Boolean(introSeq && !introSeq.isFinaleVictory);
 }
 
 let dialogueOpen = false;
@@ -4104,11 +4104,13 @@ function clearMissionSpawns(missionId) {
   combat.sabotages = combat.sabotages.filter((sb) => sb.missionId !== missionId);
   combat.birdCouriers = combat.birdCouriers.filter((bc) => bc.missionId !== missionId);
   combat.villageSieges = combat.villageSieges.filter((vs) => vs.missionId !== missionId);
+  if (combat.finaleShowdown && combat.finaleShowdown.missionId === missionId) combat.finaleShowdown = null;
 }
 
 function hasLiveSpawnsForMission(missionId) {
   return (
     combat.entities.some((e) => e.missionId === missionId && e.state !== "dead") ||
+    Boolean(combat.finaleShowdown && combat.finaleShowdown.missionId === missionId) ||
     combat.treeTargets.some((t) => t.missionId === missionId && !t.hit) ||
     combat.escorts.some((e) => e.missionId === missionId) ||
     combat.piTails.some((p) => p.missionId === missionId) ||
@@ -4203,7 +4205,22 @@ function spawnMissionWorldObjects(m) {
   clearMissionSpawns(m.id);
   const [tx, tz] = toWorld(m.targetDx, m.targetDz);
 
-  if (m.type === "hunt" || m.type === "protect" || m.type === "assassinate" || m.type === "sniper_targets" || m.type === "moving_hunt" || m.type === "boss_finale") {
+  if (m.type === "boss_finale") {
+    // Crater Grand Showdown: Enemies lie in wait OUT OF SIGHT behind the outer crater wall until Sparrow enters the crater!
+    combat.finaleShowdown = {
+      missionId: m.id,
+      enemyKind: m.enemyKind || "boss_warlord",
+      title: m.title,
+      totalCount: m.count || 6,
+      triggered: false,
+      spawnedCount: 0,
+      timer: 0,
+      queue: [],
+    };
+    return;
+  }
+
+  if (m.type === "hunt" || m.type === "protect" || m.type === "assassinate" || m.type === "sniper_targets" || m.type === "moving_hunt") {
     // Clear stray ambient wild animals across a wide exclusion zone so stray wildlife NEVER mixes into animal packs!
     if (m.type === "hunt") suppressWildAnimalsNearActiveHunts();
     // For 'protect' missions, spawn the real innocent NPC being attacked (mission FAILS if they die!)
@@ -4834,8 +4851,11 @@ function markMissionObjectiveReady(missionId) {
   }
 
   if (m?.isGrandFinale) {
-    // Complete Grand Finale immediately on boss victory -> payout popup -> Victory Epilogue!
-    completeMissionTurnIn(m, { onClose: () => showEndingEpilogue(state.chosenPath) });
+    // Complete Grand Finale -> celebratory payout/stats summary -> sweeping spinning map SPARROW victory cutscene -> free-roam!
+    const winPath = state.chosenPath || "good";
+    state.endingReached = winPath;
+    autoSave();
+    completeMissionTurnIn(m, { onClose: () => startEndingVictoryCutscene(winPath) });
     return;
   }
 
@@ -5174,16 +5194,60 @@ function startTitleRevealCutscene() {
   };
 }
 
+function startEndingVictoryCutscene(path) {
+  state.endingReached = path || state.chosenPath || "good";
+  autoSave();
+  dialogueOpen = false;
+  dialogueOverlay.classList.add("hidden");
+  betaModalOpen = false;
+  betaModal.classList.add("hidden");
+  missionCardOpen = false;
+  missionCardModal.classList.add("hidden");
+  railBanner.classList.add("hidden");
+  hudEl.classList.add("hidden");
+  combat.bow.drawing = false;
+  combat.bow.charge = 0;
+  if (document.pointerLockElement === canvas) document.exitPointerLock();
+  setLetterbox(true);
+  titleRevealOverlay.classList.remove("hidden", "visible");
+  SoundFX.titleFanfare();
+
+  introSeq = {
+    phase: "title_zoom",
+    isFinaleVictory: true,
+    victoryPath: state.endingReached,
+    t: 0,
+    duration: 13.5,
+    startX: player.x,
+    startY: player.y,
+    startZ: player.z,
+    startYaw: player.yaw,
+    startPitch: player.pitch,
+    orbitStart: Math.atan2(player.x || 1, player.z || 1),
+  };
+}
+
 function finishTitleRevealCutscene() {
   if (!introSeq || introSeq.phase !== "title_zoom") return;
+  const wasFinale = Boolean(introSeq.isFinaleVictory);
+  const vPath = introSeq.victoryPath || state.chosenPath || "good";
   introSeq = null;
-  state.tutorialStep = 5; // Title cutscene complete -> spawn wild animals & open world NPCs normally!
-  seedWildAnimals();
-  autoSave();
   titleRevealOverlay.classList.remove("visible");
   titleRevealOverlay.classList.add("hidden");
   setLetterbox(false);
   hudEl.classList.remove("hidden");
+  if (wasFinale) {
+    const acc = state.stats.shotsFired > 0 ? Math.round((state.stats.shotsHit / state.stats.shotsFired) * 100) : 0;
+    toast(vPath === "evil"
+      ? `☠ SHADOW OVER THE RING — Victory! (${acc}% Accuracy) Keep exploring freely!`
+      : `☀ LEGEND OF SPARROW — Victory! (${acc}% Accuracy) Keep exploring freely!`);
+    autoSave();
+    relockPointer();
+    return;
+  }
+  state.tutorialStep = 5; // Title cutscene complete -> spawn wild animals & open world NPCs normally!
+  seedWildAnimals();
+  autoSave();
   toast("Your journey begins! Follow ♠ on your Compass out of the woods to Oakhaven's Archery Shop Hut!");
   relockPointer();
 }
@@ -6876,6 +6940,11 @@ function checkMissionCompletionAfterKill(missionId) {
     siege.done = true;
   }
 
+  // Wait until ALL Crater Grand Finale enemies have poured over the crater rim before completing!
+  if (combat.finaleShowdown && combat.finaleShowdown.missionId === missionId) {
+    if (!combat.finaleShowdown.triggered || combat.finaleShowdown.spawnedCount < combat.finaleShowdown.totalCount) return;
+  }
+
   // Strict pack-hunt verification: NEVER complete unless ALL expected animals spawned AND died!
   if (expected > 0) {
     if (allForMission.length < expected || deadCount < expected) return;
@@ -7545,6 +7614,8 @@ function resetWorldForState() {
   combat.sabotages = [];
   combat.birdCouriers = [];
   combat.villageSieges = [];
+  combat.finaleShowdown = null;
+  SoundFX.stopWolfAttack();
   for (const ch of LOST_CHILDREN) {
     ch.wx = ch.homeX; ch.wz = ch.homeZ; ch.wy = getHeight(ch.wx, ch.wz);
   }
@@ -7688,7 +7759,7 @@ function buildTestBench() {
     openCrossroadsModal();
   });
 
-  addCard("6. GOOD GRAND FINALE (Sunfeather Bow ★)", "Fully upgraded + Sunfeather Greatbow at Great Conduit", () => {
+  addCard("6. GOOD GRAND FINALE (Sunfeather Bow ★)", "Step into the Crater for Over-the-Wall Ambush, Fast Boss Warband, Boss Music & Victory Cutscene!", () => {
     state = createDefaultState(1);
     state.tutorialStep = 5;
     state.chosenPath = "good";
@@ -7697,7 +7768,8 @@ function buildTestBench() {
     state.conduit.highestWaveCleared = 30;
     state.upgrades = [...ALL_15_UPGRADES];
     state.player.tonics = 4;
-    const [wx, wz] = toWorld(0, 26);
+    state.player.shield = 50;
+    const [wx, wz] = toWorld(0, 21);
     player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4; player.yaw = 0;
     resetWorldForState();
     acceptMission(getMissionById("fin_good_4"));
@@ -9264,16 +9336,18 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
 
       if (e.isArcher) {
         // Keep comfortable archery distance & shoot glowing arrows!
-        if (distP > e.attackRange * 0.78) {
+        // Finale archers spawning outside the crater rim sprint straight OVER the crater wall into clear sight first!
+        const outsideCraterRim = e.isFinaleEnemy && Math.hypot(e.wx, e.wz) > 46;
+        if (outsideCraterRim || distP > e.attackRange * 0.78) {
           e.wx += (dxP / distP) * e.speed * worldDt;
           e.wz += (dzP / distP) * e.speed * worldDt;
           e.wy = getHeight(e.wx, e.wz);
-          e.walkPhase += worldDt * 7.5;
-          e.isMoving = true; e.isRunning = false;
+          e.walkPhase += worldDt * (e.isFinaleEnemy ? 13.0 : 7.5);
+          e.isMoving = true; e.isRunning = Boolean(e.isFinaleEnemy);
         } else {
           e.isAimingBow = true;
         }
-        if (distP <= e.attackRange && e.attackCooldown <= 0) {
+        if (!outsideCraterRim && distP <= e.attackRange && e.attackCooldown <= 0) {
           e.attackCooldown = e.isBoss ? 1.55 : 2.3;
           e.swingAnim = 0.26;
           const spd = 40;
@@ -9307,7 +9381,7 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
           }
         }
       }
-      if (distP > e.aggroRange * 2.2) e.state = "idle";
+      if (!e.isFinaleEnemy && distP > e.aggroRange * 2.2) e.state = "idle";
     } else {
       // Gentle idle patrol staying tightly near spawn home so targets never wander away!
       if (e.speed <= 0.05) {
@@ -9332,6 +9406,65 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
           e.walkPhase += worldDt * 5.0;
           e.isMoving = true; e.isRunning = false;
         }
+      }
+    }
+  }
+
+  // Act IV Crater Grand Finale: Wait until Sparrow enters the Great Conduit Crater, then pour fast enemies OVER the outer crater wall from out of sight!
+  if (combat.finaleShowdown) {
+    const fs = combat.finaleShowdown;
+    if (!fs.triggered) {
+      if (Math.hypot(player.x, player.z) <= 44) {
+        fs.triggered = true;
+        fs.timer = 0;
+        const isWarlord = fs.enemyKind === "boss_warlord";
+        SoundFX.killChord();
+        toast(isWarlord
+          ? "⚔ AMBUSH! Warlord Vane's elite warband pours over the crater walls!"
+          : "⚔ AMBUSH! High Warden Thorne's elite wardens storm over the crater walls!");
+        // Queue staggered over-the-rim wave coming from all around the hidden outer crater slope (r = 76..88m!)
+        const baseAng = Math.atan2(player.x, player.z) + Math.PI; // Boss crests straight over the opposite rim in front of Sparrow!
+        const delays = [0.0, 0.35, 0.85, 1.45, 2.1, 2.75];
+        for (let i = 0; i < fs.totalCount; i++) {
+          const ang = baseAng + (i / Math.max(1, fs.totalCount)) * Math.PI * 2 + (i === 0 ? 0 : 0.25);
+          const rimDist = i === 0 ? 84 : (76 + (i % 3) * 5);
+          fs.queue.push({ idx: i, delay: delays[i] ?? (i * 0.45), ang, rimDist });
+        }
+      }
+    } else if (fs.queue.length > 0) {
+      fs.timer += worldDt;
+      const isWarlord = fs.enemyKind === "boss_warlord";
+      for (let qi = fs.queue.length - 1; qi >= 0; qi--) {
+        const item = fs.queue[qi];
+        if (fs.timer < item.delay) continue;
+        fs.queue.splice(qi, 1);
+        const i = item.idx;
+        const wx = Math.sin(item.ang) * item.rimDist;
+        const wz = Math.cos(item.ang) * item.rimDist;
+        const wy = getHeight(wx, wz);
+        const isBoss = i === 0;
+        const isArcher = isBoss || i % 2 === 1;
+        const bossName = isWarlord ? "WARLORD VANE ★" : "HIGH WARDEN THORNE ★";
+        const ent = makeEnemyEntity(`${fs.missionId}_e_${i}`, {
+          kind: fs.enemyKind,
+          name: isBoss ? bossName : (isArcher ? "Elite Crater Bowman" : "Elite Crater Vanguard"),
+          wx, wy, wz,
+          missionId: fs.missionId,
+          isFinaleEnemy: true,
+          hp: isBoss ? 360 : (isArcher ? 105 : 115),
+          speed: isBoss ? 14.8 : (isArcher ? 13.4 : 15.6),
+          damage: isBoss ? 22 : (isArcher ? 16 : 17),
+          isArcher,
+          attackRange: isBoss ? 62 : (isArcher ? 54 : 3.2),
+          aggroRange: 220,
+          model: isBoss ? (isWarlord ? "evil_wizard" : "manaos_soldier") : (isArcher ? "cloaked_assassin" : "viking"),
+          isBoss,
+          hitRadius: isBoss ? 1.35 : 1.08,
+          coinDrop: isBoss ? 60 : 15,
+        });
+        ent.state = "chase";
+        combat.entities.push(ent);
+        fs.spawnedCount += 1;
       }
     }
   }
@@ -9962,11 +10095,16 @@ function frame(now) {
   const onTitle = !startOverlay.classList.contains("hidden");
   document.body.classList.toggle("in-conduit", Boolean(conduitSession) && !onTitle);
   document.body.classList.toggle("in-demon-boss", Boolean(demonSession) && !onTitle);
+  const finaleBattleActive = Boolean(
+    combat.finaleShowdown?.triggered &&
+    state.activeMissions.some((id) => id === "fin_good_4" || id === "fin_evil_4") &&
+    !state.endingReached
+  );
   const musicMode = onTitle ? "overworld"
-    : (Boolean(demonSession) || Boolean(portalWarp && portalWarp.mode === "demon_boss")) ? "boss"
+    : (Boolean(demonSession) || Boolean(portalWarp && portalWarp.mode === "demon_boss") || finaleBattleActive) ? "boss"
     : (Boolean(conduitSession) || Boolean(portalWarp && portalWarp.mode !== "demon_boss")) ? "conduit"
     : "overworld";
-  MusicManager.update(rawDt, musicMode, introSeq?.phase === "title_reveal");
+  MusicManager.update(rawDt, musicMode, introSeq?.phase === "title_zoom");
   const bowStats = computeBowStats(state, UPGRADES);
 
   // Slow-Mo Focus Meter: Base 5s, Tier 1 8s, Tier 2 12s, Tier 3 16s; empty -> full refills in 5s for ALL tiers!
@@ -10592,20 +10730,26 @@ function frame(now) {
       }
     } else if (introSeq.phase === "title_zoom") {
       const t = introSeq.t;
+      const isVictory = Boolean(introSeq.isFinaleVictory);
       const easeInOut = (u) => (u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2);
       const easeOut = (u) => 1 - Math.pow(1 - u, 3);
 
       // Compute majestic full-map orbital camera showing all 5 biomes & Great Conduit!
-      const orbitAng = introSeq.orbitStart + t * 0.085;
-      const highX = Math.sin(orbitAng) * 300;
-      const highY = 205;
-      const highZ = Math.cos(orbitAng) * 300;
+      // Final Victory spins sweepingly around the entire Ring (~370°) before landing smoothly back on Sparrow!
+      const orbitAng = introSeq.orbitStart + t * (isVictory ? 0.48 : 0.085);
+      const highR = isVictory ? 305 : 300;
+      const highX = Math.sin(orbitAng) * highR;
+      const highY = isVictory ? 212 : 205;
+      const highZ = Math.cos(orbitAng) * highR;
       const highYaw = Math.atan2(highX, highZ); // faces (0, 0, 0) center of the Ring!
       const highPitch = -Math.atan2(highY - 2, Math.hypot(highX, highZ)) - 0.04;
 
+      const riseEnd = isVictory ? 4.5 : 6.0;
+      const holdEnd = isVictory ? 10.2 : 9.0;
+      const landDur = Math.max(1.5, introSeq.duration - holdEnd);
       let cx, cy, cz, cyaw, cpitch, fogMult = 1.0;
-      if (t < 6.0) {
-        const u = easeOut(Math.min(1, t / 6.0));
+      if (t < riseEnd) {
+        const u = easeOut(Math.min(1, t / riseEnd));
         cx = introSeq.startX + (highX - introSeq.startX) * u;
         cy = introSeq.startY + (highY - introSeq.startY) * u;
         cz = introSeq.startZ + (highZ - introSeq.startZ) * u;
@@ -10613,11 +10757,11 @@ function frame(now) {
         cyaw = introSeq.startYaw + dY * u;
         cpitch = introSeq.startPitch + (highPitch - introSeq.startPitch) * u;
         fogMult = 1 - u * 0.84;
-      } else if (t < 9.0) {
+      } else if (t < holdEnd) {
         cx = highX; cy = highY; cz = highZ; cyaw = highYaw; cpitch = highPitch;
         fogMult = 0.16;
       } else {
-        const u = easeInOut(Math.min(1, (t - 9.0) / 2.5));
+        const u = easeInOut(Math.min(1, (t - holdEnd) / landDur));
         cx = highX + (introSeq.startX - highX) * u;
         cy = highY + (introSeq.startY - highY) * u;
         cz = highZ + (introSeq.startZ - highZ) * u;
@@ -10628,11 +10772,13 @@ function frame(now) {
       }
       cutsceneCam = { x: cx, y: cy, z: cz, yaw: cyaw, pitch: cpitch, fogMult };
 
-      // Show stylized floating "SPARROW" bird emblem seamlessly over the 3D map (t = 2.4s..8.5s)
-      if (t >= 2.4 && t < 8.5) {
+      // Show stylized floating "SPARROW" bird emblem seamlessly over the 3D spinning map!
+      const logoStart = isVictory ? 2.2 : 2.4;
+      const logoEnd = isVictory ? 9.8 : 8.5;
+      if (t >= logoStart && t < logoEnd) {
         titleRevealOverlay.classList.remove("hidden");
         titleRevealOverlay.classList.add("visible");
-      } else if (t >= 8.5) {
+      } else if (t >= logoEnd) {
         titleRevealOverlay.classList.remove("visible");
       }
       if (t >= introSeq.duration) finishTitleRevealCutscene();
@@ -11012,6 +11158,15 @@ function frame(now) {
       missionStatusBox.classList.remove("hidden");
       missionStatusBox.innerHTML = `<div class="ms-title">🔭 TELESCOPE SCOUTING [Z]</div>
         <div>Raider Camps Marked: <strong>${done} / ${activeScouts.length}</strong> (Hold Z &amp; aim at glowing banners)</div>`;
+    } else if (combat.finaleShowdown && state.trackedMission === combat.finaleShowdown.missionId) {
+      const fs = combat.finaleShowdown;
+      const aliveF = combat.entities.filter((e) => e.missionId === fs.missionId && e.state !== "dead").length + fs.queue.length;
+      const distC = Math.round(Math.hypot(player.x, player.z));
+      missionStatusBox.classList.remove("hidden");
+      missionStatusBox.innerHTML = `<div class="ms-title">⚡ ${fs.title.toUpperCase()}</div>
+        <div>${fs.triggered
+          ? `Warband Charging Over the Rim! Enemies Left: <strong style="color:#ff9e94;">${aliveF} / ${fs.totalCount}</strong>`
+          : `Enter the <strong>Great Conduit Crater (0, 0)</strong> (${distC}m) to trigger the Final Showdown!`}</div>`;
     } else if (state.trackedMission && state.activeMissions.includes(state.trackedMission)) {
       const tm = getMissionById(state.trackedMission);
       if (tm?.type === "shrines") {

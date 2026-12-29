@@ -1,5 +1,5 @@
 // SPARROW — Visual, Big-Font Tabbed Archery Shop & Fletcher Workshop UI
-import { computeBowStats, isUpgradeLocked } from "./state.js";
+import { computeBowStats, isUpgradeLocked } from "./state.js?v=27";
 
 function renderBigArtSvg(svgType, owned, legendary = false) {
   const accent = legendary ? "#ffe478" : owned ? "#7dffb0" : "#f3d286";
@@ -57,19 +57,38 @@ function renderBigArtSvg(svgType, owned, legendary = false) {
         <path d="M32,78 L18,68 M42,74 L28,64 M32,78 L26,93 M42,74 L37,89" stroke="${col}" stroke-width="4" stroke-linecap="round"/>
       </svg>`;
     }
-    case "acc_1":
-    case "acc_2":
-    case "acc_3": {
-      const col = svgType === "acc_3" ? "#ffe07d" : svgType === "acc_2" ? "#7ae6ff" : "#d9b878";
+    case "sp_double":
       return `<svg viewBox="0 0 180 112" class="shop-big-svg">
         <rect width="180" height="112" rx="10" fill="${bg}"/>
-        <circle cx="90" cy="56" r="40" fill="none" stroke="${col}" stroke-width="3.5" opacity="0.5"/>
-        <circle cx="90" cy="56" r="24" fill="none" stroke="${col}" stroke-width="3.5" opacity="0.85"/>
-        <circle cx="90" cy="56" r="8" fill="#ff5a4d"/>
-        <line x1="90" y1="8" x2="90" y2="104" stroke="${col}" stroke-width="2.5"/>
-        <line x1="42" y1="56" x2="138" y2="56" stroke="${col}" stroke-width="2.5"/>
+        <line x1="22" y1="68" x2="140" y2="24" stroke="#7ae6ff" stroke-width="5.5" stroke-linecap="round"/>
+        <polygon points="158,17 132,16 140,35" fill="#ffe07d"/>
+        <path d="M26,66 L14,56 M26,66 L20,80" stroke="#7ae6ff" stroke-width="3.6" stroke-linecap="round"/>
+        <line x1="30" y1="90" x2="148" y2="46" stroke="#ffe07d" stroke-width="5.5" stroke-linecap="round"/>
+        <polygon points="166,39 140,38 148,57" fill="#7ae6ff"/>
+        <path d="M34,88 L22,78 M34,88 L28,102" stroke="#ffe07d" stroke-width="3.6" stroke-linecap="round"/>
+        <text x="150" y="96" font-family="Cinzel,serif" font-weight="700" font-size="22" fill="#ffe07d">2×</text>
       </svg>`;
-    }
+    case "sp_surge":
+      return `<svg viewBox="0 0 180 112" class="shop-big-svg">
+        <rect width="180" height="112" rx="10" fill="${bg}"/>
+        <circle cx="90" cy="56" r="46" fill="none" stroke="#52e4ff" stroke-width="3.5" stroke-dasharray="10 6" opacity="0.65"/>
+        <circle cx="90" cy="56" r="32" fill="none" stroke="#7ae6ff" stroke-width="4.5" opacity="0.9"/>
+        <circle cx="90" cy="56" r="18" fill="rgba(82,228,255,0.28)" stroke="#ffe07d" stroke-width="3.5"/>
+        <polygon points="90,26 84,38 96,38" fill="#ffe07d"/>
+        <polygon points="90,86 84,74 96,74" fill="#ffe07d"/>
+        <polygon points="56,56 68,50 68,62" fill="#ffe07d"/>
+        <polygon points="124,56 112,50 112,62" fill="#ffe07d"/>
+        <circle cx="90" cy="56" r="7" fill="#ffffff"/>
+      </svg>`;
+    case "sp_explosive":
+      return `<svg viewBox="0 0 180 112" class="shop-big-svg">
+        <rect width="180" height="112" rx="10" fill="#221010"/>
+        <polygon points="118,56 146,24 132,48 164,44 138,60 160,82 128,70 132,96 114,72 96,92 104,66 76,66 102,52 88,28 110,44" fill="#ff5424" opacity="0.9"/>
+        <polygon points="118,56 136,36 126,52 146,52 128,62 140,76 122,66 116,82 110,64 96,62 108,52 102,38" fill="#ffe066"/>
+        <line x1="16" y1="74" x2="106" y2="56" stroke="#f0d9a8" stroke-width="5.5" stroke-linecap="round"/>
+        <path d="M22,72 L10,62 M22,72 L14,86" stroke="#ff6c38" stroke-width="3.8" stroke-linecap="round"/>
+        <circle cx="118" cy="56" r="9" fill="#ffffff"/>
+      </svg>`;
     case "focus_1":
     case "focus_2":
     case "focus_3": {
@@ -123,9 +142,18 @@ function visualChipsForUpgrade(u) {
   if (e.speed) chips.push(`<span class="vchip spd">💨 +${e.speed} Speed</span>`);
   if (e.gravityMult) chips.push(`<span class="vchip spd">📏 -${Math.round((1 - e.gravityMult) * 100)}% Drop</span>`);
   if (e.drawSpeed) chips.push(`<span class="vchip bow">⚡ Faster Draw</span>`);
-  if (e.spreadMult && u.category === "accuracy") chips.push(`<span class="vchip acc">🎯 -${Math.round((1 - e.spreadMult) * 100)}% Sway</span>`);
-  if (e.dropGuide) chips.push(`<span class="vchip acc">📐 Drop Ticks</span>`);
-  if (e.critBonus) chips.push(`<span class="vchip pow">★ +${Math.round(e.critBonus * 100)}% Crit</span>`);
+  if (e.doubleArrows) {
+    chips.push(`<span class="vchip spd">🏹 2× Arrows / Shot</span>`);
+    chips.push(`<span class="vchip bow">★ Tight Twin Arc</span>`);
+  }
+  if (e.hasPowerSurge) {
+    chips.push(`<span class="vchip foc">⚡ 360° Knockback [F]</span>`);
+    chips.push(`<span class="vchip acc">🛡 0 Dmg • 30s CD</span>`);
+  }
+  if (e.explosiveArrows) {
+    chips.push(`<span class="vchip pow">💥 +95 Blast AoE</span>`);
+    chips.push(`<span class="vchip bow">🔥 Fiery Detonation</span>`);
+  }
   if (e.slowMo) chips.push(`<span class="vchip foc">⏱ ${Math.round(e.slowMo * 100)}% Time</span>`);
   if (e.focusMax) chips.push(`<span class="vchip foc">⚡ ${e.focusMax}s Meter</span>`);
   if (e.drawZoom) chips.push(`<span class="vchip foc">👁 ${e.drawZoom.toFixed(2)}× Zoom</span>`);
@@ -152,9 +180,9 @@ export function renderArcheryShopModal({
   const tabs = [
     { id: "bow",      label: "🏹 BOWS" },
     { id: "flight",   label: "💨 SPEED" },
-    { id: "accuracy", label: "🎯 AIM" },
     { id: "focus",    label: "👁 SLOW-MO" },
     { id: "power",    label: "⚔ POWER" },
+    { id: "special",  label: "⚡ SPECIAL" },
     { id: "supplies", label: "🧪 SUPPLIES" },
   ];
 
@@ -196,10 +224,11 @@ export function renderArcheryShopModal({
       const isOwned = owned.has(u.id);
       const isLocked = !isOwned && isUpgradeLocked(state, u, upgradesData);
       const canAfford = !isLocked && state.player.coins >= u.price;
+      const isSpecial = u.category === "special";
       return `<div class="big-upgrade-card ${isOwned ? "owned" : ""} ${isLocked ? "locked" : ""} ${!isOwned && canAfford ? "affordable" : ""}">
-        <div class="big-u-tier">TIER ${u.tier}${isLocked ? " • LOCKED" : ""}</div>
+        <div class="big-u-tier">${isSpecial ? "⚡ LEGENDARY POWERUP" : `TIER ${u.tier}${isLocked ? " • LOCKED" : ""}`}</div>
         <div class="shop-art-wrap">
-          ${renderBigArtSvg(u.svgType, isOwned)}
+          ${renderBigArtSvg(u.svgType, isOwned, isSpecial)}
           ${isLocked ? `<div class="shop-lock-overlay"><div class="lock-icon">🔒</div><div class="lock-req">BUY TIER ${u.tier - 1} FIRST</div></div>` : ""}
         </div>
         <div class="big-u-name">${u.name}</div>
@@ -238,8 +267,11 @@ export function renderArcheryShopModal({
         <div class="hero-stats-grid">
           ${statBarHtml("⚔ POWER", (stats.damage / 135) * 100, `${stats.damage} dmg`, "#ff7a52")}
           ${statBarHtml("💨 RANGE / SPEED", (stats.speed / 130) * 100, `${stats.speed} m/s`, "#7ae6ff")}
-          ${statBarHtml("🎯 ACCURACY", ((3.6 - stats.spreadDeg) / 3.55) * 100, stats.spreadDeg <= 0.25 ? "MAX" : `${Math.round(((3.6 - stats.spreadDeg) / 3.55) * 100)}%`, "#7dffb0")}
           ${statBarHtml("👁 SLOW-MO", ((1 - stats.slowMo) / 0.78) * 100, `${Math.round(stats.slowMo * 100)}% • ${stats.focusMax}s`, "#d49cff")}
+          ${(() => {
+            const spCount = (stats.doubleArrows ? 1 : 0) + (stats.hasPowerSurge ? 1 : 0) + (stats.explosiveArrows ? 1 : 0);
+            return statBarHtml("⚡ SPECIAL POWERS", (spCount / 3) * 100, `${spCount} / 3`, "#ffe07d");
+          })()}
         </div>
       </div>
 

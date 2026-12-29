@@ -134,7 +134,7 @@
 | `village_siege` | 3-wave defense of Frostspire Gate alongside friendly-fire-immune village militia. |
 | `monolith_boss` | Mirehollow Monolith → 3-phase Ethereal Abyss battle vs. **Malvex, the Floating Demon Spirit** (460 HP, shootable Spirit Orbs, Phase 2 Soul-Lantern shields, 2.8s 120-shard particle disintegration victory animation). Non-repeatable; Monolith turns Cyan Health/Shield Shrine permanently afterward. |
 | `shrines` | Attune all 5 biome Village Sanctuary Shrines. |
-| `boss_finale` | Act IV Grand Showdown at Great Conduit Crater `(0, 0)` (requires 30/30 Conduit Waves). |
+| `boss_finale` | Act IV Grand Showdown at Great Conduit Crater `(0, 0)` (requires 30/30 Conduit Waves). Stepping into the crater triggers an over-the-wall ambush from out of sight behind the rim (`r = 76–88m`) with blazing-fast enemies (`13.4–15.6 m/s`) and looped `boss_monolith.mp3` at **35%** volume; winning launches a full-map 360° spinning zoom-out cutscene with the floating `SPARROW` logo and returns seamlessly to Sparrow for free-roam exploration. |
 
 ---
 

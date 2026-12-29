@@ -16,6 +16,11 @@ export function createCombatState() {
       activeTimer: 0,  // 10s when active (stays active even when firing!)
       cooldownTimer: 0,// 20s cooldown
     },
+    surge: {
+      cooldownTimer: 0,// 30s cooldown for Power Surge [F]
+    },
+    explosions: [],    // Expanding fiery 3D explosions from Explosive Arrows!
+    surgeRings: [],    // Expanding cyan-gold 360° Power Surge shockwave rings!
     focus: {
       energy: 5.0,     // Current Focus Meter seconds remaining
       max: 5.0,        // Max Focus Meter seconds (5 / 8 / 12 / 16)
@@ -45,6 +50,7 @@ export function createCombatState() {
     sabotages: [],     // Active bloodless wagon wheel/lantern sabotage targets!
     birdCouriers: [],  // Active fast-flying Golden Message-Hawk intercepts!
     villageSieges: [], // Active 3-wave village gate siege defenses!
+    finaleShowdown: null, // Active Act IV Crater Grand Finale over-the-rim ambush!
     popups: [],        // Floating world-space damage numbers
   };
 }

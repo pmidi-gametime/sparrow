@@ -13,10 +13,10 @@
       "desc": "Faster arrows that fly farther with dramatically less gravity drop."
     },
     {
-      "id": "accuracy",
-      "name": "Accuracy & Stability",
-      "icon": "🎯",
-      "desc": "Steadier aim, tighter spread, range drop ticks, and deadlier headshots."
+      "id": "special",
+      "name": "Special Powerups",
+      "icon": "⚡",
+      "desc": "Legendary high-roller powers — buy any powerup directly once you have the Coin!"
     },
     {
       "id": "focus",
@@ -101,37 +101,40 @@
     },
 
     {
-      "id": "acc_bracer",
-      "category": "accuracy",
+      "id": "special_double",
+      "category": "special",
       "tier": 1,
-      "name": "Leather Bracer & Tab",
-      "price": 45,
-      "svgType": "acc_1",
-      "summary": "Clean release and wrist stability eliminate wild shots.",
-      "statsText": "-45% Bow Sway & Spread",
-      "effects": { "spreadMult": 0.55, "swayMult": 0.55 }
+      "noTierLock": true,
+      "name": "Double Arrows",
+      "price": 1000,
+      "svgType": "sp_double",
+      "summary": "Every bow shot looses 2 razor-accurate arrows tightly paired side-by-side!",
+      "statsText": "2× Paired Arrows Per Shot • Works Everywhere",
+      "effects": { "doubleArrows": true }
     },
     {
-      "id": "acc_sight",
-      "category": "accuracy",
+      "id": "special_surge",
+      "category": "special",
       "tier": 2,
-      "name": "Bone Sight Pin",
-      "price": 150,
-      "svgType": "acc_2",
-      "summary": "Carved aiming pin adds rangefinder drop ticks to your reticle.",
-      "statsText": "-78% Sway & Spread • Drop Guide Ticks",
-      "effects": { "spreadMult": 0.22, "swayMult": 0.22, "dropGuide": true }
+      "noTierLock": true,
+      "name": "Power Surge [F]",
+      "price": 2000,
+      "svgType": "sp_surge",
+      "summary": "Unleash a massive 360° shockwave of pure knockback! Deals ZERO damage (never angers villagers) • 30s recharge.",
+      "statsText": "360° Knockback Pulse • 0 Dmg • 30s Cooldown",
+      "effects": { "hasPowerSurge": true }
     },
     {
-      "id": "acc_master",
-      "category": "accuracy",
+      "id": "special_explosive",
+      "category": "special",
       "tier": 3,
-      "name": "Master Archer's Grip",
-      "price": 320,
-      "svgType": "acc_3",
-      "summary": "Rock-steady deadeye precision with lethal critical hits.",
-      "statsText": "Zero Sway • Pinpoint Spread • +35% Crit Bonus",
-      "effects": { "spreadMult": 0.05, "swayMult": 0.04, "critBonus": 0.35, "dropGuide": true }
+      "noTierLock": true,
+      "name": "Explosive Arrows",
+      "price": 3000,
+      "svgType": "sp_explosive",
+      "summary": "Every arrow detonates on impact in a fiery shockwave dealing massive blast damage!",
+      "statsText": "+95 Blast AoE Damage • Fiery Impact Detonation",
+      "effects": { "explosiveArrows": true }
     },
 
     {
