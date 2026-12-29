@@ -222,6 +222,38 @@ function deformStaticLimbs(basePos, baseNorm, targetHeight, useZLat, poseKind, p
 
     let newFwd = fwd, newY = y, newNFwd = nFwd, newNY = ny;
 
+    // 0. Seated Throne Pose: Bend thighs +84° forward over the cushion, drop shins/boots straight down over the front edge, rest arms forward!
+    if (poseKind === "sit") {
+      const thighLen = hipY - kneeY;
+      if (y < hipY) {
+        if (y >= kneeY) {
+          // Smooth bend from pelvis into horizontal forward thighs
+          const u = (hipY - y) / Math.max(0.001, thighLen);
+          const ang = -1.42 * Math.min(1, u * 1.15);
+          const ca = Math.cos(ang), sa = Math.sin(ang);
+          const dy = y - hipY;
+          newFwd = fwd * ca - dy * sa;
+          newY = hipY + fwd * sa + dy * ca;
+          newNFwd = nFwd * ca - ny * sa;
+          newNY = nFwd * sa + ny * ca;
+        } else {
+          // Lower shins & boots extend cleanly downward in front of the bent knees!
+          const kneeFwd = thighLen * Math.sin(1.42);
+          const kneeDrop = thighLen * (1 - Math.cos(1.42));
+          newFwd = fwd + kneeFwd;
+          newY = y + kneeDrop;
+        }
+      }
+      if (fwdOff === 0) {
+        pos[i] = newFwd; pos[i + 1] = newY; pos[i + 2] = lat;
+        norm[i] = newNFwd; norm[i + 1] = newNY; norm[i + 2] = nLat;
+      } else {
+        pos[i] = lat; pos[i + 1] = newY; pos[i + 2] = newFwd;
+        norm[i] = nLat; norm[i + 1] = newNY; norm[i + 2] = newNFwd;
+      }
+      continue;
+    }
+
     // 1. Lower Body — Left & Right Legs swinging around hip pivot!
     if (y < hipY && legSwing !== 0) {
       const blend = Math.min(1, (hipY - y) / (0.14 * targetHeight));
@@ -698,6 +730,7 @@ export async function loadGlbMesh(gl, url, targetHeight = 2.85, poseMode = "idle
       run: bakeProc("run", 8),
       attack: bakeProc("attack", 5),
       aim: bakeProc("aim", 1),
+      sit: bakeProc("sit", 1),
     };
   }
 

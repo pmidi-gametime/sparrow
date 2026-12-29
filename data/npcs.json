@@ -122,13 +122,13 @@
     "name": "King Kael",
     "village": "Frostspire",
     "role": "Sovereign of Frostspire Citadel",
-    "model": "man_long_sleeves",
+    "model": "viking",
     "dx": 0,
     "dz": -134.33,
     "alignment": "good",
     "isShop": false,
     "missionId": "frost_brigands",
-    "bio": "Ruler of Frostspire Citadel, seated permanently upon the High Throne in the mountain Great Hall."
+    "bio": "Armored Nordic ruler of Frostspire Citadel, seated permanently upon the High Throne in the mountain Great Hall."
   },
   {
     "id": "freya",

@@ -13,7 +13,7 @@ import {
 import {
   createDemonBossSession, updateDemonBossSession, buildDemonBossMeshes,
 } from "./demonBoss.js?v=22";
-import { loadGlbMesh } from "./glbLoader.js?v=49";
+import { loadGlbMesh } from "./glbLoader.js?v=51";
 import { renderArcheryShopModal } from "./shopUI.js?v=22";
 import { renderGamblingModal } from "./gamblingUI.js?v=1";
 import {
@@ -33,7 +33,7 @@ if (!gl) {
 // Load Sparrow Data (cache-busted so browsers always get fresh NPCs, Covens, Missions & Prices)
 const [UPGRADES, NPCS, MISSIONS] = await Promise.all([
   fetch("./data/upgrades.json?v=24").then((r) => r.json()),
-  fetch("./data/npcs.json?v=29").then((r) => r.json()),
+  fetch("./data/npcs.json?v=30").then((r) => r.json()),
   fetch("./data/missions.json?v=30").then((r) => r.json()),
 ]);
 
@@ -571,7 +571,7 @@ const CASTLE_HEARTHS = [
   { wx: 13.6, wy: CASTLE_HALL_Y, wz: -284.5, isHealFire: true, village: "Frostspire Great Hall" },
 ];
 const CASTLE_HONOR_GUARDS = [
-  { id: "castle_guard_l", model: "viking", wx: -4.2, wy: CASTLE_DAIS_Y, wz: -292.6, yaw: 0.25 },
+  { id: "castle_guard_l", model: "manaos_soldier", wx: -4.2, wy: CASTLE_DAIS_Y, wz: -292.6, yaw: 0.25 },
   { id: "castle_guard_r", model: "soldier", wx: 4.2, wy: CASTLE_DAIS_Y, wz: -292.6, yaw: -0.25 },
   { id: "castle_gate_l", model: "manaos_soldier", wx: -5.4, wy: CASTLE_COURT_Y, wz: -259.6, yaw: 0.35 },
   { id: "castle_gate_r", model: "soldier", wx: 5.4, wy: CASTLE_COURT_Y, wz: -259.6, yaw: -0.35 },
@@ -2064,15 +2064,15 @@ function buildWorldMesh() {
     }
     mb.addBox(0, daisY + 0.025, -293.6, 5.4, 0.04, 4.6, gold, 0.28);
     mb.addBox(0, daisY + 0.065, -293.6, 4.9, 0.04, 4.1, crimson, 0.08);
-    // Ornate Carved High-Backed Frostspire Sovereign's Throne (facing South down the Great Hall!)
-    mb.addBox(0, daisY + 0.45, -294.2, 2.3, 0.90, 1.85, stoneDark);
-    mb.addBox(0, daisY + 0.96, -294.1, 1.85, 0.24, 1.45, crimson, 0.10);    // Plush velvet seat cushion
+    // Ornate Carved High-Backed Frostspire Sovereign's Throne (exact ergonomic seat depth so King Kael's knees & boots hang cleanly in front!)
+    mb.addBox(0, daisY + 0.45, -294.25, 2.3, 0.90, 1.25, stoneDark);
+    mb.addBox(0, daisY + 0.96, -294.22, 1.85, 0.24, 1.18, crimson, 0.10);    // Plush velvet seat cushion
     mb.addBox(0, daisY + 2.55, -294.95, 2.2, 3.8, 0.42, stoneDark);         // Tall Gothic stone throne backrest
     mb.addBox(0, daisY + 2.45, -294.68, 1.65, 2.85, 0.16, crimson, 0.12);   // Velvet back cushion
     mb.addBox(0, daisY + 4.60, -294.95, 2.45, 0.26, 0.52, gold, 0.55);      // Gilded crown cornice
     mb.addPyramid(0, daisY + 4.72, -294.95, 0.65, 1.45, 4, gold, 0.65);     // Center throne spire
     for (const side of [-1, 1]) {
-      mb.addBox(side * 1.05, daisY + 1.32, -294.1, 0.34, 0.72, 1.75, gold, 0.42); // Gilded armrests
+      mb.addBox(side * 1.05, daisY + 1.32, -294.25, 0.34, 0.72, 1.32, gold, 0.42); // Gilded armrests
       mb.addPyramid(side * 0.95, daisY + 4.72, -294.95, 0.36, 0.95, 4, gold, 0.55);
       // Flanking Gilded Royal Treasure Chests & Frostspire Standards beside the Throne!
       mb.addBox(side * 3.1, daisY + 0.45, -294.6, 1.35, 0.85, 0.88, oakDark);
@@ -3099,8 +3099,8 @@ const NPC_WORLD = NPCS.map((n, idx) => {
   const villageKey = n.isRural ? null : normVillage(n.village);
   if (villageKey === "mirehollow") [wx, wz] = nearestPointOnMireDock(wx, wz, 2.0);
   const isThroneKing = n.id === "kael";
-  if (isThroneKing) { wx = 0; wz = -293.85; }
-  const wy = isThroneKing ? (CASTLE_DAIS_Y + 0.34) : getSurfaceHeight(wx, wz);
+  if (isThroneKing) { wx = 0; wz = -294.14; }
+  const wy = isThroneKing ? (CASTLE_DAIS_Y - 0.18) : getSurfaceHeight(wx, wz);
   const weapon = getWeaponForNamedNpc(n);
   return {
     ...n,
@@ -8615,9 +8615,12 @@ window.addEventListener("wheel", (e) => {
 }, { passive: true });
 syncSettingsUI();
 
-function pickCharacterFrame(mesh, actor, nowSec, { isMoving = false, isRunning = false, swingAnim = 0, swingDur = 0.30, isAimingBow = false } = {}) {
+function pickCharacterFrame(mesh, actor, nowSec, { isMoving = false, isRunning = false, swingAnim = 0, swingDur = 0.30, isAimingBow = false, isSeated = false } = {}) {
   if (!mesh || !mesh.clips) return mesh;
   const c = mesh.clips;
+  if (isSeated && c.sit?.length) {
+    return c.sit[0];
+  }
   if (swingAnim > 0 && c.attack?.length) {
     const u = Math.max(0, Math.min(0.999, 1 - swingAnim / swingDur));
     return c.attack[Math.floor(u * c.attack.length)];
@@ -11447,33 +11450,14 @@ function frame(now) {
         swingAnim: npc.swingAnim || 0,
         swingDur: 0.30,
         isAimingBow: duelAiming || Boolean(npc.isAimingBow),
+        isSeated: Boolean(npc.isThroneKing),
       });
       const runBob = halRunning ? Math.abs(Math.sin(npc.walkPhase)) * 0.14 : 0;
       const runTilt = halRunning ? Math.sin(npc.walkPhase) * 0.05 : 0;
       if (npc.isThroneKing) {
-        // King Kael permanently enthroned on the Frostspire High Throne with Golden Crown, Royal Mantle & Scepter!
-        const kx = npc.wx, ky = npc.wy, kz = npc.wz;
-        const breathe = Math.sin(nowSec * 1.6) * 0.015;
-        if (mesh) glbQueue.push({ mesh, mat: mat4Character(kx, ky - 0.16, kz, 0.0, 1.06, 0.90, 1.06, breathe) });
-        else dyn.addBox(kx, ky + 1.15, kz, 0.95, 2.2, 0.95, [0.58, 0.14, 0.20]);
-        // Flowing Royal Crimson & White-Ermine Sovereign's Mantle draped over shoulders & throne
-        dyn.addBox(kx, ky + 1.38, kz - 0.24, 1.12, 1.25, 0.16, [0.68, 0.09, 0.15], 0.10);
-        dyn.addBox(kx, ky + 1.98, kz - 0.16, 1.18, 0.22, 0.42, [0.95, 0.93, 0.88], 0.08);
-        dyn.addBox(kx, ky + 1.96, kz + 0.08, 0.34, 0.12, 0.14, [1.0, 0.84, 0.26], 0.65);
-        // Gleaming 3D Golden King's Crown perched proudly on King Kael's head!
-        const crownY = ky + 2.34;
-        dyn.addCylinder(kx, crownY, kz, 0.30, 0.33, 0.18, 10, [1.0, 0.84, 0.22], 0.72);
-        for (let cp = 0; cp < 6; cp++) {
-          const ca = (cp / 6) * Math.PI * 2;
-          dyn.addPyramid(kx + Math.cos(ca) * 0.27, crownY + 0.17, kz + Math.sin(ca) * 0.27, 0.085, 0.26, 4, [1.0, 0.88, 0.30], 0.85);
-        }
-        // Royal Ruby & Sapphire Crown Jewels
-        dyn.addOctahedron(kx, crownY + 0.11, kz + 0.32, 0.07, 0.09, 0.06, [1.0, 0.18, 0.24], 1.4);
-        dyn.addOctahedron(kx - 0.22, crownY + 0.11, kz + 0.22, 0.055, 0.07, 0.055, [0.24, 0.76, 1.0], 1.3);
-        dyn.addOctahedron(kx + 0.22, crownY + 0.11, kz + 0.22, 0.055, 0.07, 0.055, [0.24, 0.76, 1.0], 1.3);
-        // Gilded Royal Scepter held in right hand topped with glowing Frostspire Sapphire Orb!
-        dyn.addCylinder(kx + 0.62, ky + 0.52, kz + 0.36, 0.045, 0.045, 1.45, 6, [1.0, 0.84, 0.24], 0.55);
-        dyn.addOctahedron(kx + 0.62, ky + 2.08, kz + 0.36, 0.16, 0.22, 0.16, [0.28, 0.86, 1.0], 1.55, nowSec * 1.4);
+        // Armored Nordic Sovereign King Kael seated cleanly in true bent-knee seated pose on the Frostspire High Throne!
+        if (mesh) glbQueue.push({ mesh, mat: mat4Character(npc.wx, npc.wy, npc.wz, 0.0, 1.12, 1.12, 1.12, 0) });
+        else dyn.addBox(npc.wx, npc.wy + 1.35, npc.wz, 0.95, 2.4, 0.95, [0.36, 0.24, 0.18]);
       } else {
         if (mesh) glbQueue.push({ mesh, mat: mat4Character(npc.wx, npc.wy + runBob, npc.wz, npc.yaw, 1, 1, 1, runTilt) });
         else dyn.addBox(npc.wx, npc.wy + 1.3 + runBob, npc.wz, 0.9, 2.5, 0.9, npc.isShop ? [0.25, 0.78, 0.45] : [0.5, 0.4, 0.3]);

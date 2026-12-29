@@ -91,16 +91,16 @@ Whenever editing JS, CSS, JSON, or diorama files, bump the corresponding `?v=` q
 | `styles.css` | `index.html` | `?v=18` |
 | `diorama/index.html` | `index.html` | `?embed=1&v=8` |
 | `diorama/main.js` | `diorama/index.html` | `?v=8` |
-| `src/main.js` | `index.html` | `?v=60` |
+| `src/main.js` | `index.html` | `?v=62` |
 | `src/state.js` | `src/main.js` | `?v=26` |
-| `src/glbLoader.js` | `src/main.js` | `?v=49` |
+| `src/glbLoader.js` | `src/main.js` | `?v=51` |
 | `src/combat.js` | `src/main.js` | `?v=25` |
 | `src/shopUI.js` | `src/main.js` | `?v=22` |
 | `src/gamblingUI.js` | `src/main.js` | `?v=1` |
 | `src/conduitWaves.js` | `src/main.js` | `?v=21` |
 | `src/demonBoss.js` | `src/main.js` | `?v=22` |
 | `data/upgrades.json` | `src/main.js` | `?v=24` |
-| `data/npcs.json` | `src/main.js` | `?v=29` |
+| `data/npcs.json` | `src/main.js` | `?v=30` |
 | `data/missions.json` | `src/main.js` | `?v=30` |
 
 ---
