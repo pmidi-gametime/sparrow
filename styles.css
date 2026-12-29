@@ -1205,7 +1205,66 @@ body.in-demon-boss .toast-container { top: 162px; }
 .gamble-main-btn.hl-low { background: linear-gradient(180deg, #32648f, #224468); border-color: #8cc9ff; color: #eef8ff; }
 .gamble-cash-btn { padding: 11px 20px; font-size: 15px; border-color: #7dffb0 !important; color: #b9ffd2 !important; background: rgba(20, 74, 46, 0.85) !important; }
 
-/* 3-Card Monte Stage */
+/* Head-to-Head Blackjack Table */
+.bj-table { display: flex; flex-direction: column; gap: 12px; }
+.bj-dealer-row {
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  padding: 10px 12px; border-radius: 9px;
+  background: rgba(6, 16, 14, 0.48); border: 1px solid rgba(201, 164, 92, 0.25);
+}
+.bj-hands-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
+.bj-hands-grid.split { grid-template-columns: repeat(2, 1fr); }
+@media (max-width: 640px) { .bj-hands-grid.split { grid-template-columns: 1fr; } }
+.bj-hand-box {
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  padding: 10px 12px; border-radius: 9px;
+  background: rgba(6, 18, 15, 0.55); border: 1.5px solid rgba(201, 164, 92, 0.3);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.bj-hand-box.active { border-color: #ffe285; box-shadow: 0 0 18px rgba(255, 226, 133, 0.32); }
+.bj-hand-box.win { border-color: #6ef5a4; background: rgba(18, 66, 42, 0.48); }
+.bj-hand-box.lose { border-color: #e86f64; background: rgba(68, 20, 22, 0.42); }
+.bj-hand-box.push { border-color: #8cc9ff; }
+.bj-hand-hdr {
+  display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap;
+  font-family: "Cinzel", Georgia, serif; font-size: 13px; color: #e8dec2;
+}
+.bj-hand-hdr strong { color: #ffe49c; font-size: 15px; }
+.bj-bet-tag {
+  font-size: 12px; padding: 2px 8px; border-radius: 99px;
+  background: rgba(201, 151, 56, 0.25); border: 1px solid rgba(246, 207, 122, 0.45); color: #ffe49c;
+}
+.bj-outcome {
+  font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 4px; letter-spacing: 0.6px;
+}
+.bj-outcome.turn { background: rgba(246, 207, 122, 0.25); color: #fff2be; border: 1px solid #f6cf7a; }
+.bj-outcome.win { background: rgba(46, 168, 96, 0.35); color: #9effc4; border: 1px solid #6ef5a4; }
+.bj-outcome.lose { background: rgba(168, 42, 42, 0.38); color: #ffb2aa; border: 1px solid #e86f64; }
+.bj-outcome.push { background: rgba(74, 134, 198, 0.35); color: #c4e4ff; border: 1px solid #8cc9ff; }
+.bj-cards-row { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; min-height: 114px; align-items: center; }
+.bj-card {
+  width: 78px; height: 110px; border-radius: 9px; padding: 6px 8px;
+  background: linear-gradient(180deg, #fffdf4, #eae0c6); border: 2px solid #bfa366;
+  display: flex; flex-direction: column; justify-content: space-between;
+  box-shadow: 0 7px 16px rgba(0, 0, 0, 0.55); font-family: "Cinzel", Georgia, serif; font-weight: 700;
+}
+.bj-card.back {
+  background: repeating-linear-gradient(45deg, #1b2844, #1b2844 7px, #243558 7px, #243558 14px);
+  border-color: #c9a45c; align-items: center; justify-content: center;
+}
+.bj-back-orn { font-size: 28px; color: #f6cf7a; }
+.bj-card.red { color: #b81d24; }
+.bj-card.black { color: #19222e; }
+.bj-tl { font-size: 14px; line-height: 1; text-align: left; display: flex; gap: 2px; }
+.bj-mid { font-size: 30px; line-height: 1; text-align: center; }
+.bj-br { font-size: 14px; line-height: 1; text-align: right; display: flex; justify-content: flex-end; gap: 2px; transform: rotate(180deg); }
+.bj-double-btn { background: linear-gradient(180deg, #32648f, #224468) !important; border-color: #8cc9ff !important; color: #eef8ff !important; }
+.bj-split-btn { background: linear-gradient(180deg, #6b3896, #431e66) !important; border-color: #d6a6ff !important; color: #f6e8ff !important; }
+.bj-double-btn:disabled { opacity: 0.42; cursor: not-allowed; }
+.ts-zero-btn {
+  border-color: #d96b5c !important; color: #ffb4a8 !important; background: rgba(68, 22, 24, 0.9) !important;
+}
+.ts-zero-btn:hover { border-color: #ff9c8a !important; color: #ffe0da !important; }
 .monte-stage { position: relative; height: 192px; width: 100%; margin: 4px 0; }
 .monte-card {
   position: absolute; top: 14px; width: 20%; min-width: 112px; height: 164px;

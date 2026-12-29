@@ -70,7 +70,7 @@ git push origin main
 │   ├── combat.js             # Bow viewmodel, arrows, animals, tree targets, weapon meshes, sphere-ray hit math
 │   ├── glbLoader.js          # GLB 2.0 loader with skeletal clip baking, A/T-pose shoulder lowering & procedural limb animation
 │   ├── shopUI.js             # Visual tabbed Archery Shop modal with SVG art, live stat bars & tier locks
-│   ├── gamblingUI.js         # Roadside Gambling Parlor UI (3-Card Monte, Crown & Anchor 3-Dice, High-Low Draw)
+│   ├── gamblingUI.js         # Roadside Casino Parlor UI (Head-to-Head Blackjack w/ Double & Split, Crown & Anchor 3-Dice, High-Low)
 │   ├── conduitWaves.js       # Center Conduit 30-wave ethereal shooter + 3 moving Astral Drift platforms + Thunderbird boss
 │   └── demonBoss.js          # Mirehollow Monolith 3-phase boss fight vs. Malvex + 2.8s particle disintegration
 └── assets/
@@ -89,15 +89,15 @@ Whenever editing JS, CSS, JSON, or diorama files, bump the corresponding `?v=` q
 
 | File | Imported From | Current Version |
 | --- | --- | --- |
-| `styles.css` | `index.html` | `?v=20` |
+| `styles.css` | `index.html` | `?v=21` |
 | `diorama/index.html` | `index.html` | `?embed=1&v=8` |
 | `diorama/main.js` | `diorama/index.html` | `?v=8` |
-| `src/main.js` | `index.html` | `?v=65` |
+| `src/main.js` | `index.html` | `?v=66` |
 | `src/state.js` | `src/main.js` | `?v=27` |
 | `src/glbLoader.js` | `src/main.js` | `?v=51` |
 | `src/combat.js` | `src/main.js` | `?v=27` |
 | `src/shopUI.js` | `src/main.js` | `?v=23` |
-| `src/gamblingUI.js` | `src/main.js` | `?v=1` |
+| `src/gamblingUI.js` | `src/main.js` | `?v=2` |
 | `src/conduitWaves.js` | `src/main.js` | `?v=22` |
 | `src/demonBoss.js` | `src/main.js` | `?v=23` |
 | `data/upgrades.json` | `src/main.js` | `?v=25` |
@@ -112,7 +112,7 @@ The **Public Version** hides all test buttons, cheat tools, and Conduit wave aut
 
 - **Hold `T` + `E`** while clicking **`Start New Game ▸`** (or **`Continue ▸`**) on the Main Menu.
 - Opens the **`🛠 Test Suite`** Pause Menu tab (also accessible anytime via the bottom-left **`🛠 TEST SUITE`** button) featuring:
-  - **`+🪙 5,000 Coin`** instant funds button, Full HP + 50 Shield, Unlock 30 Waves, Calm Villages, Open Shop Anywhere, and 3/4 Crossroads triggers.
+  - **`+🪙 5,000 Coin`** & **`🪙 Drop to $0`** instant funds buttons, Full HP + 50 Shield, Unlock 30 Waves, Calm Villages, Open Shop Anywhere, and 3/4 Crossroads triggers.
   - **Weapons & Powers Lab:** 1-click switch between all 5 bow frames (including **Sunfeather Greatbow ★**), toggle **Double Arrows**, **Power Surge `[F]`**, **Explosive Arrows**, **Shadow Cloak `[Q]`**, and all core upgrades, or **Equip ALL / Reset to Starter**.
   - **Test ALL 39 Missions:** Filterable 1-click **Warp & Start** launcher for every single mission in `data/missions.json` (auto-configures Path, Nighttime, and 30-wave gates).
   - **29 Curated Test Scenarios** + full **30 Conduit Waves** instant launcher (with auto-equip toggle):
@@ -143,6 +143,6 @@ The **Public Version** hides all test buttons, cheat tools, and Conduit wave aut
 24. **Outer-Map Lost Child & Wild Gold Nugget** — Escort Little Pip + wild gold exchange test
 25. **Expanded Desert: Sun-Spire, Red-Dune & Scorpion Ridge** — Stepped temple, colonnade, desert trails & settlements
 26. **Revamped Mirehollow Swamp Dock (Walkable Pier)** — Plank boardwalk, ramps, town pier plaza & moored swamp skiff
-27. **Roadside Gamblers (3-Card Monte, Dice & High-Low)** — Gilded casino show-wagon & dealer lighting
+27. **Roadside Casino (Blackjack, Dice & High-Low)** — Gilded casino show-wagon & subtle dealer face lighting
 28. **Frostspire Mountaintop Citadel & Great Hall Interior** — Fortified courtyard, vaulted Great Hall, hearths & seated King Kael
 29. **Special Powerups Showcase (6,500 Coin)** — Test `⚡ SPECIAL` shop tab (Double Arrows, Power Surge `[F]`, Explosive Arrows)

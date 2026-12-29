@@ -15,7 +15,7 @@ import {
 } from "./demonBoss.js?v=23";
 import { loadGlbMesh } from "./glbLoader.js?v=51";
 import { renderArcheryShopModal } from "./shopUI.js?v=23";
-import { renderGamblingModal } from "./gamblingUI.js?v=1";
+import { renderGamblingModal } from "./gamblingUI.js?v=2";
 import {
   createCombatState, buildBowViewmodel, addAnimalMesh, addTreeTargetMesh,
   addArrowMesh, addNpcWeaponMesh, segmentHitsSphere, makeEnemyEntity,
@@ -1064,7 +1064,7 @@ function snapGamblerToRoadShoulder(approxDx, approxDz, offsetD = 3.85) {
   };
 }
 
-// 4 Roadside Hustlers / Gamblers seated right off the main Ring Road between villages (3-Card Monte, Crown & Anchor, High-Low!)
+// 4 Roadside Hustlers / Gamblers seated right off the main Ring Road between villages (Blackjack, Crown & Anchor, High-Low!)
 const ROADSIDE_GAMBLERS = [
   {
     id: "gambler_barnaby",
@@ -1072,9 +1072,9 @@ const ROADSIDE_GAMBLERS = [
     roadLabel: "Oakhaven ↔ Sunreach Road",
     model: "man_long_sleeves",
     approxDx: -45, approxDz: 44,
-    greeting: "Quick eyes, quicker coin! Pull up a stool—care for Three-Card Monte, Crown & Anchor, or High-Low?",
-    winLine: "Blasted hawk-eyes! Take your silver before I go broke!",
-    loseLine: "Ha! The hand is quicker than the eye, archer. Double or nothing?",
+    greeting: "Quick hands, quicker coin! Pull up a stool—care for Head-to-Head Blackjack, Crown & Anchor, or High-Low?",
+    winLine: "Blasted card-shark! Take your silver before I go broke!",
+    loseLine: "Ha! The house takes that hand, archer. Double or nothing?",
   },
   {
     id: "gambler_margo",
@@ -1082,9 +1082,9 @@ const ROADSIDE_GAMBLERS = [
     roadLabel: "Oakhaven ↔ Verdant Canopy Trail",
     model: "witch",
     approxDx: 42, approxDz: 66,
-    greeting: "Gold won on the open road spends sweetest. Fancy a hand of Monte or a toss of the ivory dice?",
+    greeting: "Gold won on the open road spends sweetest. Fancy a hand of Blackjack or a toss of the ivory dice?",
     winLine: "Well played, Sparrow! Fortune smiles on steady hands.",
-    loseLine: "Better luck on the next flip, friend—coin always circles back!",
+    loseLine: "Better luck on the next deal, friend—coin always circles back!",
   },
   {
     id: "gambler_vance",
@@ -1092,9 +1092,9 @@ const ROADSIDE_GAMBLERS = [
     roadLabel: "Sunreach ↔ Frostspire Pass",
     model: "hooded_adventurer",
     approxDx: -28, approxDz: -45,
-    greeting: "Cold mountain wind, hot tavern dice. Step out of the draft and double your purse!",
+    greeting: "Cold mountain wind, hot blackjack & tavern dice. Step out of the draft and double your purse!",
     winLine: "Ice in your veins! Here's your payout, fair and square.",
-    loseLine: "Oof, cold roll! Shake off the frost and try another round?",
+    loseLine: "Oof, cold draw! Shake off the frost and try another round?",
   },
   {
     id: "gambler_sal",
@@ -1102,9 +1102,9 @@ const ROADSIDE_GAMBLERS = [
     roadLabel: "Mirehollow ↔ Frostspire Road",
     model: "farmer",
     approxDx: 46, approxDz: -26,
-    greeting: "Three cards, one Golden Sparrow, honest hands—mostly! Step up and name your wager!",
-    winLine: "Three fingers ain't fast enough for you! Take the pot!",
-    loseLine: "Lost track of the Sparrow, eh? Happens to the best shots on the Ring!",
+    greeting: "Head-to-head Blackjack, fair shoe, honest hands—mostly! Step up and name your wager!",
+    winLine: "Can't beat a natural draw like that! Take the pot!",
+    loseLine: "House edge got you, eh? Happens to the best shots on the Ring!",
   },
 ].map((g) => {
   const placed = snapGamblerToRoadShoulder(g.approxDx, g.approxDz, 4.15);
@@ -1709,9 +1709,9 @@ function buildWorldMesh() {
     for (let ci = -1; ci <= 1; ci++) {
       box(ci * 0.40, 1.325 + (ci === 0 ? 0.02 : 0), 0.18, 0.24, 0.03, 0.35, ci === 0 ? brightGold : cream, ci === 0 ? 0.68 : 0.10, ci * 0.12);
     }
-    // Warm Brass Dealer Stage Footlight perched on the front counter edge lighting the gambler's face & hands!
-    box(0, 1.34, 0.68, 0.46, 0.14, 0.22, gold, 0.55);
-    box(0, 1.40, 0.56, 0.38, 0.10, 0.08, [1.0, 0.94, 0.64], 1.95);
+    // Subtle brass candle-lamp on the counter edge giving just a soft highlight onto the dealer's face
+    box(0, 1.32, 0.54, 0.24, 0.08, 0.14, gold, 0.30);
+    box(0, 1.36, 0.46, 0.18, 0.06, 0.05, [1.0, 0.90, 0.62], 0.78);
     // 3 Oversized White Ivory Casino Dice + 3 Tall Glittering Stacks of Gold & Emerald Chips!
     box(0.86, 1.37, 0.04, 0.15, 0.15, 0.15, cream, 0.18, 0.42);
     box(1.06, 1.37, 0.26, 0.15, 0.15, 0.15, cream, 0.18, -0.35);
@@ -7248,7 +7248,7 @@ function getNearbyTarget() {
       const dot = d < 0.2 ? 1 : (dx * fx + dz * fz) / d;
       if (dot >= gmCos && d < bestD) {
         bestD = d;
-        best = { ...gm, name: `Play 3-Card Monte & Dice with ${gm.name}` };
+        best = { ...gm, name: `Play Blackjack & Dice with ${gm.name}` };
       }
     }
     if (best) return best;
@@ -8272,7 +8272,7 @@ function buildTestBench(targetEl = testBenchGrid, closeModalOnRun = true) {
     relockPointer();
   });
 
-  addCard("27. 🃏 Roadside Gamblers (3-Card Monte, Dice & High-Low)", "Spawn beside Slick Barnaby's gilded casino show-wagon with 250 Coin ready to wager!", () => {
+  addCard("27. 🃏 Roadside Casino (Blackjack, Dice & High-Low)", "Spawn beside Slick Barnaby's gilded casino show-wagon with 250 Coin ready to wager!", () => {
     state = createDefaultState(1);
     state.tutorialStep = 5;
     state.player.coins = 250;
@@ -8284,7 +8284,7 @@ function buildTestBench(targetEl = testBenchGrid, closeModalOnRun = true) {
     player.yaw = Math.atan2(-(gm.tableX - player.x), -(gm.tableZ - player.z));
     player.pitch = 0.02;
     resetWorldForState();
-    toast("🃏 Step up to Slick Barnaby's gilded casino show-wagon and press [E] or Click to play 3-Card Monte, Crown & Anchor, or High-Low!");
+    toast("🃏 Step up to Slick Barnaby's gilded casino show-wagon and press [E] or Click to play Blackjack, Crown & Anchor, or High-Low!");
     relockPointer();
   });
 
@@ -8763,6 +8763,7 @@ function renderTestSuiteTab() {
     </div>
     <div class="ts-quick-actions">
       <button id="tsAdd5kBtn" class="ts-coin-btn">+🪙 5,000 Coin</button>
+      <button id="tsZeroCoinBtn" class="hud-btn ts-zero-btn">🪙 Drop to $0</button>
       <button id="tsFullHealBtn" class="hud-btn">❤ Full HP + 50 Shield</button>
       <button id="tsUnlockWavesBtn" class="hud-btn">⚡ Unlock 30 Waves</button>
       <button id="tsCalmTownsBtn" class="hud-btn">🕊 Calm Villages</button>
@@ -8778,6 +8779,12 @@ function renderTestSuiteTab() {
     state.stats.coinsEarned += 5000;
     SoundFX.chime(840, 0.25);
     toast(`+🪙 5,000 Coin added! Purse: ${state.player.coins.toLocaleString()} Coin`);
+    renderTestSuiteTab();
+  });
+  hero.querySelector("#tsZeroCoinBtn").addEventListener("click", () => {
+    state.player.coins = 0;
+    SoundFX.tick(280);
+    toast("🪙 Purse dropped to $0 (0 Coin).");
     renderTestSuiteTab();
   });
   hero.querySelector("#tsFullHealBtn").addEventListener("click", () => {
@@ -12028,16 +12035,16 @@ function frame(now) {
       fireLumBase = inCastleFire ? 4.4 : 2.4;
     }
   }
-  // Include all 4 Roadside Casino Show-Wagons so warm golden stage light illuminates every dealer's face & cards!
+  // Include all 4 Roadside Casino Show-Wagons with a subtle, localized warm highlight just hitting the dealer's face
   for (const gm of ROADSIDE_GAMBLERS) {
     const gd = Math.hypot(camX - gm.tableX, camZ - gm.tableZ);
-    if (gd < 34 && gd < nearestFireD) {
+    if (gd < 24 && gd < nearestFireD) {
       nearestFireD = gd;
       const fx = Math.sin(gm.yaw), fz = Math.cos(gm.yaw);
-      // Positioned cleanly in front of the dealer's face & above the felt counter so face normals catch bright golden light!
-      nearestFire = { wx: gm.tableX + fx * 0.35, wy: gm.tableY, wz: gm.tableZ + fz * 0.35 };
-      fireOffY = 2.15;
-      fireLumBase = 5.2;
+      // Nestled right in front of the dealer's face at low intensity so ONLY their face catches a gentle warm glow
+      nearestFire = { wx: gm.wx + fx * 0.55, wy: gm.wy, wz: gm.wz + fz * 0.55 };
+      fireOffY = 1.92;
+      fireLumBase = 1.25;
     }
   }
   const fireLum = fireLumBase * flicker;
@@ -12872,7 +12879,7 @@ function frame(now) {
       projectObjectiveTag(cov.id, cov.wx, cov.wy + 6.8, cov.wz, `☠ ${cov.name}`, "enemy-tag hostile", 110);
     }
     for (const gm of ROADSIDE_GAMBLERS) {
-      projectObjectiveTag(gm.id, gm.tableX, gm.tableY + 6.5, gm.tableZ, `🃏 ${gm.name} — 3-Card Monte & Dice [Click / E]`, "enemy-tag shop", 95);
+      projectObjectiveTag(gm.id, gm.tableX, gm.tableY + 6.5, gm.tableZ, `🃏 ${gm.name} — Blackjack & Dice [Click / E]`, "enemy-tag shop", 95);
     }
     {
       const monDone = isMalvexDefeated();

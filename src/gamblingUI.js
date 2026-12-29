@@ -1,6 +1,6 @@
 // SPARROW — Roadside Gambling Parlor UI
 // 3 Interactive Games of Chance & Skill:
-//  1) Three-Card Monte (Animated fair card-shuffling — Track the Golden Sparrow!)
+//  1) Head-to-Head Blackjack (Hit, Stand, Double Down & Split — 3:2 Natural Blackjack!)
 //  2) Crown & Anchor (Classic 3-Dice Tavern Roller — 2x / 3x / 5x Payouts)
 //  3) High-Low Draw (Press-Your-Luck Card Streak — Up to 10x Pot!)
 
@@ -30,23 +30,62 @@ const RANKS = [
 ];
 const HL_MULTS = [1.0, 1.6, 2.5, 4.0, 6.5, 10.0];
 
+function cardBjVal(card) {
+  if (!card) return 0;
+  if (card.val === 14) return 11;
+  return card.val >= 10 ? 10 : card.val;
+}
+
+function scoreBjHand(cards) {
+  let total = 0;
+  let aces = 0;
+  for (const c of cards) {
+    if (c.val === 14) { total += 11; aces += 1; }
+    else total += c.val >= 10 ? 10 : c.val;
+  }
+  while (total > 21 && aces > 0) {
+    total -= 10;
+    aces -= 1;
+  }
+  return {
+    total,
+    soft: aces > 0,
+    isBust: total > 21,
+    isBlackjack: cards.length === 2 && total === 21,
+  };
+}
+
+function createShuffledDeck() {
+  const deck = [];
+  for (const s of SUITS) {
+    for (const r of RANKS) {
+      deck.push({ val: r.val, lbl: r.lbl, sym: s.sym, red: s.red });
+    }
+  }
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [deck[i], deck[j]] = [deck[j], deck[i]];
+  }
+  return deck;
+}
+
 export function renderGamblingModal(container, gambler, state, { onCoinChange, onClose, SoundFX }) {
-  let activeGame = "monte"; // "monte" | "dice" | "highlow"
+  let activeGame = "blackjack"; // "blackjack" | "dice" | "highlow"
   let wager = state.player.coins >= 25 ? 25 : state.player.coins >= 10 ? 10 : 5;
   let quoteText = gambler.greeting;
   let timers = [];
   let closed = false;
 
-  // Game 1: Three-Card Monte state
-  const monte = {
-    phase: "idle", // "idle" | "preview" | "shuffling" | "pick" | "result"
-    // cardSlots[cardId] = visual slot 0, 1, or 2; cardId 1 is ALWAYS the Golden Sparrow Queen!
-    cardSlots: [0, 1, 2],
-    faceUp: true,
-    pickedCardId: null,
+  // Game 1: Head-to-Head Blackjack state
+  const bj = {
+    deck: createShuffledDeck(),
+    phase: "idle", // "idle" | "player" | "dealer" | "result"
+    dealerCards: [],
+    dealerReveal: false,
+    hands: [],     // [{ cards, bet, doubled, fromSplit, done, outcome, outcomeText }]
+    activeHand: 0,
     resultMsg: "",
-    won: false,
-    busy: false,
+    outcomeCls: "", // "" | "win" | "lose"
   };
 
   // Game 2: Crown & Anchor (3-Dice) state
@@ -100,6 +139,11 @@ export function renderGamblingModal(container, gambler, state, { onCoinChange, o
     if (onClose) onClose();
   }
 
+  function drawBjCard() {
+    if (bj.deck.length < 14) bj.deck = createShuffledDeck();
+    return bj.deck.pop();
+  }
+
   function drawRandomCard(excludeCard = null) {
     for (let tries = 0; tries < 20; tries++) {
       const r = RANKS[Math.floor(Math.random() * RANKS.length)];
@@ -112,7 +156,7 @@ export function renderGamblingModal(container, gambler, state, { onCoinChange, o
   }
 
   function isGameLocked() {
-    return monte.phase === "preview" || monte.phase === "shuffling" || monte.phase === "pick" || dice.rolling || hl.active;
+    return bj.phase === "player" || bj.phase === "dealer" || dice.rolling || hl.active;
   }
 
   function pickValidWager() {
@@ -122,103 +166,258 @@ export function renderGamblingModal(container, gambler, state, { onCoinChange, o
     }
   }
 
-  // ---------------- GAME 1: THREE-CARD MONTE ----------------
-  function startMonte() {
-    if (monte.busy || state.player.coins < wager) return;
+  // ---------------- GAME 1: HEAD-TO-HEAD BLACKJACK ----------------
+  function startBlackjack() {
+    if (bj.phase === "player" || bj.phase === "dealer" || state.player.coins < wager) return;
     clearTimers();
     adjustCoins(-wager);
-    SoundFX.chime(520, 0.16);
-    monte.busy = true;
-    monte.phase = "preview";
-    monte.pickedCardId = null;
-    monte.won = false;
-    // Start with Golden Sparrow (card 1) in a random slot so it's fresh every round
-    const perm = [0, 1, 2];
-    for (let i = 2; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [perm[i], perm[j]] = [perm[j], perm[i]];
-    }
-    monte.cardSlots = perm;
-    monte.faceUp = true;
-    monte.resultMsg = "Watch closely — spot the Golden Sparrow!";
-    quoteText = "Eyes sharp now! Here she is — the Golden Sparrow...";
-    render();
+    SoundFX.chime(520, 0.14);
 
-    addTimer(() => {
-      monte.faceUp = false;
-      monte.phase = "shuffling";
-      monte.resultMsg = "Shuffling...";
-      SoundFX.tick(460);
-      render();
+    bj.dealerCards = [drawBjCard(), drawBjCard()];
+    bj.dealerReveal = false;
+    bj.hands = [{
+      cards: [drawBjCard(), drawBjCard()],
+      bet: wager,
+      doubled: false,
+      fromSplit: false,
+      done: false,
+      outcome: "",
+      outcomeText: "",
+    }];
+    bj.activeHand = 0;
+    bj.outcomeCls = "";
 
-      const totalSwaps = wager >= 100 ? 10 : wager >= 50 ? 8 : wager >= 25 ? 7 : 6;
-      const swapMs = wager >= 100 ? 255 : wager >= 50 ? 295 : wager >= 25 ? 345 : 410;
-      let step = 0;
-      let lastPair = "";
+    const pScore = scoreBjHand(bj.hands[0].cards);
+    const dScore = scoreBjHand(bj.dealerCards);
 
-      function doNextSwap() {
-        if (step >= totalSwaps) {
-          monte.phase = "pick";
-          monte.resultMsg = "Where's the Golden Sparrow? Click a card!";
-          quoteText = "Pick your card, archer — double your wager if your eyes held true!";
-          SoundFX.chime(600, 0.14);
-          render();
-          return;
-        }
-        // Pick two distinct visual slots to swap (avoid repeating exact same pair twice in a row)
-        const pairs = [[0, 1], [1, 2], [0, 2]];
-        const valid = pairs.filter((p) => `${p[0]}${p[1]}` !== lastPair);
-        const [sA, sB] = valid[Math.floor(Math.random() * valid.length)];
-        lastPair = `${sA}${sB}`;
-
-        const cA = monte.cardSlots.indexOf(sA);
-        const cB = monte.cardSlots.indexOf(sB);
-        monte.cardSlots[cA] = sB;
-        monte.cardSlots[cB] = sA;
-
-        // Animate card positions smoothly without destroying DOM nodes!
-        const stage = container.querySelector("#monteStage");
-        if (stage) {
-          stage.querySelectorAll(".monte-card").forEach((el) => {
-            const cid = parseInt(el.dataset.cardId, 10);
-            const slot = monte.cardSlots[cid];
-            const isMoving = cid === cA || cid === cB;
-            el.style.transition = `left ${Math.round(swapMs * 0.86)}ms cubic-bezier(0.38, 0, 0.22, 1), transform ${Math.round(swapMs * 0.86)}ms ease`;
-            el.style.left = `${10 + slot * 30}%`;
-            el.style.zIndex = cid === cA ? "5" : cid === cB ? "3" : "2";
-            el.classList.toggle("arc-up", cid === cA);
-            el.classList.toggle("arc-down", cid === cB);
-            if (!isMoving) { el.classList.remove("arc-up", "arc-down"); }
-          });
-        }
-        SoundFX.tick(340 + (step % 3) * 55);
-        step++;
-        addTimer(doNextSwap, swapMs);
+    if (pScore.isBlackjack || dScore.isBlackjack) {
+      bj.dealerReveal = true;
+      bj.phase = "result";
+      const h = bj.hands[0];
+      h.done = true;
+      if (pScore.isBlackjack && dScore.isBlackjack) {
+        adjustCoins(h.bet);
+        h.outcome = "push";
+        h.outcomeText = "PUSH (Refund)";
+        bj.resultMsg = `PUSH! Both hands hit Natural 21 — ${h.bet} Coin returned.`;
+        quoteText = "Both of us struck 21 on the deal! Keep your silver, archer.";
+        SoundFX.tick(520);
+      } else if (pScore.isBlackjack) {
+        const payout = Math.round(h.bet * 2.5);
+        adjustCoins(payout);
+        h.outcome = "win";
+        h.outcomeText = `★ BLACKJACK +${payout}c`;
+        bj.outcomeCls = "win";
+        bj.resultMsg = `★ NATURAL BLACKJACK (3:2)! Won +${payout} Coin (+${payout - h.bet} net)!`;
+        quoteText = gambler.winLine;
+        SoundFX.killChord();
+      } else {
+        h.outcome = "lose";
+        h.outcomeText = "✕ DEALER 21";
+        bj.outcomeCls = "lose";
+        bj.resultMsg = `Dealer flipped Natural Blackjack (21)! Lost ${h.bet} Coin.`;
+        quoteText = gambler.loseLine;
+        SoundFX.decoyBuzz();
       }
+      pickValidWager();
+      render();
+      return;
+    }
 
-      addTimer(doNextSwap, 340);
-    }, 1150);
+    bj.phase = "player";
+    bj.resultMsg = `Your hand is ${pScore.soft ? "Soft " : ""}${pScore.total} vs Dealer showing ${bj.dealerCards[0].lbl}${bj.dealerCards[0].sym}. Hit, Stand, Double, or Split!`;
+    quoteText = "Cards are out! What's your play, Sparrow?";
+    render();
   }
 
-  function pickMonteCard(cardId) {
-    if (monte.phase !== "pick") return;
-    monte.phase = "result";
-    monte.pickedCardId = cardId;
-    monte.faceUp = true;
-    monte.busy = false;
-    if (cardId === 1) {
-      const payout = wager * 2;
-      adjustCoins(payout);
-      monte.won = true;
-      monte.resultMsg = `★ SHARP EYES! You found the Golden Sparrow — Won +${payout} Coin! (+${wager} net)`;
+  function canDoubleCurrentHand() {
+    if (bj.phase !== "player") return false;
+    const h = bj.hands[bj.activeHand];
+    return Boolean(h && !h.done && h.cards.length === 2 && !h.doubled && state.player.coins >= h.bet);
+  }
+
+  function canSplitCurrentHand() {
+    if (bj.phase !== "player") return false;
+    const h = bj.hands[bj.activeHand];
+    if (!h || h.done || bj.hands.length >= 2 || h.cards.length !== 2) return false;
+    return cardBjVal(h.cards[0]) === cardBjVal(h.cards[1]) && state.player.coins >= h.bet;
+  }
+
+  function advanceBjTurn() {
+    // Move to next unfinished split hand if available
+    const nextIdx = bj.hands.findIndex((h, idx) => idx > bj.activeHand && !h.done);
+    if (nextIdx !== -1) {
+      bj.activeHand = nextIdx;
+      const nh = bj.hands[nextIdx];
+      const sc = scoreBjHand(nh.cards);
+      if (sc.total === 21) {
+        nh.done = true;
+        SoundFX.chime(720, 0.16);
+        advanceBjTurn();
+        return;
+      }
+      bj.resultMsg = `Now playing Split Hand #${nextIdx + 1} (${sc.soft ? "Soft " : ""}${sc.total})!`;
+      SoundFX.tick(480);
+      render();
+      return;
+    }
+    runDealerTurn();
+  }
+
+  function bjHit() {
+    if (bj.phase !== "player") return;
+    const h = bj.hands[bj.activeHand];
+    if (!h || h.done) return;
+    h.cards.push(drawBjCard());
+    const sc = scoreBjHand(h.cards);
+    SoundFX.tick(500);
+    if (sc.isBust) {
+      h.done = true;
+      h.outcome = "lose";
+      h.outcomeText = `✕ BUST (${sc.total})`;
+      SoundFX.decoyBuzz();
+      advanceBjTurn();
+      return;
+    }
+    if (sc.total === 21) {
+      h.done = true;
+      SoundFX.chime(700, 0.16);
+      advanceBjTurn();
+      return;
+    }
+    bj.resultMsg = `${bj.hands.length > 1 ? `Hand #${bj.activeHand + 1}` : "Your hand"}: ${sc.soft ? "Soft " : ""}${sc.total}. Hit or Stand?`;
+    render();
+  }
+
+  function bjStand() {
+    if (bj.phase !== "player") return;
+    const h = bj.hands[bj.activeHand];
+    if (!h || h.done) return;
+    h.done = true;
+    SoundFX.tick(400);
+    advanceBjTurn();
+  }
+
+  function bjDoubleDown() {
+    if (!canDoubleCurrentHand()) return;
+    const h = bj.hands[bj.activeHand];
+    adjustCoins(-h.bet);
+    h.bet *= 2;
+    h.doubled = true;
+    h.cards.push(drawBjCard());
+    h.done = true;
+    const sc = scoreBjHand(h.cards);
+    SoundFX.chime(640, 0.18);
+    if (sc.isBust) {
+      h.outcome = "lose";
+      h.outcomeText = `✕ BUST (${sc.total})`;
+      SoundFX.decoyBuzz();
+    }
+    advanceBjTurn();
+  }
+
+  function bjSplit() {
+    if (!canSplitCurrentHand()) return;
+    const h = bj.hands[0];
+    adjustCoins(-h.bet);
+    const c1 = h.cards[0];
+    const c2 = h.cards[1];
+    bj.hands = [
+      { cards: [c1, drawBjCard()], bet: h.bet, doubled: false, fromSplit: true, done: false, outcome: "", outcomeText: "" },
+      { cards: [c2, drawBjCard()], bet: h.bet, doubled: false, fromSplit: true, done: false, outcome: "", outcomeText: "" },
+    ];
+    bj.activeHand = 0;
+    SoundFX.chime(620, 0.18);
+    quoteText = "Splitting the pair! Double the tension, double the glory!";
+    const sc1 = scoreBjHand(bj.hands[0].cards);
+    if (sc1.total === 21) {
+      bj.hands[0].done = true;
+      advanceBjTurn();
+      return;
+    }
+    bj.resultMsg = `Split into 2 hands! Playing Hand #1 (${sc1.soft ? "Soft " : ""}${sc1.total}) first.`;
+    render();
+  }
+
+  function runDealerTurn() {
+    bj.phase = "dealer";
+    bj.dealerReveal = true;
+    const anyLiveHand = bj.hands.some((h) => !scoreBjHand(h.cards).isBust);
+    if (!anyLiveHand) {
+      settleBlackjack();
+      return;
+    }
+    const dScore = scoreBjHand(bj.dealerCards);
+    bj.resultMsg = `Dealer reveals ${dScore.total}...`;
+    render();
+
+    function dealerStep() {
+      const ds = scoreBjHand(bj.dealerCards);
+      if (ds.total < 17) {
+        bj.dealerCards.push(drawBjCard());
+        SoundFX.tick(420);
+        const nextDs = scoreBjHand(bj.dealerCards);
+        bj.resultMsg = nextDs.isBust ? `Dealer draws and BUSTS (${nextDs.total})!` : `Dealer draws to ${nextDs.total}...`;
+        render();
+        addTimer(dealerStep, 390);
+      } else {
+        addTimer(settleBlackjack, 280);
+      }
+    }
+    addTimer(dealerStep, 360);
+  }
+
+  function settleBlackjack() {
+    bj.phase = "result";
+    const ds = scoreBjHand(bj.dealerCards);
+    let totalBet = 0;
+    let totalReturn = 0;
+
+    for (const h of bj.hands) {
+      totalBet += h.bet;
+      const ps = scoreBjHand(h.cards);
+      if (ps.isBust) {
+        h.outcome = "lose";
+        h.outcomeText = `✕ BUST (-${h.bet}c)`;
+      } else if (ds.isBust || ps.total > ds.total) {
+        const pay = h.bet * 2;
+        totalReturn += pay;
+        h.outcome = "win";
+        h.outcomeText = `★ WIN +${pay}c`;
+      } else if (ps.total === ds.total) {
+        totalReturn += h.bet;
+        h.outcome = "push";
+        h.outcomeText = `PUSH (+${h.bet}c)`;
+      } else {
+        h.outcome = "lose";
+        h.outcomeText = `✕ LOSE (-${h.bet}c)`;
+      }
+    }
+
+    if (totalReturn > 0) adjustCoins(totalReturn);
+    const net = totalReturn - totalBet;
+
+    if (net > 0) {
+      bj.outcomeCls = "win";
+      bj.resultMsg = ds.isBust
+        ? `★ DEALER BUSTS (${ds.total})! Paid +${totalReturn} Coin (+${net} net)!`
+        : `★ YOU WIN! Paid +${totalReturn} Coin (+${net} net profit)!`;
       quoteText = gambler.winLine;
       SoundFX.killChord();
+    } else if (net === 0) {
+      bj.outcomeCls = "";
+      bj.resultMsg = `PUSH (${ds.total} vs ${ds.total}) — Wager of ${totalBet} Coin returned.`;
+      quoteText = "Dead even! Nobody loses silver on a push.";
+      SoundFX.tick(520);
     } else {
-      monte.won = false;
-      monte.resultMsg = `♣ Iron Crow! The Golden Sparrow was in Slot #${monte.cardSlots[1] + 1}. (-${wager} Coin)`;
+      bj.outcomeCls = "lose";
+      bj.resultMsg = totalReturn > 0
+        ? `Split settled: Returned ${totalReturn} Coin (${net} net).`
+        : `Dealer wins with ${ds.total}. Lost ${totalBet} Coin.`;
       quoteText = gambler.loseLine;
       SoundFX.decoyBuzz();
     }
+
     pickValidWager();
     render();
   }
@@ -346,6 +545,17 @@ export function renderGamblingModal(container, gambler, state, { onCoinChange, o
   }
 
   // ---------------- RENDER ----------------
+  function renderBjCardHtml(card, hidden = false) {
+    if (hidden) {
+      return `<div class="bj-card back"><div class="bj-back-orn">❖</div></div>`;
+    }
+    return `<div class="bj-card ${card.red ? "red" : "black"}">
+      <div class="bj-tl">${card.lbl}<span>${card.sym}</span></div>
+      <div class="bj-mid">${card.sym}</div>
+      <div class="bj-br">${card.lbl}<span>${card.sym}</span></div>
+    </div>`;
+  }
+
   function render() {
     const locked = isGameLocked();
     const canAfford = state.player.coins >= wager;
@@ -353,42 +563,70 @@ export function renderGamblingModal(container, gambler, state, { onCoinChange, o
 
     let gameBodyHtml = "";
 
-    if (activeGame === "monte") {
-      const cardsHtml = [0, 1, 2].map((cid) => {
-        const slot = monte.cardSlots[cid];
-        const isQueen = cid === 1;
-        const picked = monte.pickedCardId === cid;
-        const clickable = monte.phase === "pick";
-        const cls = [
-          "monte-card",
-          monte.faceUp ? "face-up" : "face-down",
-          isQueen && monte.faceUp ? "queen" : "",
-          clickable ? "pickable" : "",
-          picked ? "picked" : "",
-        ].filter(Boolean).join(" ");
-        return `
-          <button class="${cls}" data-card-id="${cid}" style="left:${10 + slot * 30}%;">
-            ${monte.faceUp
-              ? (isQueen
-                ? `<div class="mc-corner">★</div><div class="mc-art">🐦</div><div class="mc-label">GOLDEN<br/>SPARROW</div>`
-                : `<div class="mc-corner">♣</div><div class="mc-art crow">🪶</div><div class="mc-label crow">IRON<br/>CROW</div>`)
-              : `<div class="mc-back-orn">❖</div><div class="mc-back-sub">SPARROW</div>`
-            }
-          </button>`;
-      }).join("");
+    if (activeGame === "blackjack") {
+      const dealerHtml = bj.dealerCards.length
+        ? bj.dealerCards.map((c, idx) => renderBjCardHtml(c, !bj.dealerReveal && idx === 1)).join("")
+        : `<div class="bj-card back"><div class="bj-back-orn">❖</div></div><div class="bj-card back"><div class="bj-back-orn">❖</div></div>`;
+      const dealerTotalTxt = !bj.dealerCards.length
+        ? "—"
+        : bj.dealerReveal
+          ? `${scoreBjHand(bj.dealerCards).total}${scoreBjHand(bj.dealerCards).isBust ? " BUST" : ""}`
+          : `${cardBjVal(bj.dealerCards[0])} + ?`;
+
+      const playerHandsHtml = bj.hands.length
+        ? bj.hands.map((h, idx) => {
+            const sc = scoreBjHand(h.cards);
+            const isAct = bj.phase === "player" && idx === bj.activeHand;
+            const label = bj.hands.length > 1 ? `HAND #${idx + 1}` : "SPARROW'S HAND";
+            const scoreStr = `${sc.soft && sc.total <= 21 ? "Soft " : ""}${sc.total}`;
+            const badge = h.outcomeText
+              ? `<span class="bj-outcome ${h.outcome}">${h.outcomeText}</span>`
+              : isAct
+                ? `<span class="bj-outcome turn">YOUR TURN</span>`
+                : "";
+            return `
+              <div class="bj-hand-box ${isAct ? "active" : ""} ${h.outcome}">
+                <div class="bj-hand-hdr">
+                  <span>${label} &bull; <strong>${scoreStr}</strong>${h.doubled ? " (2×)" : ""}</span>
+                  <span class="bj-bet-tag">🪙 ${h.bet}</span>
+                  ${badge}
+                </div>
+                <div class="bj-cards-row">${h.cards.map((c) => renderBjCardHtml(c, false)).join("")}</div>
+              </div>`;
+          }).join("")
+        : `<div class="bj-hand-box">
+             <div class="bj-hand-hdr"><span>SPARROW'S HAND &bull; <strong>—</strong></span><span class="bj-bet-tag">🪙 ${wager}</span></div>
+             <div class="bj-cards-row"><div class="bj-card back"><div class="bj-back-orn">❖</div></div><div class="bj-card back"><div class="bj-back-orn">❖</div></div></div>
+           </div>`;
+
+      const canDbl = canDoubleCurrentHand();
+      const canSpl = canSplitCurrentHand();
+      const curBet = bj.hands[bj.activeHand]?.bet || wager;
 
       gameBodyHtml = `
         <div class="gamble-game-desc">
-          Track the <strong>🐦 Golden Sparrow</strong> as the cards shuffle across the felt. Pick right to win <strong>2× your wager</strong>!
+          Beat the dealer to <strong>21</strong> without busting! Natural Blackjack pays <strong>3:2</strong> &bull; Dealer stands on <strong>17</strong> &bull; <strong>Double Down</strong> &amp; <strong>Split</strong> supported!
         </div>
-        <div id="monteStage" class="monte-stage">${cardsHtml}</div>
-        <div class="gamble-result ${monte.phase === "result" ? (monte.won ? "win" : "lose") : ""}">
-          ${monte.resultMsg || "Choose your wager below and click Deal & Shuffle!"}
+        <div class="bj-table">
+          <div class="bj-dealer-row">
+            <div class="bj-hand-hdr"><span>${gambler.name.toUpperCase()} (DEALER) &bull; <strong>${dealerTotalTxt}</strong></span></div>
+            <div class="bj-cards-row">${dealerHtml}</div>
+          </div>
+          <div class="bj-hands-grid ${bj.hands.length > 1 ? "split" : ""}">${playerHandsHtml}</div>
+        </div>
+        <div class="gamble-result ${bj.outcomeCls}">
+          ${bj.resultMsg || "Choose your wager below and click Deal Hand!"}
         </div>
         <div class="gamble-action-row">
-          <button id="monteDealBtn" class="start-btn gamble-main-btn" ${monte.busy || !canAfford ? "disabled" : ""}>
-            🃏 ${monte.phase === "result" ? "Play Again" : "Deal & Shuffle"} (${wager} Coin → Win ${wager * 2})
-          </button>
+          ${bj.phase === "player"
+            ? `<button id="bjHitBtn" class="start-btn gamble-main-btn">🃏 HIT</button>
+               <button id="bjStandBtn" class="hud-btn gamble-cash-btn">✋ STAND</button>
+               <button id="bjDoubleBtn" class="start-btn gamble-main-btn bj-double-btn" ${canDbl ? "" : "disabled"}>⚡ DOUBLE DOWN (+${curBet}c)</button>
+               ${canSpl ? `<button id="bjSplitBtn" class="start-btn gamble-main-btn bj-split-btn">✂ SPLIT PAIR (+${curBet}c)</button>` : ""}`
+            : bj.phase === "dealer"
+              ? `<button class="hud-btn gamble-main-btn" disabled>Dealer drawing...</button>`
+              : `<button id="bjDealBtn" class="start-btn gamble-main-btn" ${!canAfford ? "disabled" : ""}>🃏 ${bj.phase === "result" ? "Deal New Hand" : "Deal Hand"} (${wager} Coin)</button>`
+          }
         </div>`;
     } else if (activeGame === "dice") {
       const picksHtml = DICE_FACES.map((f) => `
@@ -468,7 +706,7 @@ export function renderGamblingModal(container, gambler, state, { onCoinChange, o
     container.innerHTML = `
       <div class="gamble-header">
         <div>
-          <div class="gamble-eyebrow">ROADSIDE GAMBLING TABLE &bull; ${gambler.roadLabel.toUpperCase()}</div>
+          <div class="gamble-eyebrow">ROADSIDE CASINO TABLE &bull; ${gambler.roadLabel.toUpperCase()}</div>
           <h2 class="gamble-title">🃏 ${gambler.name}</h2>
         </div>
         <div class="gamble-hdr-right">
@@ -480,7 +718,7 @@ export function renderGamblingModal(container, gambler, state, { onCoinChange, o
       <div class="gamble-quote">“${quoteText}”</div>
 
       <div class="gamble-tabs">
-        <button class="gamble-tab ${activeGame === "monte" ? "active" : ""}" data-game="monte" ${locked ? "disabled" : ""}>🃏 3-Card Monte</button>
+        <button class="gamble-tab ${activeGame === "blackjack" ? "active" : ""}" data-game="blackjack" ${locked ? "disabled" : ""}>🃏 Blackjack (21)</button>
         <button class="gamble-tab ${activeGame === "dice" ? "active" : ""}" data-game="dice" ${locked ? "disabled" : ""}>🎲 Crown &amp; Anchor</button>
         <button class="gamble-tab ${activeGame === "highlow" ? "active" : ""}" data-game="highlow" ${locked ? "disabled" : ""}>🪙 High-Low Draw</button>
       </div>
@@ -513,11 +751,12 @@ export function renderGamblingModal(container, gambler, state, { onCoinChange, o
       });
     });
 
-    if (activeGame === "monte") {
-      container.querySelector("#monteDealBtn")?.addEventListener("click", startMonte);
-      container.querySelectorAll(".monte-card.pickable").forEach((el) => {
-        el.addEventListener("click", () => pickMonteCard(parseInt(el.dataset.cardId, 10)));
-      });
+    if (activeGame === "blackjack") {
+      container.querySelector("#bjDealBtn")?.addEventListener("click", startBlackjack);
+      container.querySelector("#bjHitBtn")?.addEventListener("click", bjHit);
+      container.querySelector("#bjStandBtn")?.addEventListener("click", bjStand);
+      container.querySelector("#bjDoubleBtn")?.addEventListener("click", bjDoubleDown);
+      container.querySelector("#bjSplitBtn")?.addEventListener("click", bjSplit);
     } else if (activeGame === "dice") {
       container.querySelectorAll(".dice-pick-btn").forEach((b) => {
         b.addEventListener("click", () => {
