@@ -6,13 +6,13 @@
 
 ## 1. Core Concept & Game Loop
 
-- **Protagonist:** Sparrow, a young male archer-for-hire starting deep in the woods (`dx: 58, dz: 100`) with a crooked **Homemade Willow Bow** (infinite arrows, steep drop, slow speed, noticeable sway).
-- **Economy:** Missions reward **Coin only** (no free gear drops). All 15 bow upgrades (plus Healing Tonics) are purchased at **Archery Shop Huts** located in villages.
+- **Protagonist:** Sparrow, a young male archer-for-hire starting deep in the woods (`dx: 58, dz: 100`) with a crooked **Homemade Willow Bow** (infinite arrows, pinpoint aim, steep trajectory arc based on slow arrow speed).
+- **Economy:** Missions reward **Coin only** (no free gear drops). All 12 core bow upgrades, 3 super-expensive **⚡ Special Powerups** (`1000–3000 Coin`), and Healing Tonics are purchased at **Archery Shop Huts** located in villages.
 - **Progression Arc:**
   1. **Intro (On-Rails Boar Hunt):** Isolated glade (only tutorial boar + Tanner Hal spawn until title reveal finishes). 3 steps: Look around to spot boar → Hold Right-Click to charge → Release to one-shot kill. Tanner Hal sprints in from out of frame, buys the meat for **45 Coin**, and points Sparrow toward Oakhaven's Archery Shop. Followed by a sweeping full-map zoom-out cutscene with the floating bird-integrated **`SPARROW`** logo.
   2. **Early Exploration Hook:** The first Named NPC Sparrow talks to in Oakhaven offers **`Shrines of the Five Hearths`** (visit & attune all 5 biome Sanctuary Shrines for 160 Coin).
   3. **Open-World Contracts & Village Drying-Up:** Background villagers offer up to `VILLAGE_SIDE_JOB_CAP = 2` side-contracts per village before work dries up and they direct Sparrow to other biomes. Named NPCs offer 1 signature contract each; ~15% require returning to the giver (`returnToGiver: true`), one-way courier/escort/find jobs pay immediately at the destination, and field combat/hunt jobs trigger a sprinting local runner cutscene to pay Sparrow on-site.
-  4. **Center Conduit Ethereal Trials (30 Waves):** Interacting with the Stonehenge Portal at `(0, 0)` warps Sparrow into an ethereal archery range spanning 6 cosmic realms & 30 escalating waves (with Moving Astral Platforms on Waves 10, 20, and 30). Harder waves gate behind specific Shop upgrades; Wave 30 requires all 15 upgrades.
+  4. **Center Conduit Ethereal Trials (30 Waves):** Interacting with the Stonehenge Portal at `(0, 0)` warps Sparrow into an ethereal archery range spanning 6 cosmic realms & 30 escalating waves (with Moving Astral Platforms on Waves 10, 20, and 30). Harder waves gate behind specific Shop upgrades; Wave 30 requires all 12 core upgrades.
   5. **Point of No Return (3/4 Crossroads):** Triggered automatically upon completing **`POINT_OF_NO_RETURN_COUNT = 10`** core contracts (or clearing Wave 30). Sparrow chooses **Good Path** (*Sunfeather Greatbow ★*, locked if `alignment <= -45`) or **Evil Path** (*10s Shadow Cloak `[Q]`*).
   6. **Act IV Climax (4 Missions) & Grand Finale:** Finale missions I → II → III auto-chain upon completion. The **Grand Showdown** (*Siege of the Conduit* on Good / *The Crimson Coronation* on Evil) requires **all 30 Conduit Waves cleared** and auto-launches once criteria are met, culminating in the Victory Epilogue.
 
@@ -59,14 +59,14 @@
 - **Proportional Partial-Draw Firing:** Outside the opening tutorial (`tutorialStep === 2`), releasing at any draw level fires an arrow with `drawPower = Math.max(0.11, charge)`:
   - `speed = bowStats.speed * drawPower` (quick mash flops close to feet; half draw = 50% velocity; full draw = 100%).
   - `damage = Math.max(3, Math.round(bowStats.damage * drawPower))` (half draw = 50% power; full draw = 100%).
-  - Accuracy spread also tightens smoothly with `drawPower`.
-- **Base Homemade Willow Bow:** `18 dmg`, `18 melee`, `34 m/s`, `18.5 gravity`, `0.92s drawTime`, `3.4° spread`, `2.0× crit`, `0.78× slowMo`, `1.15× zoom`, `5.0s Focus Meter`.
+  - **Pinpoint Aim:** Zero random spread or hand sway (`spreadDeg = 0`, `swayAmp = 0`, trajectory drop guide always visible); players aim cleanly by adjusting elevation for gravity trajectory arc based on arrow speed.
+- **Base Homemade Willow Bow:** `18 dmg`, `18 melee`, `34 m/s`, `18.5 gravity`, `0.92s drawTime`, pinpoint aim (`0°` spread), `2.0× crit`, `0.78× slowMo`, `1.15× zoom`, `5.0s Focus Meter`.
 - **Slow-Mo Focus Meter:** Drains continuously while bow is drawn (`combat.bow.drawing`). When depleted, the bow remains drawn at normal speed & FOV (slow-mo & zoom pause). Refills automatically whenever the bow is not drawn—**empty to full in 5.0 seconds for all tiers**.
   - Base: **5s** (`0.78×` speed, `1.15×` zoom)
   - Tier 1 (`focus_breath`): **8s** (`0.62×` speed, `1.35×` zoom)
   - Tier 2 (`focus_hawkeye`): **12s** (`0.42×` speed, `1.75×` zoom)
   - Tier 3 (`focus_trance`): **16s** (`0.24×` speed, `2.25×` zoom)
-- **Sequential Tier Locks (`isUpgradeLocked`):** Each of the 5 shop categories has Tiers 1 → 2 → 3; players must purchase Tier 1 before Tier 2, and Tier 2 before Tier 3 (locked cards display a padlock overlay). Any category can be upgraded in any order.
+- **Sequential Tier Locks (`isUpgradeLocked`):** Each of the 4 core shop categories has Tiers 1 → 2 → 3 (locked cards display a padlock overlay until the prior tier is owned). The **`⚡ SPECIAL` Powerups** category has **no tier locks** — any of the 3 super-expensive powerups can be bought in any order once you have the coin!
 
 ### Shop Upgrade Catalog (`data/upgrades.json`)
 
@@ -74,12 +74,12 @@
 | --- | --- | --- | --- |
 | **Bow Frames** | Hunter's Ash Bow (50c) | Ranger's Recurve Bow (185c) | Composite Warbow (415c) |
 | **Arrow Flight** | Goose-Feather Fletching (45c) | Bodkin Flight Shafts (160c) | Wind-Piercer Quiver (355c) |
-| **Accuracy** | Leather Bracer & Tab (45c) | Bone Sight Pin (150c, Drop Ticks) | Master Archer's Grip (320c, +35% Crit) |
 | **Archer's Focus** | Hunter's Breath (75c, 8s) | Hawk-Eye Focus (205c, 12s) | Still-World Trance (390c, 16s) |
 | **Attack Power** | Iron Broadheads (60c) | Barbed Steel Heads (180c) | Serrated Tempered Heads (380c) |
+| **⚡ Special Powerups** *(No tier lock)* | **Double Arrows** (1000c — 2 paired arrows per shot) | **Power Surge `[F]`** (2000c — 360° 28m knockback wave, 0 dmg, 30s recharge) | **Explosive Arrows** (3000c — fiery AoE explosion on hit) |
 | **Consumable** | Fletcher's Healing Tonic (35c, +65 HP) | — | — |
 
-- **Good Path Special Unlock — Sunfeather Greatbow ★:** `≥128 dmg`, `≥52 melee`, `≥128 m/s`, `≤3.2 gravity`, `0.29s draw`, `0.12° spread`, `2.6× crit`, drop guide enabled.
+- **Good Path Special Unlock — Sunfeather Greatbow ★:** `≥128 dmg`, `≥52 melee`, `≥128 m/s`, `≤3.2 gravity`, `0.29s draw`, pinpoint aim, `2.6× crit`.
 - **Evil Path Special Unlock — Shadow Cloak `[Q]`:** 10 seconds completely invisible to all enemies and vigilantes even while shooting (`20s` cooldown).
 
 ### Health, Shield & Shrines

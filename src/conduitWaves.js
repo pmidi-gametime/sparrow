@@ -4,13 +4,12 @@
 export const ALL_15_UPGRADES = [
   "bow_ash", "bow_recurve", "bow_warbow",
   "flight_goose", "flight_bodkin", "flight_windpiercer",
-  "acc_bracer", "acc_sight", "acc_master",
   "focus_breath", "focus_hawkeye", "focus_trance",
   "pow_iron", "pow_steel", "pow_tempered",
 ];
 
-const TIER1_ALL = ["bow_ash", "flight_goose", "acc_bracer", "focus_breath", "pow_iron"];
-const TIER2_ALL = [...TIER1_ALL, "bow_recurve", "flight_bodkin", "acc_sight", "focus_hawkeye", "pow_steel"];
+const TIER1_ALL = ["bow_ash", "flight_goose", "focus_breath", "pow_iron"];
+const TIER2_ALL = [...TIER1_ALL, "bow_recurve", "flight_bodkin", "focus_hawkeye", "pow_steel"];
 
 export const ETHEREAL_REALMS = {
   1: {
@@ -121,7 +120,7 @@ export const CONDUIT_WAVES = [
     wave: 8, realm: 2, isTrain: false,
     title: "Flanking Shadows",
     duration: 40, totalTargets: 12, passQuota: 9, coinReward: 50,
-    requiredUpgrades: ["acc_bracer"],
+    requiredUpgrades: ["flight_goose", "pow_iron"],
     twistTag: "200° WIDE FLANKING",
     desc: "Emerald rings materialize across wide left and right flanks with crimson decoys weaving in—stay alert and sweep smoothly!",
   },
@@ -129,7 +128,7 @@ export const CONDUIT_WAVES = [
     wave: 9, realm: 2, isTrain: false,
     title: "Crystal Carapace",
     duration: 40, totalTargets: 9, passQuota: 7, coinReward: 55,
-    requiredUpgrades: ["acc_bracer"],
+    requiredUpgrades: ["flight_goose", "pow_iron"],
     twistTag: "ARMORED CORES + BULLSEYE CRIT",
     desc: "Faceted 2-HP Crystal Orbs require 2 shots—OR shatter in 1 arrow if you nail their glowing center bullseye! 4 Aurora Falcons swoop between them.",
   },
@@ -137,7 +136,7 @@ export const CONDUIT_WAVES = [
     wave: 10, realm: 2, isMoving: true, glideSpeed: 28,
     title: "ASTRAL DRIFT I: Aurora Crossing",
     duration: 45, totalTargets: 14, passQuota: 10, coinReward: 75,
-    requiredUpgrades: ["bow_ash", "flight_goose", "acc_bracer", "pow_iron", "focus_breath"],
+    requiredUpgrades: ["bow_ash", "flight_goose", "pow_iron", "focus_breath"],
     twistTag: "✦ MOVING PLATFORM • SLOW-MO I",
     desc: "Your floating platform glides smoothly through emerald aurora monoliths & cosmic arches! Use Slow-Mo I to shatter armored pylons, avoid red orbs, and drop soaring Aurora Falcons.",
   },
@@ -179,9 +178,9 @@ export const CONDUIT_WAVES = [
     wave: 15, realm: 3, isTrain: false,
     title: "Horizon Totems",
     duration: 42, totalTargets: 11, passQuota: 9, coinReward: 80,
-    requiredUpgrades: [...TIER1_ALL, "bow_recurve", "flight_bodkin", "acc_sight"],
-    twistTag: "🎯 70–95m SIGHT-PIN SNIPING",
-    desc: "Use your Bone Sight Pin's rangefinder drop ticks to nail slim distant monolith totems across the astral chasm plus 3 high kestrels.",
+    requiredUpgrades: [...TIER1_ALL, "bow_recurve", "flight_bodkin"],
+    twistTag: "🎯 70–95m LONG-ARC SNIPING",
+    desc: "Read your Bodkin Shafts' trajectory arc to nail slim distant monolith totems across the astral chasm plus 3 high kestrels.",
   },
 
   // REALM IV — Abyssal Glass Observatory (Waves 16–20)
@@ -189,7 +188,7 @@ export const CONDUIT_WAVES = [
     wave: 16, realm: 4, isTrain: false,
     title: "Orbiting Guardians",
     duration: 40, totalTargets: 10, passQuota: 8, coinReward: 80,
-    requiredUpgrades: [...TIER1_ALL, "bow_recurve", "flight_bodkin", "acc_sight", "pow_steel"],
+    requiredUpgrades: [...TIER1_ALL, "bow_recurve", "flight_bodkin", "pow_steel"],
     twistTag: "THREAD SPINNING BLOCKERS",
     desc: "Glowing cyan cores are guarded by orbiting Crimson Blocker Spheres. Time the rotation and thread your arrow cleanly through the gap!",
   },
@@ -197,7 +196,7 @@ export const CONDUIT_WAVES = [
     wave: 17, realm: 4, isTrain: false,
     title: "Shatter Prisms",
     duration: 40, totalTargets: 15, passQuota: 11, coinReward: 85,
-    requiredUpgrades: [...TIER1_ALL, "bow_recurve", "flight_bodkin", "acc_sight", "pow_steel"],
+    requiredUpgrades: [...TIER1_ALL, "bow_recurve", "flight_bodkin", "pow_steel"],
     twistTag: "💎 PRISMS SPLIT INTO 2 SHARDS",
     desc: "Each Mirror Prism shatters into 2 fast glowing cyan shards arcing outward for 4.2s—trigger the burst and snap-shoot both shards!",
   },
@@ -263,9 +262,9 @@ export const CONDUIT_WAVES = [
     wave: 25, realm: 5, isTrain: false,
     title: "Deadeye Pinpoints",
     duration: 42, totalTargets: 12, passQuota: 9, coinReward: 115,
-    requiredUpgrades: [...TIER2_ALL, "bow_warbow", "flight_windpiercer", "acc_master"],
-    twistTag: "ZERO-SWAY PRECISION",
-    desc: "Compact golden precision medallions drift at 55–90m with 2 swift humming-sparrows. Experience rock-steady zero-sway mastery with Master Archer's Grip!",
+    requiredUpgrades: [...TIER2_ALL, "bow_warbow", "flight_windpiercer"],
+    twistTag: "PINPOINT PRECISION",
+    desc: "Compact golden precision medallions drift at 55–90m with 2 swift humming-sparrows. Put your Warbow and Wind-Piercer Quiver to the ultimate marksmanship test!",
   },
 
   // REALM VI — The Conduit Singularity (Waves 26–30)
@@ -273,7 +272,7 @@ export const CONDUIT_WAVES = [
     wave: 26, realm: 6, isTrain: false,
     title: "Armored Constellations",
     duration: 42, totalTargets: 10, passQuota: 8, coinReward: 120,
-    requiredUpgrades: [...TIER2_ALL, "bow_warbow", "flight_windpiercer", "acc_master", "pow_tempered"],
+    requiredUpgrades: [...TIER2_ALL, "bow_warbow", "flight_windpiercer", "pow_tempered"],
     twistTag: "SHIELDS + ORBITERS + ARMOR",
     desc: "Heavy Armored Singularity Cores guarded by orbiting crimson blockers & Twin-Link key-rings. Stay cool under layered mechanics!",
   },
@@ -281,7 +280,7 @@ export const CONDUIT_WAVES = [
     wave: 27, realm: 6, isTrain: false,
     title: "Twin Phoenix Ascent",
     duration: 42, totalTargets: 12, passQuota: 9, coinReward: 125,
-    requiredUpgrades: [...TIER2_ALL, "bow_warbow", "flight_windpiercer", "acc_master", "pow_tempered"],
+    requiredUpgrades: [...TIER2_ALL, "bow_warbow", "flight_windpiercer", "pow_tempered"],
     twistTag: "🔥 TWIN GIANT PHOENIXES",
     desc: "Two colossal flaming-gold Holographic Phoenixes spiral upward around the Singularity, shedding ten glowing feather-sparks mid-flight!",
   },
@@ -1234,10 +1233,29 @@ export function updateConduitSession(session, rawDt, worldDt, nowSec, player, bo
             break;
           }
 
-          // Valid Hit!
-          const dmgSteps = isBullseye ? 2 : 1;
+          // Valid Hit! (Explosive Arrows deal double armored damage + blast nearby non-decoy targets!)
+          const dmgSteps = (isBullseye || a.explosive) ? 2 : 1;
           tg.hp -= dmgSteps;
           tg.hitFlash = 1.0;
+          if (a.explosive) {
+            session.bursts.push({ x: tg.x, y: tg.y, z: tg.z, t: 0, col: [1.0, 0.45, 0.14], scale: 3.4 });
+            if (hooks.onExplode) hooks.onExplode(tg.x, tg.y, tg.z);
+            for (const other of session.targets) {
+              if (other === tg || !other.spawned || other.dead || other.isDecoy || other.shieldedBy) continue;
+              if (other.kind === "rune_chain" && !other.chainActive) continue;
+              if (Math.hypot(other.x - tg.x, other.y - tg.y, other.z - tg.z) <= 5.5) {
+                other.hp -= 2;
+                if (other.hp <= 0) {
+                  other.dead = true;
+                  session.score++;
+                  session.hits++;
+                  session.combo++;
+                  session.bestCombo = Math.max(session.bestCombo, session.combo);
+                  session.bursts.push({ x: other.x, y: other.y, z: other.z, t: 0, col: [1.0, 0.72, 0.24], scale: 2.2 });
+                }
+              }
+            }
+          }
 
           if (tg.hp <= 0) {
             tg.dead = true;

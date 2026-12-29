@@ -31,9 +31,9 @@ Reference sheet for `src/conduitWaves.js` (30 Ethereal Waves across 6 Cosmic Rea
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | **6** | Crimson Deceit | 35s | 10 | 8 | 45c | Goose-Feather | Avoid jagged Crimson Decoy Orbs (-1 pt penalty if hit) |
 | **7** | Distant Spire Marks | 38s | 10 | 8 | 45c | Goose-Feather | 50–72m floating obelisk diamonds + 2 circling Aurora Owls |
-| **8** | Flanking Shadows | 40s | 12 | 9 | 50c | Bracer & Tab | 200° wide left/right flanking rings + weaving red decoys |
-| **9** | Crystal Carapace | 40s | 9 | 7 | 55c | Bracer & Tab | 2-HP Armored Crystal Orbs (1-shot crit on glowing center) + 4 Falcons |
-| **10** | **✦ ASTRAL DRIFT I: Aurora Crossing** | 45s | 14 | 10 | 75c | All Tier 1 (5) | **Moving Floating Platform (`28 m/s`)** gliding through aurora arches + Slow-Mo I |
+| **8** | Flanking Shadows | 40s | 12 | 9 | 50c | Iron Broadheads | 200° wide left/right flanking rings + weaving red decoys |
+| **9** | Crystal Carapace | 40s | 9 | 7 | 55c | Iron Broadheads | 2-HP Armored Crystal Orbs (1-shot crit on glowing center) + 4 Falcons |
+| **10** | **✦ ASTRAL DRIFT I: Aurora Crossing** | 45s | 14 | 10 | 75c | All Tier 1 (4) | **Moving Floating Platform (`28 m/s`)** gliding through aurora arches + Slow-Mo I |
 
 ### Realm III — Solar Prism Sanctum (Waves 11–15)
 | Wave | Title | Dur | Targets | Goal | Coin | Required Upgrades | Twist / Dynamics |
@@ -42,16 +42,16 @@ Reference sheet for `src/conduitWaves.js` (30 Ethereal Waves across 6 Cosmic Rea
 | **12** | Solar Geysers | 38s | 12 | 9 | 65c | Tier 1 + Recurve | Vertical skeet-arc orbs hanging at apex + 2 Sun-Cranes |
 | **13** | Twin-Link Seals | 42s | 12 | 10 | 70c | Tier 1 + Recurve + Bodkin | Shoot tethered Key-Ring first to break beam & expose core |
 | **14** | Astrolabe Owls | 40s | 10 | 7 | 75c | Tier 1 + Recurve + Bodkin | 10 giant Solar Owls flying wide figure-8s + center red decoys |
-| **15** | Horizon Totems | 42s | 11 | 9 | 80c | + Bone Sight Pin | 70–95m sight-pin drop-tick sniping + 3 high kestrels |
+| **15** | Horizon Totems | 42s | 11 | 9 | 80c | + Bodkin | 70–95m long-range trajectory sniping + 3 high kestrels |
 
 ### Realm IV — Abyssal Glass Observatory (Waves 16–20)
 | Wave | Title | Dur | Targets | Goal | Coin | Required Upgrades | Twist / Dynamics |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | **16** | Orbiting Guardians | 40s | 10 | 8 | 80c | + Barbed Steel | Thread arrows through spinning Crimson Blocker Spheres |
 | **17** | Shatter Prisms | 40s | 15 | 11 | 85c | + Barbed Steel | Mirror Prisms split into 2 fast glowing shards arcing outward |
-| **18** | Bullet-Time Crossing | 38s | 12 | 9 | 90c | All Tier 2 (10) | High-speed Abyssal Swallows showcasing Hawk-Eye Slow-Mo II |
-| **19** | Armored Leviathan Cranes | 42s | 8 | 6 | 95c | All Tier 2 (10) | 4 colossal 3-HP Glass Cranes (chest crit = 2× dmg) + 4 orbs |
-| **20** | **✦ ASTRAL DRIFT II: The Nebula Passage** | 45s | 16 | 11 | 115c | All Tier 2 (10) | **Moving Floating Platform (`40 m/s`)** + prisms + twin Golden Eagles |
+| **18** | Bullet-Time Crossing | 38s | 12 | 9 | 90c | All Tier 2 (8) | High-speed Abyssal Swallows showcasing Hawk-Eye Slow-Mo II |
+| **19** | Armored Leviathan Cranes | 42s | 8 | 6 | 95c | All Tier 2 (8) | 4 colossal 3-HP Glass Cranes (chest crit = 2× dmg) + 4 orbs |
+| **20** | **✦ ASTRAL DRIFT II: The Nebula Passage** | 45s | 16 | 11 | 115c | All Tier 2 (8) | **Moving Floating Platform (`40 m/s`)** + prisms + twin Golden Eagles |
 
 ### Realm V — Storm-Crown Vortex (Waves 21–25)
 | Wave | Title | Dur | Targets | Goal | Coin | Required Upgrades | Twist / Dynamics |
@@ -60,16 +60,16 @@ Reference sheet for `src/conduitWaves.js` (30 Ethereal Waves across 6 Cosmic Rea
 | **22** | Lightning Rune Chains | 40s | 12 | 9 | 100c | Tier 2 + Warbow | Four sequential `I → II → III` constellation chains |
 | **23** | Mile-High Thunderheads | 42s | 11 | 9 | 105c | + Wind-Piercer | 85–120m laser sniping + circling Storm Condors |
 | **24** | Dive-Bomber Gauntlet | 40s | 12 | 9 | 110c | + Wind-Piercer | 12 incoming diving Storm Ravens + crimson lightning decoys |
-| **25** | Deadeye Pinpoints | 42s | 12 | 9 | 115c | + Master Grip | Compact 55–90m zero-sway precision medallions + 2 humming-sparrows |
+| **25** | Deadeye Pinpoints | 42s | 12 | 9 | 115c | + Wind-Piercer | Compact 55–90m pinpoint medallions + 2 humming-sparrows |
 
 ### Realm VI — The Conduit Singularity (Waves 26–30)
 | Wave | Title | Dur | Targets | Goal | Coin | Required Upgrades | Twist / Dynamics |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | **26** | Armored Constellations | 42s | 10 | 8 | 120c | + Tempered Heads | Layered armored cores + Twin-Link keys + crimson orbiters |
 | **27** | Twin Phoenix Ascent | 42s | 12 | 9 | 125c | + Tempered Heads | 2 colossal rising Holographic Phoenixes shedding 10 feather-sparks |
-| **28** | Still-World Lightning | 40s | 17 | 10 | 130c | **All 15 Upgrades** | 12 rapid astral stars + 5 comet-birds showcasing Slow-Mo III (0.24×) |
-| **29** | The Proving Choir | 45s | 15 | 12 | 140c | **All 15 Upgrades** | 3-movement master medley combining every Conduit mechanic |
-| **30** | **✦ ASTRAL DRIFT III: The Singularity Voyage** | 45s | 20 | 14 | 200c | **All 15 Upgrades** | **Full-Speed Moving Platform (`52 m/s`)** + Colossal 6-Part Holographic Thunderbird Boss |
+| **28** | Still-World Lightning | 40s | 17 | 10 | 130c | **All 12 Core Upgrades** | 12 rapid astral stars + 5 comet-birds showcasing Slow-Mo III (0.24×) |
+| **29** | The Proving Choir | 45s | 15 | 12 | 140c | **All 12 Core Upgrades** | 3-movement master medley combining every Conduit mechanic |
+| **30** | **✦ ASTRAL DRIFT III: The Singularity Voyage** | 45s | 20 | 14 | 200c | **All 12 Core Upgrades** | **Full-Speed Moving Platform (`52 m/s`)** + Colossal 6-Part Holographic Thunderbird Boss |
 
 ---
 

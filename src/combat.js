@@ -173,18 +173,23 @@ export function buildBowViewmodel(mb, bow, bowStats, timeSec) {
   addSeg(topTip, nockPt, 0.0055, stringCol, tier === 4 ? 0.7 : 0.1);
   addSeg(botTip, nockPt, 0.0055, stringCol, tier === 4 ? 0.7 : 0.1);
 
-  // Nocked Arrow (hidden briefly during recoil/melee)
+  // Nocked Arrow(s) (hidden briefly during recoil/melee; Double Arrows shows twin paired arrows; Explosive Arrows glows fiery orange!)
   if (recoil < 0.35 && bow.meleeTimer <= 0) {
-    const arrowTail = xf(0.015, 0.0, nockZ);
-    const arrowHeadBase = xf(0.015, 0.0, nockZ - 0.54);
-    const arrowTipPt = xf(0.015, 0.0, nockZ - 0.62);
-    addSeg(arrowTail, arrowHeadBase, 0.011, arrowShaft, tier === 4 ? 0.55 : 0);
-    addSeg(arrowHeadBase, arrowTipPt, 0.024, arrowTip, tier === 4 ? 1.1 : 0.15);
-    // Fletching vanes
-    const f1 = xf(0.015, 0.026, nockZ - 0.05);
-    const f2 = xf(0.015, -0.026, nockZ - 0.05);
-    addSeg(arrowTail, f1, 0.009, fletchCol, tier === 4 ? 0.6 : 0);
-    addSeg(arrowTail, f2, 0.009, fletchCol, tier === 4 ? 0.6 : 0);
+    const isExpl = Boolean(bowStats.explosiveArrows);
+    const tipCol = isExpl ? [1.0, 0.44, 0.14] : arrowTip;
+    const tipEm = isExpl ? 1.85 : (tier === 4 ? 1.1 : 0.15);
+    const offsets = bowStats.doubleArrows ? [-0.015, 0.015] : [0];
+    for (const dxOff of offsets) {
+      const arrowTail = xf(0.015 + dxOff, 0.0, nockZ);
+      const arrowHeadBase = xf(0.015 + dxOff, 0.0, nockZ - 0.54);
+      const arrowTipPt = xf(0.015 + dxOff, 0.0, nockZ - 0.62);
+      addSeg(arrowTail, arrowHeadBase, 0.011, arrowShaft, tier === 4 ? 0.55 : 0);
+      addSeg(arrowHeadBase, arrowTipPt, isExpl ? 0.032 : 0.024, tipCol, tipEm);
+      const f1 = xf(0.015 + dxOff, 0.026, nockZ - 0.05);
+      const f2 = xf(0.015 + dxOff, -0.026, nockZ - 0.05);
+      addSeg(arrowTail, f1, 0.009, fletchCol, tier === 4 ? 0.6 : 0);
+      addSeg(arrowTail, f2, 0.009, fletchCol, tier === 4 ? 0.6 : 0);
+    }
   }
 }
 
@@ -348,16 +353,17 @@ export function addArrowMesh(mb, a, isEnemy = false) {
   const dx = vx / len, dy = vy / len, dz = vz / len;
   const shaftLen = isEnemy ? 1.05 : 1.15;
   const tx = a.x - dx * shaftLen, ty = a.y - dy * shaftLen, tz = a.z - dz * shaftLen;
-  const col = isEnemy ? [1.0, 0.32, 0.22] : a.legendary ? [1.0, 0.88, 0.36] : [0.94, 0.86, 0.62];
-  const em = isEnemy ? 1.2 : a.legendary ? 1.35 : 0.45;
-  const r = isEnemy ? 0.065 : 0.055;
+  const col = isEnemy ? [1.0, 0.32, 0.22] : a.explosive ? [1.0, 0.56, 0.18] : a.legendary ? [1.0, 0.88, 0.36] : [0.94, 0.86, 0.62];
+  const em = isEnemy ? 1.2 : a.explosive ? 1.65 : a.legendary ? 1.35 : 0.45;
+  const r = isEnemy ? 0.065 : a.explosive ? 0.072 : 0.055;
   // Simple crisp 3D arrow bolt
   mb.pushTri([a.x, a.y + r, a.z], [tx, ty + r, tz], [tx, ty - r, tz], col, em);
   mb.pushTri([a.x, a.y - r, a.z], [a.x, a.y + r, a.z], [tx, ty - r, tz], col, em);
   mb.pushTri([a.x + r, a.y, a.z], [tx + r, ty, tz], [tx - r, ty, tz], col, em);
   mb.pushTri([a.x - r, a.y, a.z], [a.x + r, a.y, a.z], [tx - r, ty, tz], col, em);
-  // Glowing arrowhead tip
-  mb.addBox(a.x, a.y, a.z, r * 2.2, r * 2.2, r * 2.2, isEnemy ? [1.0, 0.6, 0.3] : [0.75, 0.96, 1.0], 1.1);
+  // Glowing arrowhead tip (fiery ember bulb for Explosive Arrows!)
+  const tipSize = a.explosive ? r * 3.6 : r * 2.2;
+  mb.addBox(a.x, a.y, a.z, tipSize, tipSize, tipSize, isEnemy ? [1.0, 0.6, 0.3] : a.explosive ? [1.0, 0.36, 0.08] : [0.75, 0.96, 1.0], a.explosive ? 2.0 : 1.1);
 }
 
 // 3D Held Weapon Mesh for Fighting NPCs & Villagers (Sword, Bow, Staff, Fists)

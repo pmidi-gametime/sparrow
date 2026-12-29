@@ -38,6 +38,7 @@ git push origin main
 | Talk / Shop / Shrine / Portal | `E` (or Click on Shop/Shrine/Monolith/Portal) | Interact with NPCs, Archery Shop Huts, Campfires, Sanctuary Shrines, Conduit Portal, Monolith, Lost Children & Gold Nuggets |
 | Heal (Meat / Tonic) | `H` | No auto-regen! Meat heals +35 HP; Fletcher's Tonic heals +65 HP |
 | Shadow Cloak (Evil Path) | `Q` | 10s completely unseen (even while shooting), 20s cooldown |
+| Power Surge (Special Powerup) | `F` | Wide 360° knockback shockwave (0 damage — never aggros villages; 30s cooldown) |
 | Quick-Draw Telescope | Hold `Z` + Mouse Wheel | Live distance rangefinder & Raider Camp scout scanner |
 | Lantern / Day-Night | `L` / `T` | Toggle lantern light & manual Day/Night swap (auto 15-min cycle also active) |
 | Pause / Map / Missions / Pack | `Esc` / `M` / `J` / `I` | 6-Tab Pause Menu (3D Map + Compass Waypoints, Missions, Reputation & NPCs, Bow & Pack, Conduit Waves, Settings) |
@@ -56,7 +57,7 @@ git push origin main
 ├── DIALOGUE_SHEET.md         # Complete roster of 34 NPCs, 39 missions & all in-game dialogue
 ├── CONDUIT_WAVES.md          # Complete spec for all 30 Ethereal Range waves & Malvex Demon Boss
 ├── data/
-│   ├── upgrades.json         # 5 upgrade categories × 3 sequential tiers (15 upgrades) + Healing Tonic
+│   ├── upgrades.json         # 4 sequential categories (12 core upgrades) + 3 Special Powerups ($1000–$3000) + Tonic
 │   ├── npcs.json             # 34 Named NPCs across 5 villages, 4 new desert POIs & rural covens
 │   └── missions.json         # 39 handcrafted missions (core, specialty, desert, Act IV Good/Evil)
 ├── diorama/
@@ -88,26 +89,33 @@ Whenever editing JS, CSS, JSON, or diorama files, bump the corresponding `?v=` q
 
 | File | Imported From | Current Version |
 | --- | --- | --- |
-| `styles.css` | `index.html` | `?v=18` |
+| `styles.css` | `index.html` | `?v=20` |
 | `diorama/index.html` | `index.html` | `?embed=1&v=8` |
 | `diorama/main.js` | `diorama/index.html` | `?v=8` |
-| `src/main.js` | `index.html` | `?v=63` |
-| `src/state.js` | `src/main.js` | `?v=26` |
+| `src/main.js` | `index.html` | `?v=65` |
+| `src/state.js` | `src/main.js` | `?v=27` |
 | `src/glbLoader.js` | `src/main.js` | `?v=51` |
-| `src/combat.js` | `src/main.js` | `?v=26` |
-| `src/shopUI.js` | `src/main.js` | `?v=22` |
+| `src/combat.js` | `src/main.js` | `?v=27` |
+| `src/shopUI.js` | `src/main.js` | `?v=23` |
 | `src/gamblingUI.js` | `src/main.js` | `?v=1` |
-| `src/conduitWaves.js` | `src/main.js` | `?v=21` |
-| `src/demonBoss.js` | `src/main.js` | `?v=22` |
-| `data/upgrades.json` | `src/main.js` | `?v=24` |
+| `src/conduitWaves.js` | `src/main.js` | `?v=22` |
+| `src/demonBoss.js` | `src/main.js` | `?v=23` |
+| `data/upgrades.json` | `src/main.js` | `?v=25` |
 | `data/npcs.json` | `src/main.js` | `?v=30` |
 | `data/missions.json` | `src/main.js` | `?v=30` |
 
 ---
 
-## Sparrow Test Bench (Title Screen → `🏹 Sparrow Test Bench`)
+## Secret Developer Test Mode (Hidden from Public Version)
 
-Scrollable 25-card QA launcher (runs in sandboxed `isTestBenchMode = true` so it never overwrites player save slots):
+The **Public Version** hides all test buttons, cheat tools, and Conduit wave auto-equip toggles. To enter **Developer Test Mode** (which protects your real save slots with `isTestBenchMode = true`):
+
+- **Hold `T` + `E`** while clicking **`Start New Game ▸`** (or **`Continue ▸`**) on the Main Menu.
+- Opens the **`🛠 Test Suite`** Pause Menu tab (also accessible anytime via the bottom-left **`🛠 TEST SUITE`** button) featuring:
+  - **`+🪙 5,000 Coin`** instant funds button, Full HP + 50 Shield, Unlock 30 Waves, Calm Villages, Open Shop Anywhere, and 3/4 Crossroads triggers.
+  - **Weapons & Powers Lab:** 1-click switch between all 5 bow frames (including **Sunfeather Greatbow ★**), toggle **Double Arrows**, **Power Surge `[F]`**, **Explosive Arrows**, **Shadow Cloak `[Q]`**, and all core upgrades, or **Equip ALL / Reset to Starter**.
+  - **Test ALL 39 Missions:** Filterable 1-click **Warp & Start** launcher for every single mission in `data/missions.json` (auto-configures Path, Nighttime, and 30-wave gates).
+  - **29 Curated Test Scenarios** + full **30 Conduit Waves** instant launcher (with auto-equip toggle):
 
 1. **Opening Boar Hunt Tutorial** — Deep Woods spawn + on-rails 3-step tutorial + Tanner Hal run-in
 2. **Oakhaven Archery Shop Hut (600 Coin)** — Inspect bow-covered shop hut & purchase sequential upgrades
@@ -120,7 +128,7 @@ Scrollable 25-card QA launcher (runs in sandboxed `isTestBenchMode = true` so it
 9. **Conduit Portal → Wave 1 (Awakening)** — Space Warp Portal transition into Starter Bow pop-up wave
 10. **Conduit Wave 10 — Moving Platform I (Aurora)** — First gliding Astral Platform + Tier 1 upgrades
 11. **Conduit Wave 20 — Moving Platform II (Nebula)** — High-speed platform + twin Golden Eagles
-12. **Conduit Wave 30 — Singularity Voyage Boss** — All 15 upgrades + 6-part Holographic Thunderbird boss
+12. **Conduit Wave 30 — Singularity Voyage Boss** — All 12 core upgrades + 6-part Holographic Thunderbird boss
 13. **Oakhaven Sanctuary Shrine** — Sculpted Waystone Obelisk (Full HP + 50 Shield, 30s cooldown)
 14. **Mirehollow Monolith — Floating Demon Spirit Boss** — Crimson Monolith → 3-phase Malvex Abyss battle
 15. **Target-Shooting Duel vs. Rowan Quickdraw** — Open SW rural range scaled to bow tier, matched ballistics
@@ -134,3 +142,7 @@ Scrollable 25-card QA launcher (runs in sandboxed `isTestBenchMode = true` so it
 23. **Defend Frostspire Gate (3-Wave Siege)** — Friendly-fire-immune village militia 3-wave defense
 24. **Outer-Map Lost Child & Wild Gold Nugget** — Escort Little Pip + wild gold exchange test
 25. **Expanded Desert: Sun-Spire, Red-Dune & Scorpion Ridge** — Stepped temple, colonnade, desert trails & settlements
+26. **Revamped Mirehollow Swamp Dock (Walkable Pier)** — Plank boardwalk, ramps, town pier plaza & moored swamp skiff
+27. **Roadside Gamblers (3-Card Monte, Dice & High-Low)** — Gilded casino show-wagon & dealer lighting
+28. **Frostspire Mountaintop Citadel & Great Hall Interior** — Fortified courtyard, vaulted Great Hall, hearths & seated King Kael
+29. **Special Powerups Showcase (6,500 Coin)** — Test `⚡ SPECIAL` shop tab (Double Arrows, Power Surge `[F]`, Explosive Arrows)

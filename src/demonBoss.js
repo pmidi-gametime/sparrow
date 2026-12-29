@@ -60,6 +60,17 @@ function spawnSoulLanterns(session) {
   }
 }
 
+export function powerSurgeDemonSession(session) {
+  if (!session || session.finished || session.disintegrating) return 0;
+  const cleared = session.orbs.length;
+  for (const o of session.orbs) {
+    session.bursts.push({ x: o.x, y: o.y, z: o.z, t: 0, col: [0.36, 0.96, 1.0], scale: 2.2 });
+  }
+  session.orbs = [];
+  session.orbsShotDown += cleared;
+  return cleared;
+}
+
 export function updateDemonBossSession(session, rawDt, worldDt, nowSec, player, bowStats, hooks) {
   if (!session || session.finished) return;
 
@@ -242,11 +253,13 @@ export function updateDemonBossSession(session, rawDt, worldDt, nowSec, player, 
         } else {
           const isCrit = headHit || heartHit;
           const stunMult = b.stunTimer > 0 ? 1.35 : 1.0;
-          const dmg = Math.max(12, Math.round(a.damage * (isCrit ? bowStats.critMult : 1.0) * stunMult));
+          const blastBonus = a.explosive ? 65 : 0;
+          const dmg = Math.max(12, Math.round(a.damage * (isCrit ? bowStats.critMult : 1.0) * stunMult) + blastBonus);
           b.hp = Math.max(0, b.hp - dmg);
           b.hitFlash = 1.0;
-          session.bursts.push({ x: a.x, y: a.y, z: a.z, t: 0, col: isCrit ? [1.0, 0.88, 0.34] : [1.0, 0.32, 0.45], scale: isCrit ? 2.4 : 1.6 });
-          if (hooks.onHit) hooks.onHit(isCrit, isCrit ? `CRIT -${dmg}!` : `-${dmg}`, a.x, a.y + 0.8, a.z);
+          session.bursts.push({ x: a.x, y: a.y, z: a.z, t: 0, col: a.explosive ? [1.0, 0.45, 0.14] : isCrit ? [1.0, 0.88, 0.34] : [1.0, 0.32, 0.45], scale: a.explosive ? 3.8 : isCrit ? 2.4 : 1.6 });
+          if (a.explosive && hooks.onExplode) hooks.onExplode(a.x, a.y, a.z);
+          if (hooks.onHit) hooks.onHit(isCrit || a.explosive, a.explosive ? `💥 BOOM -${dmg}!` : isCrit ? `CRIT -${dmg}!` : `-${dmg}`, a.x, a.y + 0.8, a.z);
           if (b.hp <= 0) {
             // Trigger 2.8-second disintegration particle animation before Victory Modal!
             session.disintegrating = true;

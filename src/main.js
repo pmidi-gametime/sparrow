@@ -5,21 +5,21 @@ import {
   isUpgradeLocked, POINT_OF_NO_RETURN_COUNT,
   VILLAGE_SIDE_JOB_CAP, VILLAGE_HEAT_HOSTILE, isVillageHot, isVillageWary, isVillageExiled, isVillageFastTravelUnlocked,
   hasClearedAllConduitWaves, getMissingWaveUpgrades, applyPlayerDamageWithShield,
-} from "./state.js?v=26";
+} from "./state.js?v=27";
 import {
   CONDUIT_WAVES, ETHEREAL_REALMS, ALL_15_UPGRADES, getWaveDef,
   createConduitSession, updateConduitSession, buildConduitSceneMeshes,
-} from "./conduitWaves.js?v=21";
+} from "./conduitWaves.js?v=22";
 import {
-  createDemonBossSession, updateDemonBossSession, buildDemonBossMeshes,
-} from "./demonBoss.js?v=22";
+  createDemonBossSession, updateDemonBossSession, buildDemonBossMeshes, powerSurgeDemonSession,
+} from "./demonBoss.js?v=23";
 import { loadGlbMesh } from "./glbLoader.js?v=51";
-import { renderArcheryShopModal } from "./shopUI.js?v=22";
+import { renderArcheryShopModal } from "./shopUI.js?v=23";
 import { renderGamblingModal } from "./gamblingUI.js?v=1";
 import {
   createCombatState, buildBowViewmodel, addAnimalMesh, addTreeTargetMesh,
   addArrowMesh, addNpcWeaponMesh, segmentHitsSphere, makeEnemyEntity,
-} from "./combat.js?v=26";
+} from "./combat.js?v=27";
 
 const canvas = document.getElementById("glCanvas");
 canvas.tabIndex = 0;
@@ -32,7 +32,7 @@ if (!gl) {
 
 // Load Sparrow Data (cache-busted so browsers always get fresh NPCs, Covens, Missions & Prices)
 const [UPGRADES, NPCS, MISSIONS] = await Promise.all([
-  fetch("./data/upgrades.json?v=24").then((r) => r.json()),
+  fetch("./data/upgrades.json?v=25").then((r) => r.json()),
   fetch("./data/npcs.json?v=30").then((r) => r.json()),
   fetch("./data/missions.json?v=30").then((r) => r.json()),
 ]);
@@ -76,6 +76,7 @@ const DEFAULT_SETTINGS = {
     interact: "e",
     heal: "h",
     cloak: "q",
+    surge: "f",
     cancel: "r",
     lantern: "l",
     time: "t",
@@ -150,6 +151,8 @@ const healBtn = document.getElementById("healBtn");
 const healStock = document.getElementById("healStock");
 const cloakPill = document.getElementById("cloakPill");
 const cloakText = document.getElementById("cloakText");
+const surgePill = document.getElementById("surgePill");
+const surgeText = document.getElementById("surgeText");
 const missionStatusBox = document.getElementById("missionStatusBox");
 const conduitHud = document.getElementById("conduitHud");
 const chRealmBadge = document.getElementById("chRealmBadge");
@@ -163,8 +166,13 @@ const chLbl1 = document.getElementById("chLbl1");
 const chLbl2 = document.getElementById("chLbl2");
 const chLbl3 = document.getElementById("chLbl3");
 const wavesSummaryTitle = document.getElementById("wavesSummaryTitle");
+const wavesToolbarNote = document.getElementById("wavesToolbarNote");
+const waveAutoEquipWrap = document.getElementById("waveAutoEquipWrap");
 const waveAutoEquipChk = document.getElementById("waveAutoEquipChk");
 const wavesTestGrid = document.getElementById("wavesTestGrid");
+const testHudBtn = document.getElementById("testHudBtn");
+const pauseTestTabBtn = document.getElementById("pauseTestTabBtn");
+const testSuiteContainer = document.getElementById("testSuiteContainer");
 
 const bowReticle = document.getElementById("bowReticle");
 const dropTicks = document.getElementById("dropTicks");
@@ -2622,6 +2630,61 @@ const SoundFX = (() => {
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
       osc.connect(g).connect(c.destination);
       osc.start(now); osc.stop(now + 0.5);
+    },
+    powerSurge() {
+      const c = ensure(); if (!c) return;
+      const now = c.currentTime;
+      // Resonant 360° shockwave pulse (deep expanding sub-wave + shimmering kinetic harmonic)
+      const sub = c.createOscillator(), sg = c.createGain();
+      sub.type = "sine";
+      sub.frequency.setValueAtTime(240, now);
+      sub.frequency.exponentialRampToValueAtTime(42, now + 0.55);
+      sg.gain.setValueAtTime(0.24, now);
+      sg.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+      sub.connect(sg).connect(c.destination);
+      sub.start(now); sub.stop(now + 0.60);
+
+      const ring = c.createOscillator(), rg = c.createGain();
+      ring.type = "triangle";
+      ring.frequency.setValueAtTime(780, now);
+      ring.frequency.exponentialRampToValueAtTime(190, now + 0.45);
+      rg.gain.setValueAtTime(0.10, now);
+      rg.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+      ring.connect(rg).connect(c.destination);
+      ring.start(now); ring.stop(now + 0.50);
+
+      const nb = c.createBuffer(1, Math.floor(c.sampleRate * 0.42), c.sampleRate);
+      const d = nb.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 1.3);
+      const src = c.createBufferSource(); src.buffer = nb;
+      const bp = c.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.setValueAtTime(1400, now); bp.frequency.exponentialRampToValueAtTime(280, now + 0.40); bp.Q.value = 1.1;
+      const ng = c.createGain(); ng.gain.setValueAtTime(0.14, now); ng.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+      src.connect(bp).connect(ng).connect(c.destination);
+      src.start(now);
+    },
+    explosion() {
+      const c = ensure(); if (!c) return;
+      const now = c.currentTime;
+      // Heavy fiery detonation thump
+      const boom = c.createOscillator(), bg = c.createGain();
+      boom.type = "sawtooth";
+      boom.frequency.setValueAtTime(118, now);
+      boom.frequency.exponentialRampToValueAtTime(26, now + 0.46);
+      const lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.setValueAtTime(520, now); lp.frequency.exponentialRampToValueAtTime(90, now + 0.46);
+      bg.gain.setValueAtTime(0.28, now);
+      bg.gain.exponentialRampToValueAtTime(0.001, now + 0.50);
+      boom.connect(lp).connect(bg).connect(c.destination);
+      boom.start(now); boom.stop(now + 0.52);
+
+      // Roaring fiery blast crackle
+      const nb = c.createBuffer(1, Math.floor(c.sampleRate * 0.55), c.sampleRate);
+      const d = nb.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 0.9);
+      const src = c.createBufferSource(); src.buffer = nb;
+      const f = c.createBiquadFilter(); f.type = "lowpass"; f.frequency.setValueAtTime(2200, now); f.frequency.exponentialRampToValueAtTime(220, now + 0.52);
+      const ng = c.createGain(); ng.gain.setValueAtTime(0.24, now); ng.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+      src.connect(f).connect(ng).connect(c.destination);
+      src.start(now);
     },
     chime(freq = 560, dur = 0.22) {
       const c = ensure(); if (!c) return;
@@ -6352,6 +6415,127 @@ function activateShadowCloak() {
   toast("👁 SHADOW CLOAK ACTIVE (10s) — Completely unseen, even while firing!");
 }
 
+function activatePowerSurge() {
+  const bowStats = computeBowStats(state, UPGRADES);
+  if (!bowStats.hasPowerSurge) return;
+  if (isUiBlocking() || isOnRailsTutorial() || conduitSession) return;
+  if (combat.surge.cooldownTimer > 0) {
+    toast(`⚡ Power Surge recharging (${Math.ceil(combat.surge.cooldownTimer)}s)`);
+    return;
+  }
+  combat.surge.cooldownTimer = 30.0; // 30-second recharge for repeat use!
+  SoundFX.powerSurge();
+  player.camShake = Math.max(player.camShake, 0.24);
+
+  if (demonSession) {
+    const cleared = powerSurgeDemonSession(demonSession);
+    toast(cleared > 0
+      ? `⚡ POWER SURGE! Shattered ${cleared} incoming Spirit Orb${cleared > 1 ? "s" : ""}! (30s recharge)`
+      : "⚡ POWER SURGE unleashed across the Abyss! (30s recharge)");
+    return;
+  }
+
+  const SURGE_RADIUS = 28.0;
+  combat.surgeRings.push({
+    x: player.x,
+    y: Math.max(getSurfaceHeight(player.x, player.z) + 0.6, player.y - 1.35),
+    z: player.z,
+    radius: 1.4,
+    maxRadius: SURGE_RADIUS,
+    life: 0.72,
+    maxLife: 0.72,
+  });
+
+  // Push EVERY enemy, wild animal, and NPC within 28m radially outward with ZERO DAMAGE & ZERO RETALIATION!
+  let pushedCount = 0;
+  let popupsShown = 0;
+  const pushActor = (actor, mult = 1.0) => {
+    if (!actor) return;
+    const dx = actor.wx - player.x, dz = actor.wz - player.z;
+    const d = Math.hypot(dx, dz);
+    if (d > SURGE_RADIUS) return;
+    const nx = d > 0.05 ? dx / d : -Math.sin(player.yaw);
+    const nz = d > 0.05 ? dz / d : -Math.cos(player.yaw);
+    const falloff = 1.0 - (d / SURGE_RADIUS) * 0.45;
+    const force = (34.0 * falloff) * mult;
+    actor.kbVx = (actor.kbVx || 0) + nx * force;
+    actor.kbVz = (actor.kbVz || 0) + nz * force;
+    pushedCount += 1;
+    if (popupsShown < 6) {
+      popupsShown += 1;
+      spawnWorldPopup(actor.wx, actor.wy + (actor.height || 2.2) + 0.5, actor.wz, "⚡ SURGE!", false);
+    }
+  };
+
+  for (const e of combat.entities) {
+    if (e.state === "dead" || e.missionId === "tut_boar") continue;
+    pushActor(e, e.isBoss ? 0.72 : 1.05);
+  }
+  for (const npc of NPC_WORLD) {
+    if (state.deadNpcs.includes(npc.id) || npc.knockedOutTimer > 0 || npc.isThroneKing) continue;
+    if (npc.id === "hal" && state.tutorialStep < 4) continue;
+    pushActor(npc, 0.92);
+  }
+  for (const bg of BACKGROUND_NPCS) {
+    if (bg.dead) continue;
+    pushActor(bg, 0.92);
+  }
+  // Deflect any incoming enemy arrows within 28m!
+  combat.enemyArrows = combat.enemyArrows.filter((ea) => Math.hypot(ea.x - player.x, ea.z - player.z) > SURGE_RADIUS);
+
+  toast(pushedCount > 0
+    ? `⚡ POWER SURGE! Blasted ${pushedCount} nearby target${pushedCount > 1 ? "s" : ""} back (0 damage • 30s recharge)`
+    : "⚡ POWER SURGE! 360° shockwave unleashed (0 damage • 30s recharge)");
+}
+if (surgePill) surgePill.addEventListener("click", activatePowerSurge);
+
+function triggerArrowExplosion(ex, ey, ez, directTarget = null) {
+  SoundFX.explosion();
+  const BLAST_RADIUS = 11.5;
+  combat.explosions.push({
+    x: ex, y: ey, z: ez,
+    life: 0.68, maxLife: 0.68,
+    maxRadius: 6.4,
+    seed: Math.random() * 100,
+  });
+  const distPlayer = Math.hypot(ex - player.x, ez - player.z);
+  if (distPlayer < 32) {
+    player.camShake = Math.max(player.camShake, 0.36 * (1 - distPlayer / 36));
+  }
+
+  // Shatter any hanging tree targets caught in the blast!
+  for (const t of combat.treeTargets) {
+    if (t.hit) continue;
+    if (Math.hypot(t.wx - ex, t.wy - ey, t.wz - ez) <= 5.2) {
+      t.hit = true;
+      state.stats.shotsHit += 1;
+      spawnWorldPopup(t.wx, t.wy + 0.8, t.wz, "💥 BLAST!", true);
+      const left = combat.treeTargets.filter((x) => x.missionId === t.missionId && !x.hit).length;
+      if (left === 0) {
+        if (state.dynamicMission?.id === t.missionId) startFieldPayoffRunner(state.dynamicMission, true);
+        else markMissionObjectiveReady(t.missionId);
+      }
+    }
+  }
+
+  // Major AoE blast damage to hostile combat entities & wild animals (NEVER hurts friendly villagers, protectees, escorts, or sabotage guards!)
+  for (const e of combat.entities) {
+    if (e.state === "dead" || e.isSabotageGuard) continue;
+    const d = Math.hypot(e.wx - ex, (e.wy + (e.height || 1.8) * 0.5) - ey, e.wz - ez);
+    if (d <= BLAST_RADIUS) {
+      const falloff = 1.0 - (d / BLAST_RADIUS) * 0.42;
+      const blastDmg = Math.round((e === directTarget ? 95 : 105) * falloff);
+      applyDamageToEntity(e, blastDmg, e === directTarget, false);
+      // Add fiery blast knockback!
+      const dx = e.wx - ex, dz = e.wz - ez;
+      const hd = Math.hypot(dx, dz) || 1;
+      const kb = (e.isBoss ? 7.5 : 14.5) * falloff;
+      e.kbVx = (e.kbVx || 0) + (dx / hd) * kb;
+      e.kbVz = (e.kbVz || 0) + (dz / hd) * kb;
+    }
+  }
+}
+
 let animalSwipeFlip = false;
 let animalOverlayTimer = null;
 function triggerAnimalHitOverlay(kind = "wolf") {
@@ -6591,50 +6775,64 @@ function firePlayerArrow() {
   const fx = -Math.sin(player.yaw) * Math.cos(player.pitch);
   const fy = Math.sin(player.pitch);
   const fz = -Math.cos(player.yaw) * Math.cos(player.pitch);
-
-  // Spread tightens smoothly as you draw further back
-  const spreadRad = ((bowStats.spreadDeg * (1.45 - 0.82 * drawPower)) * Math.PI) / 180;
-  const randYaw = (Math.random() - 0.5) * 2 * spreadRad + combat.bow.swayX * 0.008;
-  const randPitch = (Math.random() - 0.5) * 2 * spreadRad + combat.bow.swayY * 0.008;
-
-  const sy = Math.sin(player.yaw + randYaw), cy = Math.cos(player.yaw + randYaw);
-  const sp = Math.sin(player.pitch + randPitch), cp = Math.cos(player.pitch + randPitch);
-  const dx = -sy * cp, dy = sp, dz = -cy * cp;
+  // Camera-right vector for tightly paired Double Arrows
+  const rx = Math.cos(player.yaw);
+  const rz = -Math.sin(player.yaw);
 
   const speed = bowStats.speed * drawPower;
   const dmg = Math.max(3, Math.round(bowStats.damage * drawPower));
 
-  // Spawn slightly forward along aim ray so shots track cleanly onto crosshair
   const isTutActive = state.tutorialStep === 2 || state.tutorialStep === 3;
+  const useDouble = Boolean(bowStats.doubleArrows && !isTutActive);
+  const isExplosive = Boolean(bowStats.explosiveArrows && !isTutActive);
+  // Pinpoint aim (0 random spread/sway — player only leads & adjusts trajectory gravity arc based on speed!)
+  const shotPairs = useDouble
+    ? [{ lat: -0.14, yawOff: -0.0042 }, { lat: 0.14, yawOff: 0.0042 }]
+    : [{ lat: 0, yawOff: 0 }];
+
+  const getDir = (yawOff) => {
+    const sy = Math.sin(player.yaw + yawOff), cy = Math.cos(player.yaw + yawOff);
+    const sp = Math.sin(player.pitch), cp = Math.cos(player.pitch);
+    return [-sy * cp, sp, -cy * cp];
+  };
+
   if (demonSession) {
     if (demonSession.disintegrating || demonSession.finished) return;
-    demonSession.arrows.push({
-      x: camX + fx * 1.45,
-      y: camY + fy * 1.45 - 0.14,
-      z: camZ + fz * 1.45,
-      vx: dx * speed,
-      vy: dy * speed,
-      vz: dz * speed,
-      gravity: bowStats.gravity,
-      damage: dmg,
-      age: 0,
-    });
+    for (const sp of shotPairs) {
+      const [dx, dy, dz] = getDir(sp.yawOff);
+      demonSession.arrows.push({
+        x: camX + fx * 1.45 + rx * sp.lat,
+        y: camY + fy * 1.45 - 0.14,
+        z: camZ + fz * 1.45 + rz * sp.lat,
+        vx: dx * speed,
+        vy: dy * speed,
+        vz: dz * speed,
+        gravity: bowStats.gravity,
+        damage: dmg,
+        explosive: isExplosive,
+        age: 0,
+      });
+    }
     state.stats.shotsFired += 1;
     SoundFX.bowShoot(drawPower, bowStats.bowTier === 4);
     return;
   }
 
   if (conduitSession) {
-    conduitSession.arrows.push({
-      x: camX + fx * 0.9,
-      y: camY + fy * 0.9 - 0.08,
-      z: camZ + fz * 0.9,
-      vx: dx * speed,
-      vy: dy * speed,
-      vz: dz * speed,
-      gravity: bowStats.gravity,
-      age: 0,
-    });
+    for (const sp of shotPairs) {
+      const [dx, dy, dz] = getDir(sp.yawOff);
+      conduitSession.arrows.push({
+        x: camX + fx * 0.9 + rx * sp.lat,
+        y: camY + fy * 0.9 - 0.08,
+        z: camZ + fz * 0.9 + rz * sp.lat,
+        vx: dx * speed,
+        vy: dy * speed,
+        vz: dz * speed,
+        gravity: bowStats.gravity,
+        explosive: isExplosive,
+        age: 0,
+      });
+    }
     state.stats.shotsFired += 1;
     SoundFX.bowShoot(drawPower, bowStats.bowTier === 4);
     return;
@@ -6645,21 +6843,25 @@ function firePlayerArrow() {
     activeDuel.turn = "player_flight";
   }
 
-  combat.arrows.push({
-    x: camX + fx * 0.9,
-    y: camY + fy * 0.9 - 0.08,
-    z: camZ + fz * 0.9,
-    vx: (isTutActive ? fx : dx) * speed,
-    vy: (isTutActive ? fy : dy) * speed,
-    vz: (isTutActive ? fz : dz) * speed,
-    gravity: isTutActive ? Math.min(bowStats.gravity, 9.5) : bowStats.gravity,
-    damage: isTutActive ? 99 : dmg, // One-shot kill on the initial tutorial boar!
-    critMult: bowStats.critMult,
-    legendary: bowStats.bowTier === 4,
-    life: 6.0,
-    isTutShot: isTutActive,
-    duelMissionId: activeDuel ? activeDuel.missionId : null,
-  });
+  for (const sp of shotPairs) {
+    const [dx, dy, dz] = getDir(sp.yawOff);
+    combat.arrows.push({
+      x: camX + fx * 0.9 + rx * sp.lat,
+      y: camY + fy * 0.9 - 0.08,
+      z: camZ + fz * 0.9 + rz * sp.lat,
+      vx: (isTutActive ? fx : dx) * speed,
+      vy: (isTutActive ? fy : dy) * speed,
+      vz: (isTutActive ? fz : dz) * speed,
+      gravity: isTutActive ? Math.min(bowStats.gravity, 9.5) : bowStats.gravity,
+      damage: isTutActive ? 99 : dmg, // One-shot kill on the initial tutorial boar!
+      critMult: bowStats.critMult,
+      legendary: bowStats.bowTier === 4,
+      explosive: isExplosive,
+      life: 6.0,
+      isTutShot: isTutActive,
+      duelMissionId: activeDuel ? activeDuel.missionId : null,
+    });
+  }
 
   state.stats.shotsFired += 1;
   SoundFX.bowShoot(drawPower, bowStats.bowTier === 4);
@@ -7571,21 +7773,27 @@ function renderTitleSlots() {
           <button class="start-btn start-slot-btn" style="padding:8px 16px;font-size:13px;">Start New Game &#9656;</button>
         </div>
       `;
-      card.querySelector(".start-slot-btn").addEventListener("click", () => startNewSlot(slot));
+      card.querySelector(".start-slot-btn").addEventListener("click", () => {
+        if (keys["t"] && keys["e"]) startTestModeSession(slot, null);
+        else startNewSlot(slot);
+      });
     } else {
       const doneCount = (data.completedMissions || []).length;
       const alignInfo = getAlignmentInfo(data.alignment || 0);
       card.innerHTML = `
         <div>
           <div class="slot-title">Save Slot ${slot} &mdash; ${doneCount} Missions &bull; ${alignInfo.label}</div>
-          <div class="slot-sub">🪙 ${data.player?.coins || 0} Coin &bull; ${(data.upgrades || []).length}/15 Upgrades &bull; HP ${data.player?.hp || 100}/100</div>
+          <div class="slot-sub">🪙 ${data.player?.coins || 0} Coin &bull; ${(data.upgrades || []).length}/${UPGRADES.upgrades.length} Upgrades &bull; HP ${data.player?.hp || 100}/100</div>
         </div>
         <div class="slot-actions">
           <button class="hud-btn cont-slot-btn">Continue &#9656;</button>
           <button class="hud-btn erase-slot-btn">Erase</button>
         </div>
       `;
-      card.querySelector(".cont-slot-btn").addEventListener("click", () => continueSavedSlot(slot, data));
+      card.querySelector(".cont-slot-btn").addEventListener("click", () => {
+        if (keys["t"] && keys["e"]) startTestModeSession(slot, data);
+        else continueSavedSlot(slot, data);
+      });
       card.querySelector(".erase-slot-btn").addEventListener("click", () => {
         if (confirm(`Erase Save Slot ${slot}?`)) { eraseSlot(slot); renderTitleSlots(); }
       });
@@ -7615,6 +7823,9 @@ function resetWorldForState() {
   combat.birdCouriers = [];
   combat.villageSieges = [];
   combat.finaleShowdown = null;
+  combat.surge.cooldownTimer = 0;
+  combat.explosions = [];
+  combat.surgeRings = [];
   SoundFX.stopWolfAttack();
   for (const ch of LOST_CHILDREN) {
     ch.wx = ch.homeX; ch.wz = ch.homeZ; ch.wy = getHeight(ch.wx, ch.wz);
@@ -7644,8 +7855,15 @@ function resetWorldForState() {
   suppressWildAnimalsNearActiveHunts();
 }
 
+function syncTestModeUI() {
+  if (testHudBtn) testHudBtn.classList.toggle("hidden", !isTestBenchMode);
+  if (pauseTestTabBtn) pauseTestTabBtn.classList.toggle("hidden", !isTestBenchMode);
+}
+if (testHudBtn) testHudBtn.addEventListener("click", () => openPauseMenu("test"));
+
 function startNewSlot(slot) {
   isTestBenchMode = false;
+  syncTestModeUI();
   state = createDefaultState(slot);
   player.x = tutStartX;
   player.z = tutStartZ;
@@ -7662,8 +7880,45 @@ function startNewSlot(slot) {
   runBoarHuntTutorial();
 }
 
+function startTestModeSession(slot, existingData = null) {
+  isTestBenchMode = true;
+  keys["t"] = false;
+  keys["e"] = false;
+  syncTestModeUI();
+  if (existingData) {
+    state = migrateSave(existingData, slot);
+    state.tutorialStep = Math.max(5, state.tutorialStep || 5);
+    player.x = typeof state.player.x === "number" && Math.abs(state.player.x) > 1 ? state.player.x : ARCHERY_SHOPS[0].wx - 8;
+    player.z = typeof state.player.z === "number" && Math.abs(state.player.z) > 1 ? state.player.z : ARCHERY_SHOPS[0].wz + 8;
+    player.yaw = state.player.yaw || 0.35;
+  } else {
+    state = createDefaultState(slot);
+    state.tutorialStep = 5;
+    state.player.coins = 500;
+    state.player.shield = 50;
+    state.player.tonics = 5;
+    state.player.meat = 5;
+    const shop = ARCHERY_SHOPS[0];
+    player.x = shop.wx - 8;
+    player.z = shop.wz + 8;
+    player.yaw = Math.atan2(-(shop.wx - player.x), -(shop.wz - player.z));
+  }
+  player.y = getSurfaceHeight(player.x, player.z) + 2.4;
+  player.pitch = 0.0;
+  player.isNight = false;
+  player.dayLight = 1.0;
+  player.cycleSec = 120;
+  resetWorldForState();
+  startOverlay.classList.add("hidden");
+  hudEl.classList.remove("hidden");
+  SoundFX.chime(740, 0.25);
+  toast("🛠 TEST MODE ACTIVE (Save slots protected) — Test all missions, weapons & add +5,000 Coin!");
+  openPauseMenu("test");
+}
+
 function continueSavedSlot(slot, data) {
   isTestBenchMode = false;
+  syncTestModeUI();
   state = migrateSave(data, slot);
   // If the player saved right after Hal's meat sale / mid-title-cutscene, promote to open-world step 5 cleanly
   if (state.tutorialStep === 4 && state.completedMissions.includes("tut_boar")) {
@@ -7689,20 +7944,26 @@ function continueSavedSlot(slot, data) {
 renderTitleSlots();
 titleSettingsBtn.addEventListener("click", () => openPauseMenu("settings"));
 
-function buildTestBench() {
-  testBenchGrid.innerHTML = "";
+function buildTestBench(targetEl = testBenchGrid, closeModalOnRun = true) {
+  if (!targetEl) return;
+  targetEl.innerHTML = "";
   const addCard = (title, sub, fn) => {
     const btn = document.createElement("button");
     btn.className = "test-item";
     btn.innerHTML = `<div class="test-item-title">${title}</div><div class="test-item-sub">${sub}</div>`;
     btn.addEventListener("click", () => {
       isTestBenchMode = true;
-      testBenchModal.classList.add("hidden");
+      syncTestModeUI();
+      if (closeModalOnRun) testBenchModal.classList.add("hidden");
+      if (pauseOpen) {
+        pauseOpen = false;
+        pauseOverlay.classList.add("hidden");
+      }
       startOverlay.classList.add("hidden");
       hudEl.classList.remove("hidden");
       fn();
     });
-    testBenchGrid.appendChild(btn);
+    targetEl.appendChild(btn);
   };
 
   addCard("1. Opening Boar Hunt Tutorial", "Deep Woods + 180° Look-Around Boar Hunt + Tanner Hal", () => {
@@ -7727,7 +7988,7 @@ function buildTestBench() {
   addCard("3. Protect Merchant Eli Ambush Test", "Recurve Bow + Slow-Mo I — Stop robbers attacking Eli!", () => {
     state = createDefaultState(1);
     state.tutorialStep = 5;
-    state.upgrades = ["bow_ash", "bow_recurve", "flight_goose", "flight_bodkin", "acc_bracer", "acc_sight", "focus_breath", "pow_iron"];
+    state.upgrades = ["bow_ash", "bow_recurve", "flight_goose", "flight_bodkin", "focus_breath", "pow_iron"];
     state.player.coins = 200;
     const [wx, wz] = toWorld(-60, 46);
     player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4;
@@ -7752,7 +8013,7 @@ function buildTestBench() {
     state = createDefaultState(1);
     state.tutorialStep = 5;
     state.player.coins = 500;
-    state.upgrades = ["bow_recurve", "flight_bodkin", "acc_sight", "focus_hawkeye", "pow_steel"];
+    state.upgrades = ["bow_recurve", "flight_bodkin", "focus_hawkeye", "pow_steel"];
     const [wx, wz] = toWorld(0, 88);
     player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4;
     resetWorldForState();
@@ -7829,7 +8090,7 @@ function buildTestBench() {
     startConduitWaveDirect(20, { testMode: true, autoUpgrades: true });
   });
 
-  addCard("12. ✦ Conduit Wave 30 — Singularity Voyage BOSS", "All 15 Upgrades + Gliding Platform + 6-Part Thunderbird Boss!", () => {
+  addCard("12. ✦ Conduit Wave 30 — Singularity Voyage BOSS", "All 12 Core Upgrades + Gliding Platform + 6-Part Thunderbird Boss!", () => {
     state = createDefaultState(1);
     state.tutorialStep = 5;
     player.x = 0; player.z = 16; player.y = getHeight(0, 16) + 2.4; player.yaw = 0;
@@ -7853,7 +8114,7 @@ function buildTestBench() {
   addCard("14. 👹 Mirehollow Monolith — Floating Demon Spirit Boss!", "Click the glowing Mirehollow Monolith to fight Malvex in the Ethereal Abyss", () => {
     state = createDefaultState(1);
     state.tutorialStep = 5;
-    state.upgrades = ["bow_ash", "bow_recurve", "flight_goose", "flight_bodkin", "acc_bracer", "acc_sight", "focus_breath", "pow_iron", "pow_steel"];
+    state.upgrades = ["bow_ash", "bow_recurve", "flight_goose", "flight_bodkin", "focus_breath", "pow_iron", "pow_steel"];
     state.player.shield = 50;
     state.player.tonics = 3;
     player.x = MIRE_MONOLITH.wx - 9; player.z = MIRE_MONOLITH.wz + 9;
@@ -7878,7 +8139,7 @@ function buildTestBench() {
   addCard("16. ⚖ Wandering Ranger vs Evil Coven Betrayal", "Walk up to Hollow Pines Coven for the auto-popup betrayal counter-offer!", () => {
     state = createDefaultState(1);
     state.tutorialStep = 5;
-    state.upgrades = ["bow_ash", "bow_recurve", "flight_goose", "acc_bracer", "pow_iron"];
+    state.upgrades = ["bow_ash", "bow_recurve", "flight_goose", "pow_iron"];
     const [wx, wz] = toWorld(-22, 68);
     player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4;
     const [tx, tz] = toWorld(-38, 60);
@@ -7901,7 +8162,7 @@ function buildTestBench() {
   addCard("18. ⏳ Sniper Ambush Wait (The Long Wait)", "Sit in ambush at the rocky pass (45–160s wait) for neutral target!", () => {
     state = createDefaultState(1);
     state.tutorialStep = 5;
-    state.upgrades = ["bow_ash", "bow_recurve", "flight_bodkin", "acc_sight", "focus_breath"];
+    state.upgrades = ["bow_ash", "bow_recurve", "flight_bodkin", "focus_breath"];
     const [wx, wz] = toWorld(-24, -36);
     player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4;
     player.yaw = 0.6;
@@ -7912,7 +8173,7 @@ function buildTestBench() {
   addCard("19. ✂ The Rope-Cut Rescue (Trick Shot)", "Snipe 1 glowing rope above the bog cage to free the captive instantly!", () => {
     state = createDefaultState(1);
     state.tutorialStep = 5;
-    state.upgrades = ["bow_ash", "bow_recurve", "flight_bodkin", "acc_sight", "focus_breath"];
+    state.upgrades = ["bow_ash", "bow_recurve", "flight_bodkin", "focus_breath"];
     const [wx, wz] = toWorld(72, 22);
     player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4;
     const [tx, tz] = toWorld(82, 12);
@@ -7924,7 +8185,7 @@ function buildTestBench() {
   addCard("20. 🌙 Night-Signal Smugglers (Night Only)", "Follow blinking blue lanterns through the dark pines to the smugglers!", () => {
     state = createDefaultState(1);
     state.tutorialStep = 5;
-    state.upgrades = ["bow_ash", "flight_goose", "acc_bracer"];
+    state.upgrades = ["bow_ash", "flight_goose"];
     player.isNight = true; player.dayLight = 0.0; player.cycleSec = 700;
     const [wx, wz] = toWorld(-18, 86);
     player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4;
@@ -7937,7 +8198,7 @@ function buildTestBench() {
   addCard("21. 🔧 Silent Sabotage (Zero Bloodshed)", "Snipe wagon Wheel Spoke & Oil Lantern without hurting patrolling guards!", () => {
     state = createDefaultState(1);
     state.tutorialStep = 5;
-    state.upgrades = ["bow_ash", "bow_recurve", "flight_bodkin", "acc_sight"];
+    state.upgrades = ["bow_ash", "bow_recurve", "flight_bodkin"];
     const [wx, wz] = toWorld(-94, 14);
     player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4;
     const [tx, tz] = toWorld(-84, 18);
@@ -7949,7 +8210,7 @@ function buildTestBench() {
   addCard("22. 🦅 Intercept the Message-Hawk (Sky Target)", "Long ~500m valley flight with Recurve Bow + Bodkin Arrows!", () => {
     state = createDefaultState(1);
     state.tutorialStep = 5;
-    state.upgrades = ["bow_ash", "bow_recurve", "flight_goose", "flight_bodkin", "acc_bracer", "acc_sight", "focus_breath", "focus_hawkeye"];
+    state.upgrades = ["bow_ash", "bow_recurve", "flight_goose", "flight_bodkin", "focus_breath", "focus_hawkeye"];
     const [wx, wz] = toWorld(82, 72);
     player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4;
     const [tx, tz] = toWorld(96, 76);
@@ -7962,7 +8223,7 @@ function buildTestBench() {
   addCard("23. 🛡 Defend Frostspire Gate (3-Wave Siege)", "Fight alongside friendly-fire-immune village militia against 3 raider waves!", () => {
     state = createDefaultState(1);
     state.tutorialStep = 5;
-    state.upgrades = ["bow_ash", "bow_recurve", "flight_bodkin", "acc_sight", "pow_iron", "pow_steel", "focus_breath"];
+    state.upgrades = ["bow_ash", "bow_recurve", "flight_bodkin", "pow_iron", "pow_steel", "focus_breath"];
     state.player.shield = 50;
     const [wx, wz] = toWorld(2, -104);
     player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4;
@@ -7988,7 +8249,7 @@ function buildTestBench() {
   addCard("25. 🏜 Expanded Desert: Sun-Spire, Red-Dune & Scorpion Ridge", "Inspect smooth desert trails, Sun-Spire Pyramid, Mirage Arch & new settlements!", () => {
     state = createDefaultState(1);
     state.tutorialStep = 5;
-    state.upgrades = ["bow_ash", "bow_recurve", "flight_bodkin", "acc_sight", "focus_breath"];
+    state.upgrades = ["bow_ash", "bow_recurve", "flight_bodkin", "focus_breath"];
     const [wx, wz] = toWorld(-116, -46);
     player.x = wx; player.z = wz; player.y = getSurfaceHeight(wx, wz) + 2.4;
     const [tx, tz] = toWorld(-132, -54);
@@ -8037,6 +8298,19 @@ function buildTestBench() {
     resetWorldForState();
     toast("🏰 Walk North through the South Gatehouse into Frostspire Citadel's Courtyard and Vaulted Great Hall!");
     relockPointer();
+  });
+
+  addCard("29. ⚡ Special Powerups Showcase (6,500 Coin)", "Open the ⚡ SPECIAL shop tab to buy Double Arrows ($1000), Power Surge [F] ($2000) & Explosive Arrows ($3000)!", () => {
+    state = createDefaultState(1);
+    state.tutorialStep = 5;
+    state.player.coins = 6500;
+    state.upgrades = ["bow_ash", "bow_recurve", "flight_goose", "flight_bodkin", "focus_breath", "pow_iron"];
+    const shop = ARCHERY_SHOPS[0];
+    player.x = shop.wx - 8; player.z = shop.wz + 8; player.y = getSurfaceHeight(player.x, player.z) + 2.4;
+    player.yaw = Math.atan2(-(shop.wx - player.x), -(shop.wz - player.z));
+    resetWorldForState();
+    openArcheryShop(shop);
+    toast("⚡ Click the ⚡ SPECIAL tab to buy Double Arrows, Power Surge [F], and Explosive Arrows!");
   });
 }
 openTestBenchBtn.addEventListener("click", () => { buildTestBench(); testBenchModal.classList.remove("hidden"); });
@@ -8240,15 +8514,18 @@ function renderPackTab() {
         Attack Power: <strong>${stats.damage} dmg</strong> (Crit ${stats.critMult.toFixed(1)}×)<br>
         Melee Bash: <strong>${stats.meleeDamage} dmg</strong><br>
         Arrow Speed: <strong>${stats.speed} m/s</strong> &bull; Gravity Drop: <strong>${stats.gravity.toFixed(1)}</strong><br>
-        Accuracy Spread: <strong>±${stats.spreadDeg.toFixed(2)}°</strong><br>
+        Aim Precision: <strong>Pinpoint (Arc by Speed)</strong><br>
         Draw Slow-Mo: <strong>${Math.round(stats.slowMo * 100)}% speed (${stats.drawZoom.toFixed(2)}× zoom &bull; ${stats.focusMax}s Focus Meter)</strong>
       </div>
     </div>
     <div class="contact-card met">
-      <div class="contact-name">⚡ Special Path Unlocks</div>
+      <div class="contact-name">⚡ Special Powerups &amp; Path Unlocks</div>
       <div class="contact-bio">
+        Double Arrows: <strong>${stats.doubleArrows ? "OWNED (2× Paired Shot)" : "Available at Shop (1000 Coin)"}</strong><br>
+        Power Surge [${formatKey(settings.keys.surge)}]: <strong>${stats.hasPowerSurge ? "OWNED (360° Knockback • 30s)" : "Available at Shop (2000 Coin)"}</strong><br>
+        Explosive Arrows: <strong>${stats.explosiveArrows ? "OWNED (Fiery Blast AoE)" : "Available at Shop (3000 Coin)"}</strong><br>
         Sunfeather Greatbow ★ (Good Path): <strong>${state.hasSunfeatherBow ? "UNLOCKED" : "Locked"}</strong><br>
-        Shadow Cloak [Q] (Evil Path): <strong>${state.hasCloak ? "UNLOCKED (10s unseen)" : "Locked"}</strong><br>
+        Shadow Cloak [${formatKey(settings.keys.cloak)}] (Evil Path): <strong>${state.hasCloak ? "UNLOCKED (10s unseen)" : "Locked"}</strong><br>
         Upgrades Owned: <strong>${state.upgrades.length} / ${UPGRADES.upgrades.length}</strong>
       </div>
     </div>
@@ -8267,7 +8544,7 @@ const KEY_LABELS = [
   ["bow", "Bow (Hold Draw & Release)"], ["melee", "Melee Bow Swing"],
   ["forward", "Move Forward"], ["back", "Move Backward"], ["left", "Strafe Left"], ["right", "Strafe Right"],
   ["jog", "Sprint"], ["jump", "Jump"], ["interact", "Interact / Shop / Campfire"], ["heal", "Heal (Meat / Tonic)"],
-  ["cloak", "Shadow Cloak (Evil)"], ["cancel", "Cancel Bow Draw"], ["zoom", "Telescope Zoom"],
+  ["cloak", "Shadow Cloak (Evil)"], ["surge", "Power Surge Shockwave"], ["cancel", "Cancel Bow Draw"], ["zoom", "Telescope Zoom"],
   ["lantern", "Toggle Lantern"], ["time", "Toggle Day / Night"], ["menu", "Pause / Map / Missions"],
 ];
 let listeningAction = null;
@@ -8364,9 +8641,354 @@ function closePauseMenu() {
   if (!startOverlay.classList.contains("hidden")) renderTitleSlots();
   else relockPointer();
 }
+let testMissionFilter = "all";
+
+function launchTestMission(m) {
+  if (!m) return;
+  closePauseMenu();
+  if (conduitSession) exitConduitToOverworld();
+  if (demonSession) exitDemonBossToOverworld();
+
+  if (m.id === "tut_boar") {
+    state.tutorialStep = 0;
+    state.completedMissions = state.completedMissions.filter((id) => id !== "tut_boar");
+    state.activeMissions = state.activeMissions.filter((id) => id !== "tut_boar");
+    state.readyMissions = state.readyMissions.filter((id) => id !== "tut_boar");
+    player.x = tutStartX; player.z = tutStartZ;
+    player.y = getSurfaceHeight(player.x, player.z) + 2.4;
+    player.yaw = TUT_START_YAW; player.pitch = -0.02;
+    resetWorldForState();
+    runBoarHuntTutorial();
+    return;
+  }
+
+  // Ensure mission isn't blocked by prior completion, missing upgrades, or path locks
+  state.tutorialStep = 5;
+  state.endingReached = null;
+  state.completedMissions = state.completedMissions.filter((id) => id !== m.id);
+  state.activeMissions = state.activeMissions.filter((id) => id !== m.id);
+  state.readyMissions = state.readyMissions.filter((id) => id !== m.id);
+  state.failedMissions = (state.failedMissions || []).filter((id) => id !== m.id);
+  clearMissionSpawns(m.id);
+
+  if (m.act4Path === "good") {
+    state.chosenPath = "good";
+    state.hasSunfeatherBow = true;
+    state.alignment = Math.max(state.alignment, 65);
+  } else if (m.act4Path === "evil") {
+    state.chosenPath = "evil";
+    state.hasCloak = true;
+    state.alignment = Math.min(state.alignment, -72);
+  }
+  if (m.isGrandFinale) {
+    if (!state.conduit) state.conduit = { highestWaveCleared: 30, bestScores: {}, totalCoinsEarned: 0 };
+    state.conduit.highestWaveCleared = 30;
+  }
+  if (Array.isArray(m.requiredUpgrades)) {
+    for (const reqId of m.requiredUpgrades) {
+      if (!state.upgrades.includes(reqId)) state.upgrades.push(reqId);
+    }
+  }
+  if (m.type === "night_signal") {
+    player.isNight = true; player.dayLight = 0.0; player.cycleSec = 700;
+  }
+
+  // Compute smart starting vantage position near the mission's action point
+  let focusX = 0, focusZ = 0, spawnX = player.x, spawnZ = player.z;
+  const giver = NPC_WORLD.find((n) => n.id === m.giver);
+
+  if (m.type === "boss_finale") {
+    const [cx, cz] = toWorld(0, 21);
+    spawnX = cx; spawnZ = cz;
+    focusX = 0; focusZ = 0;
+  } else if (m.type === "escort" && giver) {
+    spawnX = giver.wx + 5; spawnZ = giver.wz + 5;
+    focusX = giver.wx; focusZ = giver.wz;
+  } else if (m.type === "duel_shoot" && giver) {
+    spawnX = giver.homeX + 3; spawnZ = giver.homeZ + 3;
+    focusX = giver.homeX; focusZ = giver.homeZ;
+  } else if (m.type === "shrines") {
+    const sr = VILLAGE_SHRINES[0];
+    spawnX = sr.wx - 8; spawnZ = sr.wz + 8;
+    focusX = sr.wx; focusZ = sr.wz;
+  } else if (m.type === "investigate" && Array.isArray(m.leads) && m.leads[0]) {
+    const [lx, lz] = toWorld(m.leads[0].dx, m.leads[0].dz);
+    spawnX = lx - 8; spawnZ = lz + 8;
+    focusX = lx; focusZ = lz;
+  } else if ((m.type === "tail" || m.type === "bird_courier") && m.startDx !== undefined) {
+    const [sx, sz] = toWorld(m.startDx, m.startDz);
+    spawnX = sx - 14; spawnZ = sz + 14;
+    focusX = sx; focusZ = sz;
+  } else if (m.targetDx !== undefined && m.targetDz !== undefined) {
+    const [tx, tz] = toWorld(m.targetDx, m.targetDz);
+    const offset = m.type === "ambush_wait" ? 8 : (m.type === "deliver" || m.type === "find") ? 14 : 32;
+    spawnX = Math.max(-HALF + 26, Math.min(HALF - 26, tx - offset * 0.72));
+    spawnZ = Math.max(-HALF + 26, Math.min(HALF - 26, tz + offset * 0.72));
+    focusX = tx; focusZ = tz;
+  } else if (giver) {
+    spawnX = giver.wx + 5; spawnZ = giver.wz + 5;
+    focusX = giver.wx; focusZ = giver.wz;
+  }
+
+  player.x = spawnX;
+  player.z = spawnZ;
+  player.y = getSurfaceHeight(spawnX, spawnZ) + 2.4;
+  player.vy = 0;
+  player.onGround = true;
+  player.yaw = Math.atan2(-(focusX - spawnX), -(focusZ - spawnZ));
+  player.pitch = m.type === "bird_courier" || m.type === "tree_shoot" ? 0.14 : 0.0;
+
+  acceptMission(m);
+}
+
+function renderTestSuiteTab() {
+  if (!testSuiteContainer || !isTestBenchMode) return;
+  const stats = computeBowStats(state, UPGRADES);
+  const ownedSet = new Set(state.upgrades || []);
+  const wavesDone = state.conduit?.highestWaveCleared || 0;
+
+  testSuiteContainer.innerHTML = "";
+
+  // 1) Top Hero Bar: Live Coin & Quick Actions (+5,000 Coin!)
+  const hero = document.createElement("div");
+  hero.className = "ts-hero-bar";
+  hero.innerHTML = `
+    <div>
+      <div class="ts-hero-title">🛠 SPARROW DEVELOPER TEST SUITE (T + E MODE &bull; SAVES PROTECTED)</div>
+      <div class="ts-hero-sub">
+        🪙 <strong>${state.player.coins.toLocaleString()} Coin</strong> &bull;
+        🏹 <strong>${stats.bowName}</strong> (${stats.damage} dmg, ${stats.speed} m/s) &bull;
+        ⚡ Conduit: <strong>${wavesDone}/30</strong>
+      </div>
+    </div>
+    <div class="ts-quick-actions">
+      <button id="tsAdd5kBtn" class="ts-coin-btn">+🪙 5,000 Coin</button>
+      <button id="tsFullHealBtn" class="hud-btn">❤ Full HP + 50 Shield</button>
+      <button id="tsUnlockWavesBtn" class="hud-btn">⚡ Unlock 30 Waves</button>
+      <button id="tsCalmTownsBtn" class="hud-btn">🕊 Calm Villages</button>
+      <button id="tsOpenShopBtn" class="hud-btn">🏹 Open Shop</button>
+      <button id="tsCrossroadsBtn" class="hud-btn">⚖ Crossroads</button>
+      <button id="tsWavesTabBtn" class="hud-btn">⚡ Test Waves 1–30</button>
+    </div>
+  `;
+  testSuiteContainer.appendChild(hero);
+
+  hero.querySelector("#tsAdd5kBtn").addEventListener("click", () => {
+    state.player.coins += 5000;
+    state.stats.coinsEarned += 5000;
+    SoundFX.chime(840, 0.25);
+    toast(`+🪙 5,000 Coin added! Purse: ${state.player.coins.toLocaleString()} Coin`);
+    renderTestSuiteTab();
+  });
+  hero.querySelector("#tsFullHealBtn").addEventListener("click", () => {
+    state.player.hp = state.player.maxHp;
+    state.player.shield = state.player.maxShield || 50;
+    state.player.tonics = Math.max(state.player.tonics, 5);
+    state.player.meat = Math.max(state.player.meat, 5);
+    SoundFX.shrineBless();
+    toast("❤ Restored Full HP + 50 Shield + 5 Tonics & 5 Meat!");
+    renderTestSuiteTab();
+  });
+  hero.querySelector("#tsUnlockWavesBtn").addEventListener("click", () => {
+    if (!state.conduit) state.conduit = { highestWaveCleared: 30, bestScores: {}, totalCoinsEarned: 0 };
+    state.conduit.highestWaveCleared = 30;
+    SoundFX.killChord();
+    toast("⚡ All 30 Conduit Waves unlocked!");
+    renderTestSuiteTab();
+  });
+  hero.querySelector("#tsCalmTownsBtn").addEventListener("click", () => {
+    hostileVillages.clear();
+    state.villageHeat = {};
+    state.villageOffenses = {};
+    for (const n of NPC_WORLD) { n.provoked = false; n.crimeCounted = false; n.hp = n.maxHp; }
+    for (const bg of BACKGROUND_NPCS) { bg.provoked = false; bg.crimeCounted = false; bg.hp = bg.maxHp; bg.dead = false; }
+    SoundFX.chime(600, 0.2);
+    toast("🕊 All villages calmed & hostility reset!");
+  });
+  hero.querySelector("#tsOpenShopBtn").addEventListener("click", () => {
+    closePauseMenu();
+    openArcheryShop(ARCHERY_SHOPS[0]);
+  });
+  hero.querySelector("#tsCrossroadsBtn").addEventListener("click", () => {
+    closePauseMenu();
+    openCrossroadsModal();
+  });
+  hero.querySelector("#tsWavesTabBtn").addEventListener("click", () => switchPauseTab("waves"));
+
+  // 2) Weapons, Upgrades & Special Powers Lab
+  const gearSec = document.createElement("div");
+  gearSec.className = "ts-section";
+  gearSec.innerHTML = `
+    <div class="ts-sec-head">
+      <span class="ts-sec-title">🏹 TEST ALL WEAPONS, UPGRADES &amp; SPECIAL POWERS</span>
+      <div class="ts-quick-actions">
+        <button id="tsEquipAllBtn" class="hud-btn" style="border-color:#ffe27a;color:#ffe89c;">★ Equip ALL Weapons &amp; Powers</button>
+        <button id="tsResetGearBtn" class="hud-btn">↺ Reset to Starter Bow</button>
+      </div>
+    </div>
+    <div id="tsBowFramesRow" class="ts-chip-row"><div class="ts-chip-lbl">BOW FRAMES (CLICK TO EQUIP)</div></div>
+    <div id="tsSpecialRow" class="ts-chip-row"><div class="ts-chip-lbl">SPECIAL POWERUPS &amp; PATH ABILITIES (CLICK TO TOGGLE)</div></div>
+    <div id="tsCoreUpRow" class="ts-chip-row"><div class="ts-chip-lbl">ARROW FLIGHT, FOCUS SLOW-MO &amp; ATTACK POWER (CLICK TO TOGGLE)</div></div>
+  `;
+  testSuiteContainer.appendChild(gearSec);
+
+  gearSec.querySelector("#tsEquipAllBtn").addEventListener("click", () => {
+    state.upgrades = UPGRADES.upgrades.map((u) => u.id);
+    state.hasSunfeatherBow = true;
+    state.hasCloak = true;
+    SoundFX.killChord();
+    toast("★ Equipped EVERY bow, upgrade, Sunfeather Greatbow, Shadow Cloak [Q] & all 3 Special Powerups!");
+    renderTestSuiteTab();
+  });
+  gearSec.querySelector("#tsResetGearBtn").addEventListener("click", () => {
+    state.upgrades = [];
+    state.hasSunfeatherBow = false;
+    state.hasCloak = false;
+    SoundFX.tick(340);
+    toast("↺ Reset to Homemade Willow Bow (Starter Gear).");
+    renderTestSuiteTab();
+  });
+
+  const bowRow = gearSec.querySelector("#tsBowFramesRow");
+  const bowTiers = [
+    { label: "0. Homemade Willow (Starter)", tier: 0, ids: [], sun: false },
+    { label: "1. Hunter's Ash Bow", tier: 1, ids: ["bow_ash"], sun: false },
+    { label: "2. Ranger's Recurve Bow", tier: 2, ids: ["bow_ash", "bow_recurve"], sun: false },
+    { label: "3. Composite Warbow", tier: 3, ids: ["bow_ash", "bow_recurve", "bow_composite"], sun: false },
+    { label: "★ Sunfeather Greatbow (Good)", tier: 4, ids: ["bow_ash", "bow_recurve", "bow_composite"], sun: true, legend: true },
+  ];
+  for (const bt of bowTiers) {
+    const b = document.createElement("button");
+    b.className = "ts-gear-btn" + (bt.legend ? " legend" : "") + (stats.bowTier === bt.tier ? " on" : "");
+    b.textContent = (stats.bowTier === bt.tier ? "✓ " : "") + bt.label;
+    b.addEventListener("click", () => {
+      state.upgrades = state.upgrades.filter((id) => !id.startsWith("bow_"));
+      for (const id of bt.ids) state.upgrades.push(id);
+      state.hasSunfeatherBow = bt.sun;
+      SoundFX.tick(580);
+      toast(`🏹 Equipped: ${computeBowStats(state, UPGRADES).bowName}`);
+      renderTestSuiteTab();
+    });
+    bowRow.appendChild(b);
+  }
+
+  const spRow = gearSec.querySelector("#tsSpecialRow");
+  const toggleUpgrade = (id, label) => {
+    if (state.upgrades.includes(id)) {
+      state.upgrades = state.upgrades.filter((x) => x !== id);
+      toast(`Removed: ${label}`);
+    } else {
+      state.upgrades.push(id);
+      SoundFX.chime(660, 0.16);
+      toast(`Equipped: ${label}`);
+    }
+    renderTestSuiteTab();
+  };
+  for (const u of UPGRADES.upgrades.filter((x) => x.category === "special")) {
+    const isOn = ownedSet.has(u.id);
+    const b = document.createElement("button");
+    b.className = "ts-gear-btn special" + (isOn ? " on" : "");
+    b.textContent = `${isOn ? "✓ " : ""}⚡ ${u.name} (${u.price}c)`;
+    b.addEventListener("click", () => toggleUpgrade(u.id, u.name));
+    spRow.appendChild(b);
+  }
+  const cloakBtn = document.createElement("button");
+  cloakBtn.className = "ts-gear-btn special" + (state.hasCloak ? " on" : "");
+  cloakBtn.textContent = `${state.hasCloak ? "✓ " : ""}👁 Shadow Cloak [Q] (Evil)`;
+  cloakBtn.addEventListener("click", () => {
+    state.hasCloak = !state.hasCloak;
+    SoundFX.cloak();
+    toast(state.hasCloak ? "👁 Shadow Cloak [Q] enabled!" : "Shadow Cloak disabled.");
+    renderTestSuiteTab();
+  });
+  spRow.appendChild(cloakBtn);
+
+  const coreRow = gearSec.querySelector("#tsCoreUpRow");
+  for (const u of UPGRADES.upgrades.filter((x) => x.category !== "bow" && x.category !== "special")) {
+    const isOn = ownedSet.has(u.id);
+    const b = document.createElement("button");
+    b.className = "ts-gear-btn" + (isOn ? " on" : "");
+    b.textContent = `${isOn ? "✓ " : ""}${u.name}`;
+    b.addEventListener("click", () => toggleUpgrade(u.id, u.name));
+    coreRow.appendChild(b);
+  }
+
+  // 3) Test ALL Missions (All 39 Handcrafted Missions with Filter & 1-Click Warp + Launch!)
+  const missSec = document.createElement("div");
+  missSec.className = "ts-section";
+  const filters = [
+    ["all", `All (${MISSIONS.length})`],
+    ["good", "Good"],
+    ["neutral", "Neutral"],
+    ["evil", "Evil"],
+    ["act4", "Act IV Finales"],
+    ["specialty", "Specialty / Tricks"],
+  ];
+  const specTypes = new Set(["duel_shoot", "coven_choice", "investigate", "ambush_wait", "rope_cut", "night_signal", "sabotage", "bird_courier", "village_siege", "shrines", "tail", "scout", "escort", "tree_shoot"]);
+  const filtered = MISSIONS.filter((m) => {
+    if (testMissionFilter === "all") return true;
+    if (testMissionFilter === "good") return m.alignment === "good" && !m.act4Path;
+    if (testMissionFilter === "neutral") return m.alignment === "neutral" && !m.act4Path;
+    if (testMissionFilter === "evil") return m.alignment === "evil" && !m.act4Path;
+    if (testMissionFilter === "act4") return Boolean(m.act4Path);
+    if (testMissionFilter === "specialty") return specTypes.has(m.type);
+    return true;
+  });
+
+  missSec.innerHTML = `
+    <div class="ts-sec-head">
+      <span class="ts-sec-title">📜 TEST ALL MISSIONS (${filtered.length} SHOWN) — 1-CLICK WARP &amp; LAUNCH</span>
+      <div id="tsFilterBar" class="ts-filter-bar"></div>
+    </div>
+    <div id="tsMissionGrid" class="ts-mission-grid"></div>
+  `;
+  testSuiteContainer.appendChild(missSec);
+
+  const fBar = missSec.querySelector("#tsFilterBar");
+  for (const [fKey, fLbl] of filters) {
+    const fb = document.createElement("button");
+    fb.className = "ts-filter-btn" + (testMissionFilter === fKey ? " active" : "");
+    fb.textContent = fLbl;
+    fb.addEventListener("click", () => { testMissionFilter = fKey; renderTestSuiteTab(); });
+    fBar.appendChild(fb);
+  }
+  const mGrid = missSec.querySelector("#tsMissionGrid");
+  for (const m of filtered) {
+    const card = document.createElement("div");
+    card.className = "ts-mission-card";
+    card.innerHTML = `
+      <div class="ts-m-info">
+        <div class="ts-m-title"><span class="mission-tag ${m.alignment}">${m.act4Path ? `ACT IV ${m.act4Path.toUpperCase()}` : m.alignment.toUpperCase()}</span>${m.title}</div>
+        <div class="ts-m-meta">${m.village} &bull; ${m.type} &bull; 🪙 ${m.reward}c</div>
+      </div>
+      <button class="ts-go-btn">▶ Warp &amp; Start</button>
+    `;
+    card.querySelector(".ts-go-btn").addEventListener("click", () => launchTestMission(m));
+    mGrid.appendChild(card);
+  }
+
+  // 4) All 29 Curated Test Bench Scenarios (Waves, Bosses, Cutscenes, Interior, Gambling, etc.)
+  const scenSec = document.createElement("div");
+  scenSec.className = "ts-section";
+  scenSec.innerHTML = `
+    <div class="ts-sec-head">
+      <span class="ts-sec-title">🧪 CURATED WORLD, BOSS, CUTSCENE &amp; CONDUIT SCENARIOS (29 PRESETS)</span>
+    </div>
+    <div id="tsScenarioGrid" class="ts-scenario-grid"></div>
+  `;
+  testSuiteContainer.appendChild(scenSec);
+  buildTestBench(scenSec.querySelector("#tsScenarioGrid"), false);
+}
+
 function renderWavesTab() {
   if (!wavesTestGrid) return;
   const highest = state.conduit?.highestWaveCleared || 0;
+  if (waveAutoEquipWrap) waveAutoEquipWrap.classList.toggle("hidden", !isTestBenchMode);
+  if (wavesToolbarNote) {
+    wavesToolbarNote.textContent = isTestBenchMode
+      ? "TEST MODE: Click any of the 30 Ethereal Range waves & 3 Moving Astral Platforms (Waves 10, 20, 30) to jump straight in!"
+      : "Visit the Great Conduit Portal at the Center Crater (0, 0) to challenge unlocked waves and shatter the Conduit Seal!";
+  }
   wavesSummaryTitle.innerHTML = `CONDUIT SEAL PROGRESS: <span style="color:#9beeff;">${highest} / 30 WAVES CLEARED</span>${highest >= 30 ? ' &bull; <span style="color:#7dffb0;">★ SEAL SHATTERED!</span>' : ""}${conduitSession ? ' &bull; <button id="exitConduitNowBtn" class="hud-btn" style="padding:3px 10px;font-size:12px;margin-left:8px;">✦ Exit Ethereal Realm to Overworld</button>' : ""}`;
   const exitBtn = document.getElementById("exitConduitNowBtn");
   if (exitBtn) {
@@ -8384,6 +9006,7 @@ function renderWavesTab() {
 
     for (const wDef of bandWaves) {
       const cleared = highest >= wDef.wave;
+      const unlocked = wDef.wave <= highest + 1;
       const missing = getMissingWaveUpgrades(state, wDef);
       const tile = document.createElement("button");
       tile.className = "wave-tile" + (wDef.isMoving ? " train" : "") + (cleared ? " cleared" : "");
@@ -8397,14 +9020,32 @@ function renderWavesTab() {
         <div class="wave-tile-req">${wDef.requiredUpgrades.length === 0 ? "Starter Bow OK" : missing.length === 0 ? "✓ Upgrades Ready" : `Needs ${wDef.requiredUpgrades.length} upgrades`}</div>
       `;
       tile.addEventListener("click", () => {
-        const autoUp = Boolean(waveAutoEquipChk?.checked);
-        closePauseMenu();
-        // Entering from overworld plays the Myma Space Portal; jumping between waves inside the realm is instant!
-        if (conduitSession) {
-          startConduitWaveDirect(wDef.wave, { testMode: true, autoUpgrades: autoUp });
-        } else {
-          enterConduitFromOverworld(wDef.wave, { testMode: true, autoUpgrades: autoUp });
+        if (isTestBenchMode) {
+          const autoUp = Boolean(waveAutoEquipChk?.checked);
+          closePauseMenu();
+          if (conduitSession) startConduitWaveDirect(wDef.wave, { testMode: true, autoUpgrades: autoUp });
+          else enterConduitFromOverworld(wDef.wave, { testMode: true, autoUpgrades: autoUp });
+          return;
         }
+        // Public mode: no teleport/auto-equip cheat — allow launching unlocked waves only when already inside the Conduit!
+        if (!conduitSession) {
+          state.waypoint = { wx: 0, wz: 0 };
+          autoSave();
+          toast("⚡ Travel to the Great Conduit Portal at Center Crater (0, 0) to enter the Ethereal Trials! (♠ Waypoint set)");
+          return;
+        }
+        if (!unlocked) {
+          SoundFX.decoyBuzz();
+          toast(`🔒 Clear Wave ${highest + 1} first to unlock Wave ${wDef.wave}!`);
+          return;
+        }
+        if (missing.length > 0) {
+          SoundFX.decoyBuzz();
+          toast(`🔒 Wave ${wDef.wave} requires ${missing.length} more Archery Shop upgrade${missing.length > 1 ? "s" : ""}!`);
+          return;
+        }
+        closePauseMenu();
+        startConduitWaveDirect(wDef.wave, { testMode: false, autoUpgrades: false });
       });
       row.appendChild(tile);
     }
@@ -8415,12 +9056,14 @@ function renderWavesTab() {
 
 function switchPauseTab(tab) {
   const onTitle = !startOverlay.classList.contains("hidden");
+  if (tab === "test" && !isTestBenchMode) tab = "map";
   pauseTabBtns.forEach((b) => {
     b.classList.toggle("active", b.dataset.tab === tab);
     if (onTitle) b.classList.toggle("hidden", b.dataset.tab !== "settings");
+    else if (b.dataset.tab === "test") b.classList.toggle("hidden", !isTestBenchMode);
     else b.classList.remove("hidden");
   });
-  for (const t of ["map", "missions", "contacts", "pack", "waves", "settings"]) {
+  for (const t of ["map", "missions", "contacts", "pack", "waves", "settings", "test"]) {
     const el = document.getElementById(`pane-${t}`);
     if (el) el.classList.toggle("hidden", t !== tab);
   }
@@ -8430,6 +9073,7 @@ function switchPauseTab(tab) {
   if (tab === "pack") renderPackTab();
   if (tab === "waves") renderWavesTab();
   if (tab === "settings") syncSettingsUI();
+  if (tab === "test") renderTestSuiteTab();
 }
 pauseTabBtns.forEach((b) => b.addEventListener("click", () => switchPauseTab(b.dataset.tab)));
 pauseCloseBtn.addEventListener("click", closePauseMenu);
@@ -8548,7 +9192,10 @@ window.addEventListener("mouseup", (e) => {
   }
 });
 
-window.addEventListener("blur", () => { lastMouseX = null; lastMouseY = null; combat.bow.drawing = false; combat.bow.charge = 0; });
+window.addEventListener("blur", () => {
+  lastMouseX = null; lastMouseY = null; combat.bow.drawing = false; combat.bow.charge = 0;
+  for (const k in keys) keys[k] = false;
+});
 document.addEventListener("mouseleave", () => { lastMouseX = null; lastMouseY = null; });
 
 window.addEventListener("mousemove", (e) => {
@@ -8660,6 +9307,7 @@ window.addEventListener("keydown", (e) => {
   if (k === settings.keys.time) toggleDayNight();
   if (k === settings.keys.heal) useHealItem();
   if (k === settings.keys.cloak) activateShadowCloak();
+  if (k === settings.keys.surge) activatePowerSurge();
   if (k === settings.keys.cancel && combat.bow.drawing) {
     combat.bow.drawing = false; combat.bow.charge = 0; SoundFX.tick(260);
   }
@@ -8852,12 +9500,49 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
   if (combat.damageFlash > 0) combat.damageFlash = Math.max(0, combat.damageFlash - rawDt * 2.4);
   if (combat.hitMarker.timer > 0) combat.hitMarker.timer = Math.max(0, combat.hitMarker.timer - rawDt);
 
-  // Cloak timers (real-time)
+  // Cloak & Power Surge timers (real-time)
   if (combat.cloak.activeTimer > 0) {
     combat.cloak.activeTimer = Math.max(0, combat.cloak.activeTimer - rawDt);
     if (combat.cloak.activeTimer === 0) toast("Shadow Cloak faded.");
   } else if (combat.cloak.cooldownTimer > 0) {
     combat.cloak.cooldownTimer = Math.max(0, combat.cloak.cooldownTimer - rawDt);
+  }
+  if (combat.surge.cooldownTimer > 0) {
+    combat.surge.cooldownTimer = Math.max(0, combat.surge.cooldownTimer - rawDt);
+  }
+
+  // Smooth knockback impulse decay for enemies, animals & NPCs pushed by Power Surge / Explosive Arrows!
+  const stepActorKnockback = (actor) => {
+    if (!actor || (!actor.kbVx && !actor.kbVz)) return;
+    if (Math.hypot(actor.kbVx || 0, actor.kbVz || 0) < 0.2) {
+      actor.kbVx = 0; actor.kbVz = 0; return;
+    }
+    let nx = actor.wx + actor.kbVx * rawDt;
+    let nz = actor.wz + actor.kbVz * rawDt;
+    if (actor.villageKey === "mirehollow") [nx, nz] = nearestPointOnMireDock(nx, nz, 1.8);
+    actor.wx = nx;
+    actor.wz = nz;
+    clampActorToMap(actor);
+    actor.wy = getSurfaceHeight(actor.wx, actor.wz);
+    const damp = Math.exp(-5.4 * rawDt);
+    actor.kbVx *= damp;
+    actor.kbVz *= damp;
+  };
+  for (const e of combat.entities) if (e.state !== "dead") stepActorKnockback(e);
+  for (const n of NPC_WORLD) if (!n.isThroneKing && !state.deadNpcs.includes(n.id) && n.knockedOutTimer <= 0) stepActorKnockback(n);
+  for (const bg of BACKGROUND_NPCS) if (!bg.dead) stepActorKnockback(bg);
+
+  // Tick 3D Explosion fireballs & Power Surge shockwave rings
+  for (let i = combat.explosions.length - 1; i >= 0; i--) {
+    combat.explosions[i].life -= rawDt;
+    if (combat.explosions[i].life <= 0) combat.explosions.splice(i, 1);
+  }
+  for (let i = combat.surgeRings.length - 1; i >= 0; i--) {
+    const sr = combat.surgeRings[i];
+    sr.life -= rawDt;
+    const p = 1 - Math.max(0, sr.life / sr.maxLife);
+    sr.radius = 1.4 + (sr.maxRadius - 1.4) * (1 - Math.pow(1 - p, 2.2));
+    if (sr.life <= 0) combat.surgeRings.splice(i, 1);
   }
 
   // Bow Charge, Sway & Recoil (always responsive in real-time!)
@@ -8896,6 +9581,7 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
         combat.hitMarker = { timer: 0.28, crit: true, label: "TARGET HIT!" };
         SoundFX.hit(true);
         spawnWorldPopup(t.wx + sway, t.wy + 0.6, t.wz, "BULLSEYE!", true);
+        if (a.explosive) triggerArrowExplosion(t.wx + sway, t.wy, t.wz);
         const left = combat.treeTargets.filter((x) => x.missionId === t.missionId && !x.hit).length;
         if (left === 0) {
           if (state.dynamicMission?.id === t.missionId) {
@@ -9000,9 +9686,10 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
           state.stats.shotsHit += 1;
           if (headHit) state.stats.headshots += 1;
           const dmg = Math.round(a.damage * (headHit ? a.critMult : 1.0));
-          combat.hitMarker = { timer: 0.28, crit: headHit, label: headHit ? "HEADSHOT!" : "" };
+          combat.hitMarker = { timer: 0.28, crit: headHit, label: a.explosive ? "💥 BLAST HIT!" : (headHit ? "HEADSHOT!" : "") };
           SoundFX.hit(headHit);
           applyDamageToEntity(e, dmg, headHit, false);
+          if (a.explosive) triggerArrowExplosion(a.x, a.y, a.z, e);
           break;
         }
         // Close arrow fly-by spooks skittish non-hostile wildlife (deer/stags) even before it hits the ground!
@@ -9034,6 +9721,7 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
           combat.hitMarker = { timer: 0.26, crit: headHit, label: headHit ? "HEADSHOT!" : "" };
           SoundFX.hit(headHit);
           applyDamageToEntity(npc, dmg, headHit, "named");
+          if (a.explosive) triggerArrowExplosion(a.x, a.y, a.z);
           break;
         }
       }
@@ -9055,6 +9743,7 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
           combat.hitMarker = { timer: 0.26, crit: headHit, label: headHit ? "HEADSHOT!" : "" };
           SoundFX.hit(headHit);
           applyDamageToEntity(bg, dmg, headHit, "villager");
+          if (a.explosive) triggerArrowExplosion(a.x, a.y, a.z);
           break;
         }
       }
@@ -9068,16 +9757,21 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
           missedTutShot = true;
         }
         if (a.duelMissionId) {
+          const otherDuelArrows = combat.arrows.some((oa, idx2) => idx2 !== i && oa.duelMissionId === a.duelMissionId);
           const duel = combat.duels.find((d) => d.missionId === a.duelMissionId && d.turn === "player_flight");
-          if (duel) {
+          if (duel && !otherDuelArrows) {
             duel.turn = "npc_draw";
             duel.npcDrawTimer = bowStats.drawTime + 0.55;
             toast(`Missed! Now it's ${duel.npcName}'s shot (matched ${bowStats.bowName})...`);
           }
         }
         if (a.y <= gh + 0.15) {
-          combat.stuckArrows.push({ x: a.x, y: gh + 0.12, z: a.z, vx: a.vx, vy: a.vy, vz: a.vz, legendary: a.legendary, life: 7.0 });
-          if (combat.stuckArrows.length > 35) combat.stuckArrows.shift();
+          if (a.explosive) {
+            triggerArrowExplosion(a.x, gh + 0.35, a.z);
+          } else {
+            combat.stuckArrows.push({ x: a.x, y: gh + 0.12, z: a.z, vx: a.vx, vy: a.vy, vz: a.vz, legendary: a.legendary, life: 7.0 });
+            if (combat.stuckArrows.length > 35) combat.stuckArrows.shift();
+          }
           // Missed arrow landing near any non-hostile animal (deer, stags) spooks them into running away!
           for (const e of combat.entities) {
             if (e.state === "dead" || !e.isAnimal || !e.fleeWhenHit || e.missionId === "tut_boar") continue;
@@ -10263,6 +10957,7 @@ function frame(now) {
       updateConduitSession(cs, rawDt, worldDt, nowSec, player, bowStats, {
         onTargetSpawn: () => SoundFX.tick(760),
         onTrainClack: () => SoundFX.trainClack(),
+        onExplode: () => SoundFX.explosion(),
         onHit: (crit, label, hx, hy, hz) => {
           state.stats.shotsHit += 1;
           if (crit) state.stats.headshots += 1;
@@ -10486,6 +11181,7 @@ function frame(now) {
 
       if (combat.hitMarker.timer > 0) combat.hitMarker.timer = Math.max(0, combat.hitMarker.timer - rawDt);
       if (combat.damageFlash > 0) combat.damageFlash = Math.max(0, combat.damageFlash - rawDt * 2.5);
+      if (combat.surge.cooldownTimer > 0) combat.surge.cooldownTimer = Math.max(0, combat.surge.cooldownTimer - rawDt);
       if (combat.bow.drawing) combat.bow.charge = Math.min(1, combat.bow.charge + rawDt / bowStats.drawTime);
       if (combat.bow.recoil > 0) combat.bow.recoil = Math.max(0, combat.bow.recoil - rawDt * 4.5);
       if (combat.bow.meleeTimer > 0) combat.bow.meleeTimer = Math.max(0, combat.bow.meleeTimer - rawDt);
@@ -10497,6 +11193,7 @@ function frame(now) {
       updateDemonBossSession(ds, rawDt, worldDt, nowSec, player, bowStats, {
         onBossCast: () => SoundFX.bowShoot(0.8, true),
         onPhaseShift: () => SoundFX.killChord(),
+        onExplode: () => SoundFX.explosion(),
         onBossDisintegrate: () => {
           combat.bow.drawing = false;
           combat.bow.charge = 0;
@@ -10557,6 +11254,20 @@ function frame(now) {
     if (shieldFill) shieldFill.style.width = `${Math.max(0, (shVal / shMax) * 100)}%`;
     if (shieldText) shieldText.textContent = `${shVal}/${shMax}`;
     healStock.textContent = `${state.player.tonics} Tonic • ${state.player.meat} Meat`;
+    if (surgePill && surgeText) {
+      if (bowStats.hasPowerSurge) {
+        surgePill.classList.remove("hidden");
+        const sKey = surgePill.querySelector(".keycap");
+        if (sKey) sKey.textContent = formatKey(settings.keys.surge);
+        if (combat.surge.cooldownTimer > 0) {
+          surgePill.className = "cloak-pill surge-pill cooling";
+          surgeText.textContent = `SURGE ${Math.ceil(combat.surge.cooldownTimer)}s`;
+        } else {
+          surgePill.className = "cloak-pill surge-pill ready";
+          surgeText.textContent = "SURGE READY";
+        }
+      } else surgePill.classList.add("hidden");
+    }
     damageVignette.style.opacity = combat.damageFlash.toFixed(2);
     slowMoVignette.style.opacity = slowMoActive ? "0.85" : "0";
 
@@ -11019,6 +11730,8 @@ function frame(now) {
     // Shadow Cloak pill
     if (state.hasCloak) {
       cloakPill.classList.remove("hidden");
+      const cKey = cloakPill.querySelector(".keycap");
+      if (cKey) cKey.textContent = formatKey(settings.keys.cloak);
       if (combat.cloak.activeTimer > 0) {
         cloakPill.className = "cloak-pill active";
         cloakText.textContent = `CLOAKED ${combat.cloak.activeTimer.toFixed(1)}s`;
@@ -11030,6 +11743,22 @@ function frame(now) {
         cloakText.textContent = "CLOAK READY";
       }
     } else cloakPill.classList.add("hidden");
+
+    // Power Surge [F] pill
+    if (surgePill && surgeText) {
+      if (bowStats.hasPowerSurge) {
+        surgePill.classList.remove("hidden");
+        const sKey = surgePill.querySelector(".keycap");
+        if (sKey) sKey.textContent = formatKey(settings.keys.surge);
+        if (combat.surge.cooldownTimer > 0) {
+          surgePill.className = "cloak-pill surge-pill cooling";
+          surgeText.textContent = `SURGE ${Math.ceil(combat.surge.cooldownTimer)}s`;
+        } else {
+          surgePill.className = "cloak-pill surge-pill ready";
+          surgeText.textContent = "SURGE READY";
+        }
+      } else surgePill.classList.add("hidden");
+    }
 
     // Vignettes
     damageVignette.style.opacity = combat.damageFlash.toFixed(2);
@@ -11923,6 +12652,53 @@ function frame(now) {
   for (const a of combat.arrows) addArrowMesh(dyn, a, false);
   for (const ea of combat.enemyArrows) addArrowMesh(dyn, ea, true);
   for (const sa of combat.stuckArrows) addArrowMesh(dyn, sa, false);
+
+  // Fiery 3D Explosive Arrow Detonations!
+  for (const ex of combat.explosions) {
+    const p = 1 - Math.max(0, ex.life / ex.maxLife); // 0 -> 1
+    const fade = Math.max(0, 1 - p);
+    const coreR = ex.maxRadius * (0.28 + Math.sin(Math.min(1, p * 1.35) * Math.PI * 0.5) * 0.72) * (1 - p * 0.28);
+    // Blazing white-yellow inner blast flash + roaring orange fireball
+    if (p < 0.45) {
+      const flashR = coreR * 0.65 * (1 - p / 0.45);
+      dyn.addSphere(ex.x, ex.y, ex.z, flashR, flashR, flashR, [1.0, 0.96, 0.68], 2.2 * fade);
+    }
+    dyn.addSphere(ex.x, ex.y, ex.z, coreR, coreR * 0.92, coreR, [1.0, 0.44 - p * 0.24, 0.08], 1.9 * fade);
+    // 12 flying fiery ember shards bursting outward
+    for (let k = 0; k < 12; k++) {
+      const ang = ex.seed + (k / 12) * Math.PI * 2;
+      const elev = 0.25 + (k % 3) * 0.45;
+      const dist = p * ex.maxRadius * 1.65;
+      const sx = ex.x + Math.cos(ang) * dist;
+      const sy = ex.y + elev * dist - p * p * 2.6;
+      const sz = ex.z + Math.sin(ang) * dist;
+      const szShard = (0.48 - p * 0.34);
+      if (szShard > 0.05) {
+        dyn.addOctahedron(sx, sy, sz, szShard, szShard * 1.4, szShard, k % 2 ? [1.0, 0.78, 0.20] : [1.0, 0.30, 0.08], 2.0 * fade, nowSec * 6 + k);
+      }
+    }
+  }
+
+  // Glowing 360° Power Surge [F] Knockback Shockwave Rings!
+  for (const sr of combat.surgeRings) {
+    const fade = Math.max(0, sr.life / sr.maxLife);
+    const segs = 24;
+    const thick = 0.55 + fade * 0.45;
+    for (let s = 0; s < segs; s++) {
+      const a = (s / segs) * Math.PI * 2 + (1 - fade) * 0.8;
+      const rx = sr.x + Math.cos(a) * sr.radius;
+      const rz = sr.z + Math.sin(a) * sr.radius;
+      const ry = Math.max(sr.y, getSurfaceHeight(rx, rz) + 0.85);
+      dyn.addOctahedron(rx, ry, rz, thick, thick * 1.5, thick, s % 2 ? [0.32, 0.96, 1.0] : [1.0, 0.92, 0.42], 2.0 * fade, a);
+      // Inner secondary ripple ring
+      if (s % 2 === 0 && sr.radius > 4.0) {
+        const ir = sr.radius * 0.65;
+        const ix = sr.x + Math.cos(a) * ir;
+        const iz = sr.z + Math.sin(a) * ir;
+        dyn.addBox(ix, Math.max(sr.y, getSurfaceHeight(ix, iz) + 0.55), iz, thick * 0.7, thick * 0.4, thick * 1.8, [0.48, 0.92, 1.0], 1.6 * fade, -a);
+      }
+    }
+  }
 
   // Ambient Butterflies, Fireflies, Dawn Pollen Motes & Soaring Woodland Sparrows!
   for (const c of AMBIENT_CRITTERS) {
