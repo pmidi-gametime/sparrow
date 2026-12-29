@@ -89,6 +89,11 @@ export function updateDemonBossSession(session, rawDt, worldDt, nowSec, player, 
       session.disintegrating = false;
       session.finished = true;
       session.victory = true;
+      session.arrows = [];
+      session.bursts = [];
+      session.orbs = [];
+      session.lanterns = [];
+      session.disintegrateParticles = [];
       if (hooks.onVictory) hooks.onVictory(session);
     }
     return;
@@ -248,6 +253,7 @@ export function updateDemonBossSession(session, rawDt, worldDt, nowSec, player, 
             session.disintegrateT = 0;
             session.orbs = [];
             session.lanterns = [];
+            session.arrows = [];
             b.shielded = false;
             b.hitFlash = 1.0;
             session.bursts.push({ x: b.x, y: b.y + 0.8, z: b.z, t: 0, col: [0.42, 0.98, 1.0], scale: 5.5 });
@@ -386,34 +392,37 @@ export function buildDemonBossMeshes(dyn, session, nowSec) {
     }
   }
 
-  // 4. Phase 2 Orbiting Cursed Soul-Lanterns (Shoot all 3 to shatter barrier!)
-  for (const lt of session.lanterns) {
-    if (!lt.alive) continue;
-    dyn.addSphere(lt.x, lt.y, lt.z, 1.15, 1.15, 1.15, [0.92, 0.36, 1.0], 1.95);
-    dyn.addPyramid(lt.x, lt.y + 1.0, lt.z, 0.65, 1.1, 4, [1.0, 0.86, 0.36], 1.7);
-    dyn.addPyramid(lt.x, lt.y - 1.0, lt.z, 0.65, -1.1, 4, [1.0, 0.86, 0.36], 1.7);
-  }
+  // 4. Phase 2 Orbiting Cursed Soul-Lanterns, Orbs, Player Arrows & Shatter Bursts (hidden once finished!)
+  if (!session.finished) {
+    for (const lt of session.lanterns) {
+      if (!lt.alive) continue;
+      dyn.addSphere(lt.x, lt.y, lt.z, 1.15, 1.15, 1.15, [0.92, 0.36, 1.0], 1.95);
+      dyn.addPyramid(lt.x, lt.y + 1.0, lt.z, 0.65, 1.1, 4, [1.0, 0.86, 0.36], 1.7);
+      dyn.addPyramid(lt.x, lt.y - 1.0, lt.z, 0.65, -1.1, 4, [1.0, 0.86, 0.36], 1.7);
+    }
 
-  // 5. Incoming Fiery Spirit Orbs
-  for (const o of session.orbs) {
-    const p = 1 + Math.sin(nowSec * 18) * 0.14;
-    dyn.addSphere(o.x, o.y, o.z, o.r * p, o.r * p, o.r * p, [1.0, 0.22, 0.28], 2.0);
-    dyn.addSphere(o.x, o.y, o.z, o.r * 0.55, o.r * 0.55, o.r * 0.55, [1.0, 0.94, 0.58], 2.0);
-  }
+    // 5. Incoming Fiery Spirit Orbs
+    for (const o of session.orbs) {
+      const p = 1 + Math.sin(nowSec * 18) * 0.14;
+      dyn.addSphere(o.x, o.y, o.z, o.r * p, o.r * p, o.r * p, [1.0, 0.22, 0.28], 2.0);
+      dyn.addSphere(o.x, o.y, o.z, o.r * 0.55, o.r * 0.55, o.r * 0.55, [1.0, 0.94, 0.58], 2.0);
+    }
 
-  // 6. Player Arrows & Shatter Bursts
-  for (const a of session.arrows) {
-    const yaw = Math.atan2(a.vx, a.vz);
-    dyn.addBox(a.x, a.y, a.z, 0.09, 0.09, 1.35, [1.0, 0.92, 0.52], 1.75, -yaw);
-  }
-  for (const bu of session.bursts) {
-    const u = bu.t / 0.6;
-    const spread = u * 4.8 * bu.scale;
-    const sz = Math.max(0.08, (1 - u) * 0.58 * bu.scale);
-    for (let k = 0; k < 8; k++) {
-      const ka = (k / 8) * Math.PI * 2 + u * 2.2;
-      const ky = ((k % 3) - 1) * spread * 0.6;
-      dyn.addBox(bu.x + Math.cos(ka) * spread, bu.y + ky, bu.z + Math.sin(ka) * spread, sz, sz, sz, bu.col, 1.9);
+    // 6. Player Arrows & Shatter Bursts (sleek arrow shafts so they never clip near-plane!)
+    for (const a of session.arrows) {
+      const yaw = Math.atan2(a.vx, a.vz);
+      dyn.addBox(a.x, a.y, a.z, 0.048, 0.048, 1.12, [1.0, 0.92, 0.52], 1.65, -yaw);
+    }
+    for (const bu of session.bursts) {
+      const u = bu.t / 0.6;
+      if (u >= 1) continue;
+      const spread = u * 4.8 * bu.scale;
+      const sz = Math.max(0.06, (1 - u) * 0.58 * bu.scale);
+      for (let k = 0; k < 8; k++) {
+        const ka = (k / 8) * Math.PI * 2 + u * 2.2;
+        const ky = ((k % 3) - 1) * spread * 0.6;
+        dyn.addBox(bu.x + Math.cos(ka) * spread, bu.y + ky, bu.z + Math.sin(ka) * spread, sz, sz, sz, bu.col, 1.9);
+      }
     }
   }
 

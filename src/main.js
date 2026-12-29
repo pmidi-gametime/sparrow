@@ -12,7 +12,7 @@ import {
 } from "./conduitWaves.js?v=21";
 import {
   createDemonBossSession, updateDemonBossSession, buildDemonBossMeshes,
-} from "./demonBoss.js?v=21";
+} from "./demonBoss.js?v=22";
 import { loadGlbMesh } from "./glbLoader.js?v=49";
 import { renderArcheryShopModal } from "./shopUI.js?v=22";
 import { renderGamblingModal } from "./gamblingUI.js?v=1";
@@ -388,6 +388,12 @@ function getHeight(wx, wz) {
   }
   const dFrostLake = Math.hypot(x + 32, z + 106);
   if (dFrostLake < 13) { const t = 1 - dFrostLake / 13; h = h * (1 - t * 0.9) + 9.2 * (t * 0.9); }
+  // Flat alpine summit plateau for Frostspire Citadel & South Gatehouse approach (flush foundation, zero floating walls!)
+  const dFrostCastle = Math.hypot(x / 1.15, (z + 127) / 1.15);
+  if (dFrostCastle < 25) {
+    const t = smoothstep(25, 13.5, dFrostCastle);
+    h = h * (1 - t) + 20.0 * t;
+  }
 
   if (wSun > 0) {
     const mesaRaw = smoothNoise(x * 0.036 + 7, z * 0.036 + 3);
@@ -514,8 +520,118 @@ function getMireDockHeight(wx, wz) {
   return best;
 }
 
+function nearestPointOnMireDock(wx, wz, inset = 1.6) {
+  let bestX = wx, bestZ = wz, bestD2 = Infinity;
+  for (const d of MIRE_DOCK_DECKS) {
+    const padX = Math.min(inset, (d.x1 - d.x0) * 0.35);
+    const padZ = Math.min(inset, (d.z1 - d.z0) * 0.35);
+    const cx = Math.max(d.x0 + padX, Math.min(d.x1 - padX, wx));
+    const cz = Math.max(d.z0 + padZ, Math.min(d.z1 - padZ, wz));
+    const d2 = (wx - cx) * (wx - cx) + (wz - cz) * (wz - cz);
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      bestX = cx;
+      bestZ = cz;
+    }
+  }
+  return [bestX, bestZ];
+}
+
+// ---------------------------------------------------------------------------
+// Walkable Frostspire Mountaintop Citadel & Grand Keep Interior (Single Source of Truth)
+// Replaces the hollow shell with a fortified courtyard, vaulted Great Hall, hearths & Throne Dais!
+// ---------------------------------------------------------------------------
+const CASTLE_CX = 0;
+const CASTLE_CZ = -278.0;
+const CASTLE_Y = 29.0;          // Exact summit plateau height (20.0 * 1.45 = 29.0m)
+const CASTLE_COURT_Y = 29.14;   // Carved courtyard flagstones
+const CASTLE_HALL_Y = 30.04;    // Raised Great Hall interior floor
+const CASTLE_DAIS_Y = 30.84;    // Royal Sovereign's Throne Dais
+const CASTLE_WALL_BOXES = [
+  // Outer Curtain Walls (8.2m-wide open South Gatehouse archway at |wx| < 4.1)
+  [-22.6, -4.1, -257.6, -255.4],
+  [4.1, 22.6, -257.6, -255.4],
+  [-22.6, 22.6, -300.6, -298.4],
+  [-22.6, -20.4, -300.6, -255.4],
+  [20.4, 22.6, -300.6, -255.4],
+  // Great Hall Keep Enclosure Walls (7.8m-wide open Grand Entry Archway at |wx| < 3.9)
+  [-15.6, -3.9, -276.4, -274.8],
+  [3.9, 15.6, -276.4, -274.8],
+  [-15.6, -14.2, -297.8, -274.8],
+  [14.2, 15.6, -297.8, -274.8],
+  [-15.6, 15.6, -297.8, -296.4],
+  // 6 Interior Fluted Nave Columns & Sovereign Throne Back
+  [-8.9, -7.5, -280.2, -278.8], [7.5, 8.9, -280.2, -278.8],
+  [-8.9, -7.5, -285.7, -284.3], [7.5, 8.9, -285.7, -284.3],
+  [-8.9, -7.5, -291.2, -289.8], [7.5, 8.9, -291.2, -289.8],
+  [-1.7, 1.7, -295.4, -293.0],
+];
+const CASTLE_HEARTHS = [
+  { wx: -13.6, wy: CASTLE_HALL_Y, wz: -284.5, isHealFire: true, village: "Frostspire Great Hall" },
+  { wx: 13.6, wy: CASTLE_HALL_Y, wz: -284.5, isHealFire: true, village: "Frostspire Great Hall" },
+];
+const CASTLE_HONOR_GUARDS = [
+  { id: "castle_guard_l", model: "viking", wx: -4.2, wy: CASTLE_DAIS_Y, wz: -292.6, yaw: 0.25 },
+  { id: "castle_guard_r", model: "soldier", wx: 4.2, wy: CASTLE_DAIS_Y, wz: -292.6, yaw: -0.25 },
+  { id: "castle_gate_l", model: "manaos_soldier", wx: -5.4, wy: CASTLE_COURT_Y, wz: -259.6, yaw: 0.35 },
+  { id: "castle_gate_r", model: "soldier", wx: 5.4, wy: CASTLE_COURT_Y, wz: -259.6, yaw: -0.35 },
+];
+
+function isPointInFrostCastle(wx, wz, pad = 0.0) {
+  return wx >= -22.6 - pad && wx <= 22.6 + pad && wz >= -300.6 - pad && wz <= -255.4 + pad;
+}
+
+function getCastleFloorHeight(wx, wz) {
+  if (wx < -22.4 || wx > 22.4 || wz < -300.4 || wz > -255.2) return -999;
+  // Elevated Royal Sovereign's Throne Dais + front ceremonial steps
+  if (wx >= -6.4 && wx <= 6.4 && wz >= -296.4 && wz <= -289.2) {
+    if (wz <= -291.0) return CASTLE_DAIS_Y;
+    const t = Math.max(0, Math.min(1, (-289.2 - wz) / 1.8));
+    return CASTLE_HALL_Y + (CASTLE_DAIS_Y - CASTLE_HALL_Y) * t;
+  }
+  // Grand Great Hall Keep interior floor
+  if (wx >= -15.2 && wx <= 15.2 && wz >= -297.4 && wz <= -275.4) {
+    return CASTLE_HALL_Y;
+  }
+  // Broad Ceremonial Stone Staircase rising from Courtyard to Great Hall
+  if (wx >= -5.4 && wx <= 5.4 && wz >= -275.6 && wz <= -271.8) {
+    const t = Math.max(0, Math.min(1, (-271.8 - wz) / 3.8));
+    return CASTLE_COURT_Y + (CASTLE_HALL_Y - CASTLE_COURT_Y) * t;
+  }
+  // Outer Cobblestone Courtyard + South Gatehouse threshold
+  if (wx >= -21.8 && wx <= 21.8 && wz >= -299.6 && wz <= -255.4) {
+    return CASTLE_COURT_Y;
+  }
+  return -999;
+}
+
+function applyCastleWallCollision(ent, radius = 0.85) {
+  if (ent.x < -25 || ent.x > 25 || ent.z < -303 || ent.z > -253) return;
+  for (const [x0, x1, z0, z1] of CASTLE_WALL_BOXES) {
+    const cx = Math.max(x0, Math.min(x1, ent.x));
+    const cz = Math.max(z0, Math.min(z1, ent.z));
+    const dx = ent.x - cx, dz = ent.z - cz;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < radius * radius) {
+      if (d2 > 1e-6) {
+        const d = Math.sqrt(d2);
+        ent.x = cx + (dx / d) * radius;
+        ent.z = cz + (dz / d) * radius;
+      } else {
+        const penL = Math.abs(ent.x - x0), penR = Math.abs(x1 - ent.x);
+        const penN = Math.abs(ent.z - z0), penS = Math.abs(z1 - ent.z);
+        const m = Math.min(penL, penR, penN, penS);
+        if (m === penL) ent.x = x0 - radius;
+        else if (m === penR) ent.x = x1 + radius;
+        else if (m === penN) ent.z = z0 - radius;
+        else ent.z = z1 + radius;
+      }
+    }
+  }
+}
+
 function getSurfaceHeight(wx, wz) {
-  return Math.max(getHeight(wx, wz), getMireDockHeight(wx, wz));
+  return Math.max(getHeight(wx, wz), getMireDockHeight(wx, wz), getCastleFloorHeight(wx, wz));
 }
 
 function getTerrainColor(wx, wz, hWorld, slope) {
@@ -798,8 +914,7 @@ const WORLD_STRUCTURES = (() => {
     { key: "crates",         dx: 17,   dz: 75,  yaw: 0.3,  scale: 1.0,  colR: 0 },
     { key: "campfire",       dx: 2,    dz: 87,  yaw: 0.0,  scale: 1.0,  colR: 0, isHealFire: true, village: "Oakhaven" },
 
-    // Frostspire (Mountains)
-    { key: "fort_castle",    dx: 0,    dz: -124, yaw: 0.0, scale: 1.0,  colR: 7.5 },
+    // Frostspire (Mountains — Citadel & Grand Keep Interior built custom at (0, -278)!)
     { key: "watchtower",     dx: -18,  dz: -116, yaw: 0.4, scale: 1.0,  colR: 3.2 },
     { key: "watchtower",     dx: 18,   dz: -114, yaw: -0.4,scale: 1.0,  colR: 3.2 },
     { key: "watchtower",     dx: 0,    dz: -78,  yaw: 0.0, scale: 1.0,  colR: 3.2 },
@@ -1054,7 +1169,7 @@ const MIRE_MONOLITH = (() => {
   };
 })();
 
-const CAMPFIRES = WORLD_STRUCTURES.filter((s) => s.isHealFire);
+const CAMPFIRES = [...WORLD_STRUCTURES.filter((s) => s.isHealFire), ...CASTLE_HEARTHS];
 
 // ---------------------------------------------------------------------------
 // Mesh Builder
@@ -1653,6 +1768,328 @@ function buildWorldMesh() {
     }
   }
 
+  // ---- FROSTSPIRE MOUNTAINTOP CITADEL & GRAND KEEP INTERIOR (Walkable Courtyard, Vaulted Great Hall, Hearths & Throne!) ----
+  {
+    const cy = CASTLE_Y;
+    const courtY = CASTLE_COURT_Y;
+    const hallY = CASTLE_HALL_Y;
+    const daisY = CASTLE_DAIS_Y;
+    const stoneDark = [0.27, 0.30, 0.38], stoneMid = [0.37, 0.41, 0.49], stoneLight = [0.47, 0.51, 0.60];
+    const stoneTrim = [0.56, 0.60, 0.68], snowCap = [0.87, 0.91, 0.97];
+    const roofBlue = [0.15, 0.25, 0.44], roofTrim = [0.24, 0.35, 0.56];
+    const oakDark = [0.26, 0.17, 0.10], oakMid = [0.38, 0.25, 0.15], oakWarm = [0.50, 0.34, 0.20];
+    const bannerBlue = [0.12, 0.34, 0.72], crimson = [0.66, 0.11, 0.16], gold = [0.96, 0.80, 0.28];
+    const iron = [0.18, 0.20, 0.24];
+
+    // 1. Solid Stone Foundation Plinth (drops 4m into alpine summit so ZERO gaps or floating edges can EVER appear!)
+    mb.addBox(0, cy - 1.93, -278.0, 46.2, 4.14, 46.2, stoneDark);
+
+    // 2. Courtyard Flagstone Paving Tiles + Inlaid Royal Sapphire & Gold Compass Medallion!
+    for (let ix = -5; ix <= 4; ix++) {
+      for (let iz = 0; iz < 5; iz++) {
+        const fx = (ix + 0.5) * 4.1;
+        const fz = -258.2 - iz * 3.6;
+        const tileCol = (ix + iz) % 2 === 0 ? stoneMid : stoneLight;
+        mb.addBox(fx, courtY - 0.06, fz, 3.96, 0.12, 3.46, tileCol);
+      }
+    }
+    mb.addDisc(0, courtY + 0.02, -264.6, 3.8, 3.8, 16, stoneDark);
+    mb.addDisc(0, courtY + 0.04, -264.6, 3.1, 3.1, 16, bannerBlue, 0.12);
+    mb.addDisc(0, courtY + 0.06, -264.6, 1.4, 1.4, 8, gold, 0.30);
+    for (let r = 0; r < 4; r++) {
+      mb.addBox(0, courtY + 0.05, -264.6, 6.2, 0.03, 0.28, gold, 0.22, (r * Math.PI) / 4);
+    }
+
+    // 3. Outer Fortified Curtain Walls + Crenellated Battlements + Snow-Dusted Parapets
+    const wallH = 8.4;
+    // South Curtain Wall (flanking the 8.2m-wide open South Gatehouse archway!)
+    mb.addBox(-13.1, cy + wallH * 0.5, -256.5, 18.0, wallH, 2.2, stoneMid);
+    mb.addBox(13.1, cy + wallH * 0.5, -256.5, 18.0, wallH, 2.2, stoneMid);
+    // North, West & East Curtain Walls
+    mb.addBox(0, cy + wallH * 0.5, -299.5, 44.2, wallH, 2.2, stoneMid);
+    mb.addBox(-21.5, cy + wallH * 0.5, -278.0, 2.2, wallH, 44.2, stoneMid);
+    mb.addBox(21.5, cy + wallH * 0.5, -278.0, 2.2, wallH, 44.2, stoneMid);
+    // Stone cornice trim & snow-dusted merlons around all 4 curtain walls
+    for (let mx = -18.5; mx <= 18.5; mx += 3.2) {
+      if (Math.abs(mx) > 4.6) {
+        mb.addBox(mx, cy + wallH + 0.55, -255.7, 1.5, 1.1, 0.85, stoneLight);
+        mb.addBox(mx, cy + wallH + 1.16, -255.7, 1.55, 0.16, 0.90, snowCap);
+      }
+      mb.addBox(mx, cy + wallH + 0.55, -300.3, 1.5, 1.1, 0.85, stoneLight);
+      mb.addBox(mx, cy + wallH + 1.16, -300.3, 1.55, 0.16, 0.90, snowCap);
+    }
+    for (let mz = -296.5; mz <= -259.5; mz += 3.2) {
+      mb.addBox(-22.3, cy + wallH + 0.55, mz, 0.85, 1.1, 1.5, stoneLight);
+      mb.addBox(-22.3, cy + wallH + 1.16, mz, 0.90, 0.16, 1.55, snowCap);
+      mb.addBox(22.3, cy + wallH + 0.55, mz, 0.85, 1.1, 1.5, stoneLight);
+      mb.addBox(22.3, cy + wallH + 1.16, mz, 0.90, 0.16, 1.55, snowCap);
+    }
+
+    // 4. Grand South Gatehouse Archway (Twin Portcullis Turrets, Raised Iron Portcullis, Royal Shield Crest & Banners!)
+    for (const side of [-1, 1]) {
+      const gx = side * 5.2;
+      mb.addBox(gx, cy + 5.8, -256.2, 2.8, 11.6, 3.6, stoneLight);
+      mb.addBox(gx, cy + 11.8, -256.2, 3.2, 0.55, 4.0, stoneTrim);
+      mb.addPyramid(gx, cy + 12.05, -256.2, 2.35, 3.6, 4, roofBlue);
+      mb.addOctahedron(gx, cy + 15.9, -256.2, 0.25, 0.45, 0.25, gold, 0.6);
+      // Fluttering Frostspire sapphire-and-gold entrance banners on outside & inside of gatehouse
+      mb.addBox(gx, cy + 6.4, -254.3, 1.35, 3.8, 0.12, bannerBlue, 0.12);
+      mb.addBox(gx, cy + 6.4, -254.22, 0.42, 3.2, 0.08, gold, 0.35);
+      // Twin flaming stone brazier pedestals flanking the gate threshold
+      mb.addCylinder(side * 4.5, courtY, -254.2, 0.62, 0.52, 1.35, 8, stoneDark);
+      mb.addCylinder(side * 4.5, courtY + 1.35, -254.2, 0.68, 0.48, 0.35, 8, iron);
+    }
+    // High Gatehouse Arch Lintel (y = cy + 6.2..10.4 -> 6.2m tall walk-under clearance!)
+    mb.addBox(0, cy + 8.3, -256.2, 9.2, 4.2, 3.2, stoneLight);
+    mb.addBox(0, cy + 10.6, -256.2, 9.8, 0.55, 3.6, stoneTrim);
+    mb.addBox(0, cy + 10.95, -256.2, 9.8, 0.18, 3.6, snowCap);
+    // Raised iron portcullis teeth visible cleanly overhead!
+    mb.addBox(0, cy + 5.9, -256.2, 8.2, 0.22, 0.22, iron);
+    for (let px = -3.6; px <= 3.61; px += 0.9) {
+      mb.addBox(px, cy + 5.45, -256.2, 0.14, 0.95, 0.14, iron);
+    }
+    // Gilded Frostspire Coat-of-Arms Emblem above the outer gate arch
+    mb.addOctahedron(0, cy + 8.3, -254.4, 1.25, 1.45, 0.22, bannerBlue, 0.20);
+    mb.addOctahedron(0, cy + 8.3, -254.25, 0.65, 0.85, 0.18, gold, 0.55);
+
+    // 5. Four Towering Corner Bastion Towers with Alpine Conical Slate Spires!
+    for (const tx of [-21.5, 21.5]) {
+      for (const tz of [-256.5, -299.5]) {
+        mb.addCylinder(tx, cy - 2.0, tz, 3.4, 3.1, 15.2, 8, stoneLight);
+        mb.addCylinder(tx, cy + 13.0, tz, 3.55, 3.75, 1.1, 8, stoneTrim);
+        mb.addPyramid(tx, cy + 14.1, tz, 4.05, 6.2, 8, roofBlue);
+        mb.addPyramid(tx, cy + 16.9, tz, 2.25, 3.4, 8, snowCap);
+        mb.addOctahedron(tx, cy + 20.6, tz, 0.34, 0.58, 0.34, gold, 0.75);
+      }
+    }
+
+    // 6. West Courtyard Wing: Garrison Armory Shelter, Weapon Racks, Shields & 2 Archery Practice Targets!
+    mb.addBox(-17.8, courtY + 1.85, -264.8, 0.24, 3.7, 0.24, oakDark);
+    mb.addBox(-17.8, courtY + 1.85, -269.6, 0.24, 3.7, 0.24, oakDark);
+    mb.addBox(-13.6, courtY + 1.60, -264.8, 0.22, 3.2, 0.22, oakDark);
+    mb.addBox(-13.6, courtY + 1.60, -269.6, 0.22, 3.2, 0.22, oakDark);
+    mb.addBox(-16.2, courtY + 3.55, -267.2, 6.6, 0.28, 6.2, roofTrim, 0, 0);
+    mb.addBox(-16.2, courtY + 3.76, -267.2, 6.6, 0.16, 6.2, snowCap, 0, 0);
+    // Weapon & Shield Rack under awning + overflowing arrow barrel + wooden supply crates
+    mb.addBox(-19.2, courtY + 1.05, -267.2, 0.55, 2.1, 4.4, oakMid);
+    for (let wi = -2; wi <= 2; wi++) {
+      mb.addCylinder(-18.7, courtY + 0.1, -267.2 + wi * 0.8, 0.05, 0.04, 2.4, 5, oakWarm);
+      mb.addPyramid(-18.7, courtY + 2.5, -267.2 + wi * 0.8, 0.14, 0.45, 4, stoneTrim, 0.2);
+    }
+    for (const sz of [-265.8, -268.6]) {
+      mb.addOctahedron(-18.6, courtY + 1.3, sz, 0.16, 0.62, 0.52, bannerBlue, 0.15);
+      mb.addOctahedron(-18.52, courtY + 1.3, sz, 0.10, 0.28, 0.24, gold, 0.40);
+    }
+    mb.addCylinder(-14.6, courtY, -265.6, 0.46, 0.50, 1.05, 10, oakMid);
+    mb.addBox(-15.2, courtY + 0.55, -268.8, 1.15, 1.10, 1.15, oakWarm, 0, 0.18);
+    // Two Round Straw Archery Practice Targets standing against the West Courtyard wall!
+    for (const tz of [-261.2, -263.4]) {
+      mb.addBox(-19.4, courtY + 1.05, tz, 0.20, 2.1, 1.0, oakDark);
+      mb.addSphere(-19.1, courtY + 1.75, tz, 0.18, 0.82, 0.82, [0.88, 0.78, 0.50]);
+      mb.addSphere(-18.98, courtY + 1.75, tz, 0.09, 0.60, 0.60, [0.95, 0.94, 0.90], 0.08);
+      mb.addSphere(-18.92, courtY + 1.75, tz, 0.09, 0.38, 0.38, crimson, 0.18);
+      mb.addSphere(-18.87, courtY + 1.75, tz, 0.09, 0.18, 0.18, gold, 0.40);
+    }
+
+    // 7. East Courtyard Wing: Stone Courtyard Well, Guard Tactical Map Table & Stacked Hearth Wood!
+    mb.addCylinder(14.8, courtY, -263.5, 1.65, 1.55, 1.05, 10, stoneLight);
+    mb.addDisc(14.8, courtY + 0.75, -263.5, 1.25, 1.25, 10, [0.16, 0.48, 0.68], 0.15);
+    mb.addBox(14.8, courtY + 1.9, -264.9, 0.22, 2.4, 0.22, oakDark);
+    mb.addBox(14.8, courtY + 1.9, -262.1, 0.22, 2.4, 0.22, oakDark);
+    mb.addPyramid(14.8, courtY + 3.05, -263.5, 2.25, 1.5, 4, roofBlue);
+    // Guard War-Table with rolled parchment maps, lantern & benches
+    mb.addBox(14.5, courtY + 0.92, -269.2, 3.2, 0.16, 1.7, oakMid);
+    for (const lx of [13.2, 15.8]) {
+      for (const lz of [-269.8, -268.6]) mb.addBox(lx, courtY + 0.44, lz, 0.18, 0.88, 0.18, oakDark);
+    }
+    mb.addBox(14.5, courtY + 1.02, -269.2, 2.1, 0.04, 1.15, [0.92, 0.86, 0.70], 0.10);
+    mb.addOctahedron(15.6, courtY + 1.25, -268.8, 0.16, 0.24, 0.16, [1.0, 0.82, 0.34], 1.55);
+    mb.addBox(14.5, courtY + 0.45, -267.8, 2.8, 0.14, 0.48, oakWarm);
+    mb.addBox(14.5, courtY + 0.45, -270.6, 2.8, 0.14, 0.48, oakWarm);
+
+    // 8. Broad Ceremonial Stone Staircase Rising from Courtyard (29.14m) into the Grand Great Hall Keep (30.04m)!
+    for (let st = 0; st < 5; st++) {
+      const frac = st / 4;
+      const sy = courtY + frac * (hallY - courtY);
+      const sz = -272.2 - frac * 3.2;
+      mb.addBox(0, sy - 0.12, sz, 9.8, 0.28, 0.88, st % 2 === 0 ? stoneLight : stoneTrim);
+    }
+    for (const side of [-1, 1]) {
+      mb.addBox(side * 5.1, courtY + 0.85, -273.8, 0.75, 1.7, 3.8, stoneMid);
+      mb.addCylinder(side * 5.1, courtY + 1.7, -272.2, 0.52, 0.45, 0.42, 8, iron);
+    }
+
+    // 9. THE GRAND GREAT HALL KEEP — FULL ROOFED MEDIEVAL CASTLE INTERIOR (wx: -15..+15, wz: -275.5..-297.2)!
+    const hallWallH = 10.6;
+    // Raised Ashlar Stone Floor (sub-slab strictly 6cm below tiles -> ZERO Z-fighting!) & Royal Crimson-and-Gold Carpet!
+    mb.addBox(0, hallY - 0.56, -286.4, 30.8, 0.98, 22.2, stoneDark);
+    for (let ix = -3; ix <= 3; ix++) {
+      for (let iz = 0; iz < 5; iz++) {
+        mb.addBox(ix * 4.1, hallY - 0.03, -277.6 - iz * 4.1, 3.96, 0.06, 3.96, (ix + iz) % 2 === 0 ? stoneMid : [0.42, 0.46, 0.54]);
+      }
+    }
+    mb.addBox(0, hallY + 0.03, -283.2, 4.4, 0.04, 15.2, crimson, 0.06);
+    mb.addBox(-2.05, hallY + 0.045, -283.2, 0.24, 0.04, 15.2, gold, 0.25);
+    mb.addBox(2.05, hallY + 0.045, -283.2, 0.24, 0.04, 15.2, gold, 0.25);
+
+    // Great Hall Thick Stone Walls (Open 7.8m-wide Grand Entry Archway on South facade!)
+    mb.addBox(-9.8, hallY + hallWallH * 0.5, -275.6, 11.4, hallWallH, 1.4, stoneLight);
+    mb.addBox(9.8, hallY + hallWallH * 0.5, -275.6, 11.4, hallWallH, 1.4, stoneLight);
+    mb.addBox(0, hallY + 8.35, -275.6, 8.6, 4.5, 1.5, stoneTrim); // Tall 6.1m-clearance Grand Keep Arch lintel
+    mb.addBox(0, hallY + hallWallH * 0.5, -297.1, 31.0, hallWallH, 1.4, stoneMid); // North Wall behind Throne
+    mb.addBox(-14.9, hallY + hallWallH * 0.5, -286.4, 1.4, hallWallH, 22.8, stoneMid); // West Hall Wall
+    mb.addBox(14.9, hallY + hallWallH * 0.5, -286.4, 1.4, hallWallH, 22.8, stoneMid);  // East Hall Wall
+    // North & South Gable Triangles supporting the pitched cathedral roof!
+    for (const gz of [-275.6, -297.1]) {
+      mb.addBox(0, hallY + hallWallH + 1.4, gz, 21.5, 2.8, 1.2, stoneLight);
+      mb.addBox(0, hallY + hallWallH + 3.4, gz, 11.5, 1.8, 1.2, stoneLight);
+    }
+
+    // Vaulted Pitched Timber-Truss Cathedral Roof + Snow-Capped Exterior Slate Shingles + Hanging Candelabra!
+    const roofSteps = 6;
+    for (let rs = 0; rs < roofSteps; rs++) {
+      const u = rs / (roofSteps - 1);
+      const ry = hallY + hallWallH - 0.1 + u * 4.5;
+      const rx = 15.6 - u * 13.8;
+      const sw = 3.6;
+      for (const side of [-1, 1]) {
+        mb.addBox(side * rx, ry, -286.4, sw, 0.55, 24.4, oakDark); // Warm dark oak interior ceiling planks
+        mb.addBox(side * rx, ry + 0.42, -286.4, sw + 0.2, 0.35, 24.8, roofBlue);
+        mb.addBox(side * rx, ry + 0.68, -286.4, sw + 0.1, 0.18, 24.6, snowCap);
+      }
+    }
+    mb.addBox(0, hallY + hallWallH + 4.55, -286.4, 3.8, 0.65, 25.0, roofTrim);
+    mb.addBox(0, hallY + hallWallH + 4.98, -286.4, 3.2, 0.22, 24.6, snowCap);
+    // 5 Heavy Exposed Oak Interior Ceiling Cross-Beams + 3 Hanging Wrought-Iron Ring Chandeliers!
+    for (let bi = 0; bi < 5; bi++) {
+      const bz = -277.8 - bi * 4.3;
+      mb.addBox(0, hallY + hallWallH - 0.6, bz, 28.8, 0.62, 0.58, oakDark);
+      mb.addBox(0, hallY + hallWallH + 1.9, bz, 15.5, 0.48, 0.48, oakDark);
+    }
+    // 3 Open-Wheel Hollow Wrought-Iron & Gold Ring Chandeliers suspended cleanly high above the nave!
+    for (const cz of [-279.8, -285.2, -290.6]) {
+      const chY = hallY + 8.35;
+      mb.addCylinder(0, chY, cz, 0.06, 0.06, 3.8, 6, iron);
+      mb.addBox(0, chY, cz, 3.6, 0.10, 0.12, iron);
+      mb.addBox(0, chY, cz, 0.12, 0.10, 3.6, iron);
+      const ringR = 1.85;
+      for (let seg = 0; seg < 10; seg++) {
+        const a = (seg / 10) * Math.PI * 2;
+        mb.addBox(Math.cos(a) * ringR, chY, cz + Math.sin(a) * ringR, 0.16, 0.16, 1.24, iron, 0, -a);
+      }
+      for (let k = 0; k < 6; k++) {
+        const ka = (k / 6) * Math.PI * 2;
+        const cx = Math.cos(ka) * ringR, cz2 = cz + Math.sin(ka) * ringR;
+        mb.addCylinder(cx, chY + 0.08, cz2, 0.08, 0.08, 0.42, 6, [0.96, 0.92, 0.80], 0.3);
+        mb.addOctahedron(cx, chY + 0.62, cz2, 0.15, 0.26, 0.15, [1.0, 0.84, 0.32], 1.85);
+      }
+    }
+
+    // 6 Tall Fluted Interior Nave Pillars + Heraldic Sapphire/Gold Tapestry Banners + Wall Sconce Bowls!
+    for (const side of [-1, 1]) {
+      const px = side * 8.2;
+      for (const pz of [-279.5, -285.0, -290.5]) {
+        mb.addBox(px, hallY + 0.42, pz, 1.85, 0.84, 1.85, stoneDark);
+        mb.addCylinder(px, hallY + 0.84, pz, 0.72, 0.64, hallWallH - 1.75, 10, stoneLight);
+        mb.addBox(px, hallY + hallWallH - 0.85, pz, 1.95, 0.65, 1.95, stoneTrim);
+        // Hanging Cobalt-and-Gold Frostspire Banner high on the pillar (clear of wall sconce below!)
+        const bx = px - side * 0.76;
+        mb.addBox(bx, hallY + 6.95, pz, 0.10, 3.7, 1.35, bannerBlue, 0.15);
+        mb.addBox(bx - side * 0.04, hallY + 6.95, pz, 0.06, 3.1, 0.38, gold, 0.40);
+        mb.addBox(bx, hallY + 8.85, pz, 0.16, 0.16, 1.65, gold, 0.35);
+        // Iron wall sconce fire bowl mounted mid-pillar
+        mb.addBox(px - side * 0.92, hallY + 3.15, pz, 0.48, 0.14, 0.18, iron);
+        mb.addCylinder(px - side * 1.12, hallY + 3.12, pz, 0.28, 0.18, 0.28, 8, iron);
+      }
+    }
+
+    // Luminous Stained-Glass Clerestory Windows along East & West Great Hall Walls!
+    for (const side of [-1, 1]) {
+      const wx = side * 14.12;
+      for (const wz of [-279.5, -289.5]) {
+        mb.addBox(wx, hallY + 5.8, wz, 0.28, 4.6, 2.6, stoneDark);
+        mb.addBox(wx - side * 0.08, hallY + 5.8, wz, 0.14, 4.0, 2.0, [0.34, 0.76, 1.0], 1.25);
+        mb.addBox(wx - side * 0.12, hallY + 6.5, wz, 0.10, 1.4, 0.9, gold, 1.45);
+        mb.addBox(wx - side * 0.14, hallY + 5.8, wz, 0.10, 4.1, 0.14, iron);
+        mb.addBox(wx - side * 0.14, hallY + 5.8, wz, 0.10, 0.14, 2.1, iron);
+      }
+    }
+
+    // Twin Massive Carved Stone Hearth Fireplaces (East & West Walls at wz = -284.5 — Interactive Full Heal!)
+    for (const side of [-1, 1]) {
+      const hx = side * 13.7;
+      mb.addBox(hx, hallY + 0.22, -284.5, 2.0, 0.44, 4.8, stoneDark);       // Hearthstone base
+      mb.addBox(hx, hallY + 1.85, -286.4, 1.8, 3.2, 1.0, stoneLight);       // North hearth jamb
+      mb.addBox(hx, hallY + 1.85, -282.6, 1.8, 3.2, 1.0, stoneLight);       // South hearth jamb
+      mb.addBox(hx, hallY + 3.65, -284.5, 2.1, 0.55, 5.2, oakDark);         // Heavy carved oak mantel
+      mb.addBox(hx + side * 0.35, hallY + 7.2, -284.5, 1.3, 6.8, 3.6, stoneMid); // Chimney breast
+      // Charred hearth logs & glowing ember bed inside firebox
+      mb.addBox(hx - side * 0.15, hallY + 0.55, -284.5, 0.75, 0.24, 2.1, [0.95, 0.34, 0.08], 1.35);
+      mb.addCylinder(hx - side * 0.10, hallY + 0.62, -285.0, 0.18, 0.16, 1.1, 6, oakDark, 0, 0.5);
+      mb.addCylinder(hx - side * 0.10, hallY + 0.62, -284.0, 0.18, 0.16, 1.1, 6, oakDark, 0, -0.4);
+      // Crossed heraldic crest & shield above fireplace mantel
+      mb.addOctahedron(hx - side * 0.45, hallY + 5.2, -284.5, 0.16, 0.85, 0.72, bannerBlue, 0.20);
+      mb.addOctahedron(hx - side * 0.54, hallY + 5.2, -284.5, 0.10, 0.40, 0.34, gold, 0.55);
+    }
+
+    // Long Carved Oak Royal Banquet Tables, Benches, Golden Goblets & Candelabra in Both Side Aisles!
+    for (const side of [-1, 1]) {
+      const tx = side * 11.4;
+      for (const tz of [-279.5, -289.5]) {
+        mb.addBox(tx, hallY + 0.94, tz, 2.1, 0.16, 4.2, oakMid);
+        mb.addBox(tx, hallY + 1.03, tz, 0.82, 0.04, 3.9, crimson);
+        mb.addBox(tx, hallY + 0.46, tz - 1.5, 1.6, 0.92, 0.26, oakDark);
+        mb.addBox(tx, hallY + 0.46, tz + 1.5, 1.6, 0.92, 0.26, oakDark);
+        // Wooden benches flanking each table
+        mb.addBox(tx - side * 1.48, hallY + 0.48, tz, 0.48, 0.14, 3.8, oakWarm);
+        mb.addBox(tx - side * 1.48, hallY + 0.24, tz - 1.3, 0.42, 0.46, 0.20, oakDark);
+        mb.addBox(tx - side * 1.48, hallY + 0.24, tz + 1.3, 0.42, 0.46, 0.20, oakDark);
+        // Feast tableware: gleaming golden goblets, silver platters & glowing table candle!
+        for (const gz of [-1.2, 0.0, 1.2]) {
+          mb.addCylinder(tx - side * 0.45, hallY + 1.04, tz + gz, 0.10, 0.14, 0.28, 7, gold, 0.45);
+          mb.addDisc(tx + side * 0.35, hallY + 1.06, tz + gz, 0.26, 0.26, 8, stoneTrim, 0.20);
+        }
+        mb.addCylinder(tx, hallY + 1.05, tz, 0.07, 0.07, 0.44, 6, [0.98, 0.94, 0.82], 0.35);
+        mb.addOctahedron(tx, hallY + 1.58, tz, 0.12, 0.20, 0.12, [1.0, 0.82, 0.30], 1.85);
+      }
+    }
+
+    // 10. ELEVATED 3-STEP SOVEREIGN'S DAIS, FROSTSPIRE HIGH THRONE, TREASURE CHESTS & ROSE WINDOW!
+    for (let st = 0; st < 3; st++) {
+      const sy = hallY + (st + 1) * 0.265;
+      mb.addBox(0, sy - 0.135, -293.6 + (2 - st) * 0.52, 12.6 - st * 0.4, 0.27, 6.2 - st * 0.55, st % 2 === 0 ? stoneLight : stoneTrim);
+    }
+    mb.addBox(0, daisY + 0.025, -293.6, 5.2, 0.04, 4.4, crimson, 0.08);
+    mb.addBox(0, daisY + 0.032, -293.6, 5.4, 0.03, 4.6, gold, 0.28);
+    // Ornate Carved High-Backed Frostspire Sovereign's Throne (facing South down the Great Hall!)
+    mb.addBox(0, daisY + 0.45, -294.2, 2.3, 0.90, 1.85, stoneDark);
+    mb.addBox(0, daisY + 0.96, -294.1, 1.85, 0.24, 1.45, crimson, 0.10);    // Plush velvet seat cushion
+    mb.addBox(0, daisY + 2.55, -294.95, 2.2, 3.8, 0.42, stoneDark);         // Tall Gothic stone throne backrest
+    mb.addBox(0, daisY + 2.45, -294.68, 1.65, 2.85, 0.16, crimson, 0.12);   // Velvet back cushion
+    mb.addBox(0, daisY + 4.60, -294.95, 2.45, 0.26, 0.52, gold, 0.55);      // Gilded crown cornice
+    mb.addPyramid(0, daisY + 4.72, -294.95, 0.65, 1.45, 4, gold, 0.65);     // Center throne spire
+    for (const side of [-1, 1]) {
+      mb.addBox(side * 1.05, daisY + 1.32, -294.1, 0.34, 0.72, 1.75, gold, 0.42); // Gilded armrests
+      mb.addPyramid(side * 0.95, daisY + 4.72, -294.95, 0.36, 0.95, 4, gold, 0.55);
+      // Flanking Gilded Royal Treasure Chests & Frostspire Standards beside the Throne!
+      mb.addBox(side * 3.1, daisY + 0.45, -294.6, 1.35, 0.85, 0.88, oakDark);
+      mb.addBox(side * 3.1, daisY + 0.92, -294.6, 1.42, 0.22, 0.94, gold, 0.50);
+      mb.addBox(side * 3.1, daisY + 0.52, -294.14, 0.24, 0.32, 0.10, gold, 0.65);
+      mb.addCylinder(side * 4.8, daisY, -294.9, 0.08, 0.07, 5.4, 6, gold, 0.35);
+      mb.addBox(side * 4.8, daisY + 3.7, -294.75, 1.15, 2.8, 0.10, bannerBlue, 0.18);
+      mb.addOctahedron(side * 4.8, daisY + 3.7, -294.66, 0.34, 0.48, 0.08, gold, 0.55);
+    }
+    // Giant Glowing Stained-Glass Rose Window high on the North Wall behind the Throne!
+    mb.addCylinder(0, hallY + 6.9, -296.3, 2.85, 2.85, 0.24, 16, stoneDark, 0, 0);
+    mb.addSphere(0, hallY + 7.0, -296.26, 2.65, 2.65, 0.16, [0.24, 0.72, 1.0], 1.35);
+    mb.addSphere(0, hallY + 7.0, -296.18, 1.72, 1.72, 0.16, gold, 1.50);
+    mb.addSphere(0, hallY + 7.0, -296.10, 0.85, 0.85, 0.16, [0.85, 0.24, 0.38], 1.55);
+    for (let k = 0; k < 8; k++) {
+      const ka = (k / 8) * Math.PI * 2;
+      mb.addBox(Math.cos(ka) * 1.35, hallY + 7.0 + Math.sin(ka) * 1.35, -296.08, 0.12, 2.5, 0.12, iron, 0, 0);
+    }
+  }
+
   for (let i = 0; i < 64; i++) {
     const mx = 56 + hash2(i, 71) * 92, mz = -142 + hash2(i, 83) * 168;
     const [wx, wz] = toWorld(mx, mz);
@@ -1717,7 +2154,7 @@ function buildWorldMesh() {
     const dx = g[0] + Math.cos(ang) * rad, dz = g[1] + Math.sin(ang) * rad;
     if (dx < 34 || dz < 18 || Math.hypot(dx - 118, dz - 108) < 12 || Math.hypot(dx - 60, dz - 96) < 8.5 || ringRoadDistD(dx, dz) < 5.0) continue;
     const [wx, wz] = toWorld(dx, dz);
-    if (isPointOnMireDock(wx, wz, 1.5)) continue;
+    if (isPointOnMireDock(wx, wz, 1.5) || isPointInFrostCastle(wx, wz, 4.5)) continue;
     if (ROADSIDE_GAMBLERS.some((gm) => Math.hypot(wx - gm.tableX, wz - gm.tableZ) < 4.8)) continue;
     const wy = getHeight(wx, wz);
     const s = 0.60 + Math.pow(hash2(i, 41), 1.35) * 2.0;
@@ -1730,7 +2167,7 @@ function buildWorldMesh() {
     const r = 10.5 + hash2(i, 317) * 14.0;
     const dx = 60 + Math.cos(a) * r, dz = 96 + Math.sin(a) * r;
     const [wx, wz] = toWorld(dx, dz);
-    if (isPointOnMireDock(wx, wz, 1.5)) continue;
+    if (isPointOnMireDock(wx, wz, 1.5) || isPointInFrostCastle(wx, wz, 4.5)) continue;
     if (ROADSIDE_GAMBLERS.some((gm) => Math.hypot(wx - gm.tableX, wz - gm.tableZ) < 4.8)) continue;
     const wy = getHeight(wx, wz);
     const s = 1.15 + hash2(i, 331) * 1.35;
@@ -1745,7 +2182,7 @@ function buildWorldMesh() {
     if ((dx > 34 && dz > 16) || (dx > 38 && dz < 32) || dx < -64) continue;
     if (Math.hypot(dx, dz) < 33 || Math.hypot(dx + 38, dz - 92) < 14 || Math.hypot(dx, dz - 108) < 14 || ringRoadDistD(dx, dz) < 5.4) continue;
     const [wx, wz] = toWorld(dx, dz);
-    if (isPointOnMireDock(wx, wz, 1.5)) continue;
+    if (isPointOnMireDock(wx, wz, 1.5) || isPointInFrostCastle(wx, wz, 4.5)) continue;
     if (ROADSIDE_GAMBLERS.some((gm) => Math.hypot(wx - gm.tableX, wz - gm.tableZ) < 4.8)) continue;
     const wy = getHeight(wx, wz);
     if (wy > 28) continue;
@@ -1757,7 +2194,7 @@ function buildWorldMesh() {
     const dx = -52 + hash2(i, 131) * 104, dz = -140 + hash2(i, 137) * 86;
     if (Math.hypot(dx, dz + 118) < 18 || Math.hypot(dx + 32, dz + 106) < 14 || ringRoadDistD(dx, dz) < 5.2) continue;
     const [wx, wz] = toWorld(dx, dz);
-    if (isPointOnMireDock(wx, wz, 1.5)) continue;
+    if (isPointOnMireDock(wx, wz, 1.5) || isPointInFrostCastle(wx, wz, 4.5)) continue;
     if (ROADSIDE_GAMBLERS.some((gm) => Math.hypot(wx - gm.tableX, wz - gm.tableZ) < 4.8)) continue;
     const wy = getHeight(wx, wz);
     if (wy < 9 || wy > 38) continue;
@@ -1770,7 +2207,7 @@ function buildWorldMesh() {
     const dx = -122 + Math.cos(a) * r, dz = 4 + Math.sin(a) * r;
     if (Math.hypot(dx + 122, dz - 4) < 13 || ringRoadDistD(dx, dz) < 5.0) continue;
     const [wx, wz] = toWorld(dx, dz);
-    if (isPointOnMireDock(wx, wz, 1.5)) continue;
+    if (isPointOnMireDock(wx, wz, 1.5) || isPointInFrostCastle(wx, wz, 4.5)) continue;
     if (ROADSIDE_GAMBLERS.some((gm) => Math.hypot(wx - gm.tableX, wz - gm.tableZ) < 4.8)) continue;
     const wy = getHeight(wx, wz);
     if (wy < 0.8 || wy > 24) continue;
@@ -1883,7 +2320,7 @@ function buildWorldMesh() {
     if (Math.hypot(dx + 112, dz + 14) < 24 || Math.hypot(dx + 102, dz + 86) < 22 || Math.hypot(dx + 98, dz - 74) < 22) continue;
     if (Math.hypot(dx + 132, dz + 54) < 22 || Math.hypot(dx + 128, dz - 46) < 18 || Math.hypot(dx + 74, dz - 108) < 26) continue;
     const [wx, wz] = toWorld(dx, dz);
-    if (isPointOnMireDock(wx, wz, 1.5)) continue;
+    if (isPointOnMireDock(wx, wz, 1.5) || isPointInFrostCastle(wx, wz, 4.5)) continue;
     if (ROADSIDE_GAMBLERS.some((gm) => Math.hypot(wx - gm.tableX, wz - gm.tableZ) < 4.8)) continue;
     const wy = getHeight(wx, wz);
     const s = 0.9 + hash2(i, 839) * 1.6;
@@ -1901,7 +2338,7 @@ function buildWorldMesh() {
     if (Math.hypot(dx + 112, dz + 14) < 22 || Math.hypot(dx + 102, dz + 86) < 19 || Math.hypot(dx + 98, dz - 74) < 19) continue;
     if (Math.hypot(dx + 74, dz - 108) < 26 || Math.hypot(dx + 128, dz - 46) < 16) continue;
     const [wx, wz] = toWorld(dx, dz);
-    if (isPointOnMireDock(wx, wz, 1.5)) continue;
+    if (isPointOnMireDock(wx, wz, 1.5) || isPointInFrostCastle(wx, wz, 4.5)) continue;
     if (ROADSIDE_GAMBLERS.some((gm) => Math.hypot(wx - gm.tableX, wz - gm.tableZ) < 4.8)) continue;
     const wy = getHeight(wx, wz);
     const s = 0.8 + hash2(i, 929) * 0.8;
@@ -2035,7 +2472,7 @@ function buildFoliageMesh() {
     if (Math.hypot(dx, dz) < 27 || ringRoadDistD(dx, dz) < 4.2 || Math.hypot(dx - 60, dz - 96) < 9.5) continue;
     if (Math.hypot(dx + 122, dz - 4) < 15 || Math.hypot(dx + 128, dz - 46) < 12 || Math.hypot(dx + 114, dz + 94) < 9 || Math.hypot(dx + 132, dz + 54) < 16 || Math.hypot(dx + 32, dz + 106) < 12 || Math.hypot(dx + 38, dz - 92) < 11) continue;
     const [wx, wz] = toWorld(dx, dz);
-    if (isPointOnMireDock(wx, wz, 1.5)) continue;
+    if (isPointOnMireDock(wx, wz, 1.5) || isPointInFrostCastle(wx, wz, 4.5)) continue;
     if (ROADSIDE_GAMBLERS.some((gm) => Math.hypot(wx - gm.tableX, wz - gm.tableZ) < 4.8)) continue;
     const wy = getHeight(wx, wz);
     if (wy < -0.2 || wy > 39) continue;
@@ -2383,6 +2820,12 @@ const SoundFX = (() => {
         src.start(now);
       }
     },
+    stopWolfAttack() {
+      if (!wolfAttackAudio.paused) {
+        wolfAttackAudio.pause();
+        wolfAttackAudio.currentTime = 0;
+      }
+    },
     updateAmbient(active, wFrost, wCanopy) {
       if (!ctx || !windGain || !windFilter) return;
       const t = ctx.currentTime;
@@ -2412,6 +2855,8 @@ const MusicManager = (() => {
   const BOSS_TRACK = "assets/audio/boss_monolith.mp3";
   const MAX_GAIN = 0.65;
   const FADE_SPEED = 0.25;
+  const NORMAL_DEFAULT_VOL = 0.14;
+  const BOSS_DEFAULT_VOL = 0.35;
 
   const overworldAudio = new Audio(OVERWORLD_TRACKS[0]);
   overworldAudio.preload = "auto";
@@ -2435,12 +2880,22 @@ const MusicManager = (() => {
   let conduitVol = 0;
   let bossVol = 0;
 
-  function getTargetGain(duckForFanfare = false) {
-    if (!settings.music) return 0;
-    const raw = Math.max(0, Math.min(1, Number(settings.musicVolume ?? 0.14)));
+  function getEffectiveVolume(forMode = mode) {
+    const raw = Math.max(0, Math.min(1, Number(settings.musicVolume ?? NORMAL_DEFAULT_VOL)));
     if (raw <= 0.001) return 0;
-    // Gentle perceptual curve: default 14% -> ~0.041 gain (soft ambient bed); 100% -> 0.65 gain
-    const base = Math.pow(raw, 1.4) * MAX_GAIN;
+    // Monolith boss battle boosts default 14% -> 35% (scales proportionally with user slider, capped at 100%)
+    // and automatically returns to 14% (normal level) back in the overworld / conduit.
+    return forMode === "boss"
+      ? Math.min(1, raw * (BOSS_DEFAULT_VOL / NORMAL_DEFAULT_VOL))
+      : raw;
+  }
+
+  function getTargetGain(duckForFanfare = false, forMode = mode) {
+    if (!settings.music) return 0;
+    const eff = getEffectiveVolume(forMode);
+    if (eff <= 0.001) return 0;
+    // Gentle perceptual curve: default 14% -> ~0.041 gain (overworld), 35% -> ~0.150 gain (Monolith boss)
+    const base = Math.pow(eff, 1.4) * MAX_GAIN;
     return duckForFanfare ? base * 0.42 : base;
   }
 
@@ -2587,6 +3042,7 @@ const MusicManager = (() => {
         unlocked,
         musicEnabled: settings.music,
         musicVolumeSetting: settings.musicVolume,
+        effectiveVolumePercent: Math.round(getEffectiveVolume(mode) * 100),
         targetGain: Number(getTargetGain().toFixed(4)),
         overworldTrack: OVERWORLD_TRACKS[overworldIdx],
         overworldPaused: overworldAudio.paused,
@@ -2636,12 +3092,14 @@ const WEAPON_ICON = { sword: "🗡", bow: "🏹", staff: "🪄", fists: "✊" };
 const hostileVillages = new Map(); // normVillage -> seconds remaining of village alarm
 
 const NPC_WORLD = NPCS.map((n, idx) => {
-  const [wx, wz] = toWorld(n.dx, n.dz);
+  let [wx, wz] = toWorld(n.dx, n.dz);
+  const villageKey = n.isRural ? null : normVillage(n.village);
+  if (villageKey === "mirehollow") [wx, wz] = nearestPointOnMireDock(wx, wz, 2.0);
   const weapon = getWeaponForNamedNpc(n);
   return {
     ...n,
     isRural: Boolean(n.isRural),
-    villageKey: n.isRural ? null : normVillage(n.village),
+    villageKey,
     weapon,
     wx, wy: getSurfaceHeight(wx, wz), wz,
     homeX: wx, homeZ: wz,
@@ -2670,13 +3128,15 @@ const BACKGROUND_NPCS = (() => {
     for (let i = 0; i < count; i++) {
       const a = hash2(seq, 11) * Math.PI * 2;
       const r = (0.25 + hash2(seq, 29) * 0.75) * spreadD;
-      const [wx, wz] = toWorld(cxD + Math.cos(a) * r, czD + Math.sin(a) * r);
+      let [wx, wz] = toWorld(cxD + Math.cos(a) * r, czD + Math.sin(a) * r);
+      const vKey = normVillage(villageName);
+      if (vKey === "mirehollow") [wx, wz] = nearestPointOnMireDock(wx, wz, 2.0);
       const model = VILLAGER_MODELS[seq % VILLAGER_MODELS.length];
       list.push({
         id: `villager_${seq}`,
         name: `${villageName} Villager`,
         village: villageName,
-        villageKey: normVillage(villageName),
+        villageKey: vKey,
         alignment: "good",
         weapon: getWeaponForVillager(model, seq),
         model,
@@ -3252,6 +3712,7 @@ function enterConduitFromOverworld(waveNum, opts = {}) {
   interactPrompt.classList.add("hidden");
   combat.bow.drawing = false;
   combat.bow.charge = 0;
+  SoundFX.stopWolfAttack();
   portalWarp = { t: 0, duration: 3.0, yaw: 0, pitch: 0, targetWave: waveNum, opts };
   SoundFX.conduitWarp();
   relockPointer();
@@ -3343,6 +3804,7 @@ function enterDemonBossFromOverworld() {
   interactPrompt.classList.add("hidden");
   combat.bow.drawing = false;
   combat.bow.charge = 0;
+  SoundFX.stopWolfAttack();
   portalWarp = { t: 0, duration: 3.0, yaw: 0, pitch: 0, mode: "demon_boss" };
   SoundFX.conduitWarp();
   relockPointer();
@@ -5923,6 +6385,7 @@ function handlePlayerDeath(sourceName) {
   combat.bow.drawing = false;
   combat.bow.charge = 0;
   combat.enemyArrows = [];
+  SoundFX.stopWolfAttack();
 
   // 2-Strike Village Defense Escalation:
   // Strike 1 -> Respawn at that village, now WARY / SKEPTICAL (calmed down, redeemable!)
@@ -6033,6 +6496,14 @@ function spawnWorldPopup(wx, wy, wz, text, crit = false) {
   combat.popups.push({ wx, wy, wz, vy: 1.6, life: 0.85, el });
 }
 
+function syncWolfAttackAudio() {
+  if (wolfAttackAudio.paused) return;
+  const anyAttackingWolf = combat.entities.some(
+    (e) => e.state !== "dead" && e.isAnimal && e.kind === "wolf" && e.state === "chase"
+  );
+  if (!anyAttackingWolf) SoundFX.stopWolfAttack();
+}
+
 function firePlayerArrow() {
   const bowStats = computeBowStats(state, UPGRADES);
   const rawCharge = Math.max(0.0, Math.min(1.0, combat.bow.charge));
@@ -6065,10 +6536,11 @@ function firePlayerArrow() {
   // Spawn slightly forward along aim ray so shots track cleanly onto crosshair
   const isTutActive = state.tutorialStep === 2 || state.tutorialStep === 3;
   if (demonSession) {
+    if (demonSession.disintegrating || demonSession.finished) return;
     demonSession.arrows.push({
-      x: camX + fx * 0.9,
-      y: camY + fy * 0.9 - 0.08,
-      z: camZ + fz * 0.9,
+      x: camX + fx * 1.45,
+      y: camY + fy * 1.45 - 0.14,
+      z: camZ + fz * 1.45,
       vx: dx * speed,
       vy: dy * speed,
       vz: dz * speed,
@@ -6350,6 +6822,7 @@ function applyDamageToEntity(ent, dmg, isCrit, mode = false, byAlly = false) {
     if (vKeyDeath) villageAnimalGrace.set(vKeyDeath, Math.max(villageAnimalGrace.get(vKeyDeath) || 0, 1.0));
     ent.state = "dead";
     ent.respawnTimer = ent.isWild ? 45 : 999999;
+    syncWolfAttackAudio();
     if (!byAlly) {
       state.stats.kills += 1;
       if (ent.meatDrop > 0) {
@@ -6814,10 +7287,11 @@ function updateCompasses(playerDeg, objNav) {
   if (objNav) markers.push({ glyph: "★", label: objNav.label, wx: objNav.wx, wz: objNav.wz, cls: "solid mission", clamp: true });
   if (state.waypoint) markers.push({ glyph: "♠", label: "Custom Waypoint", wx: state.waypoint.wx, wz: state.waypoint.wz, cls: "solid waypoint", clamp: true });
 
-  // Wild Gold Exchange Compass Marker (always shows golden coin icon pointing to chosen closest-village NPC!)
+  // Wild Gold Exchange Compass Marker (bright custom gleaming Gold Nugget SVG — never a silver coin!)
   const gxCompass = getGoldExchangeTargetPos();
   if (gxCompass) {
-    markers.push({ glyph: "🪙", label: `Gold Exchange: ${gxCompass.name} (${state.player.goldNuggets * GOLD_NUGGET_VALUE} Coin)`, wx: gxCompass.wx, wz: gxCompass.wz, cls: "solid shop", clamp: true });
+    const goldNuggetSvg = `<svg width="26" height="26" viewBox="0 0 28 28" aria-hidden="true"><defs><linearGradient id="gnG" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#fff4a8"/><stop offset="45%" stop-color="#ffd23f"/><stop offset="100%" stop-color="#c97b10"/></linearGradient></defs><polygon points="7,6 19,4 25,11 23,21 12,24 4,19 3,11" fill="url(#gnG)" stroke="#5c3305" stroke-width="2" stroke-linejoin="round"/><polygon points="8,8 17,7 20,12 13,15 7,13" fill="#fff9cc" opacity="0.65"/><circle cx="21" cy="7" r="2.2" fill="#ffffff"/></svg>`;
+    markers.push({ glyph: goldNuggetSvg, label: `Gold Nugget Exchange: ${gxCompass.name} (+${state.player.goldNuggets * GOLD_NUGGET_VALUE} Coin)`, wx: gxCompass.wx, wz: gxCompass.wz, cls: "solid gold", clamp: true });
   }
 
   // Nearby Archery Shop Huts, Shrines, Monolith & NPCs (hidden during opening intro so only the tutorial boar shows!)
@@ -7371,6 +7845,18 @@ function buildTestBench() {
     player.pitch = 0.02;
     resetWorldForState();
     toast("🃏 Step up to Slick Barnaby's gilded casino show-wagon and press [E] or Click to play 3-Card Monte, Crown & Anchor, or High-Low!");
+    relockPointer();
+  });
+
+  addCard("28. 🏰 Frostspire Mountaintop Citadel & Great Hall Interior", "Walk through the South Gatehouse into the fortified Courtyard, Armory, Vaulted Great Hall, Hearths & Royal Throne!", () => {
+    state = createDefaultState(1);
+    state.tutorialStep = 5;
+    player.x = 0; player.z = -248.5;
+    player.y = getSurfaceHeight(player.x, player.z) + 2.4;
+    player.yaw = 0;
+    player.pitch = 0.04;
+    resetWorldForState();
+    toast("🏰 Walk North through the South Gatehouse into Frostspire Citadel's Courtyard and Vaulted Great Hall!");
     relockPointer();
   });
 }
@@ -8052,6 +8538,27 @@ function pickCharacterFrame(mesh, actor, nowSec, { isMoving = false, isRunning =
 // ---------------------------------------------------------------------------
 function updateWanderer(p, dt, isFrozen) {
   if (p.wanderR <= 0) { p.isMoving = false; p.isRunning = false; return; }
+  // If any Mirehollow NPC ever ended up off the wooden dock in the swamp water, actively gravitate them right back onto the dock!
+  if (p.villageKey === "mirehollow" && getMireDockHeight(p.wx, p.wz) < -10) {
+    const [dxDock, dzDock] = nearestPointOnMireDock(p.wx, p.wz, 2.0);
+    const rx = dxDock - p.wx, rz = dzDock - p.wz;
+    const rd = Math.hypot(rx, rz);
+    if (rd > 0.35) {
+      const step = Math.min(rd, Math.max(4.2, p.speed * 1.9) * dt);
+      p.wx += (rx / rd) * step;
+      p.wz += (rz / rd) * step;
+      p.wy = getSurfaceHeight(p.wx, p.wz);
+      p.yaw = Math.atan2(rx, rz);
+      p.walkPhase += dt * 7.5;
+      p.isMoving = true;
+      p.isRunning = rd > 4.0;
+    } else {
+      p.wx = dxDock; p.wz = dzDock; p.wy = getSurfaceHeight(dxDock, dzDock);
+      p.targetX = dxDock; p.targetZ = dzDock;
+      p.isMoving = false; p.isRunning = false;
+    }
+    return;
+  }
   if (isFrozen) {
     p.isMoving = false; p.isRunning = false;
     const dx = player.x - p.wx, dz = player.z - p.wz;
@@ -8066,14 +8573,18 @@ function updateWanderer(p, dt, isFrozen) {
     p.wait = 1.6 + Math.random() * 3.5;
     const a = Math.random() * Math.PI * 2;
     const r = Math.random() * p.wanderR;
-    p.targetX = Math.max(-HALF + 22, Math.min(HALF - 22, p.homeX + Math.cos(a) * r));
-    p.targetZ = Math.max(-HALF + 22, Math.min(HALF - 22, p.homeZ + Math.sin(a) * r));
+    let tx = Math.max(-HALF + 22, Math.min(HALF - 22, p.homeX + Math.cos(a) * r));
+    let tz = Math.max(-HALF + 22, Math.min(HALF - 22, p.homeZ + Math.sin(a) * r));
+    if (p.villageKey === "mirehollow") [tx, tz] = nearestPointOnMireDock(tx, tz, 1.8);
+    p.targetX = tx;
+    p.targetZ = tz;
     return;
   }
   const step = Math.min(dist, p.speed * dt);
   const nx = p.wx + (dx / dist) * step, nz = p.wz + (dz / dist) * step;
   if (p.villageKey === "mirehollow" && getMireDockHeight(nx, nz) < -10) {
-    p.targetX = p.wx; p.targetZ = p.wz; p.wait = 0.9; p.isMoving = false; p.isRunning = false; return;
+    const [sx, sz] = nearestPointOnMireDock(p.homeX, p.homeZ, 1.8);
+    p.targetX = sx; p.targetZ = sz; p.wait = 0.5; p.isMoving = false; p.isRunning = false; return;
   }
   const nextH = getSurfaceHeight(nx, nz);
   if (Math.abs(nextH - p.wy) > 2.4) { p.targetX = p.wx; p.targetZ = p.wz; p.wait = 0.8; p.isMoving = false; p.isRunning = false; return; }
@@ -8715,6 +9226,9 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
     }
   }
 
+  // Stop the wolf/dog attack SFX immediately once NO live wolves are attacking/chasing Sparrow!
+  syncWolfAttackAudio();
+
   // Detect attacking wild animals OR active Village Siege raiders inside any village -> Village Defense kicks in & grants +1.0s friendly-fire immunity!
   villageAnimalTargets.clear();
   if (!isIntroIsolated()) {
@@ -8768,7 +9282,7 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
     }
   }
 
-  // Village Defense vs. Attacking Wild Animals (Allied villagers sprint in and slay attacking predators!)
+  // Village Defense vs. Attacking Wild Animals (Allied villagers sprint in and slay attacking predators—Mirehollow stays dry on the dock!)
   const runNpcAnimalDefense = (actor, animal) => {
     if (actor.hitFlash > 0) actor.hitFlash = Math.max(0, actor.hitFlash - rawDt);
     if (actor.swingAnim > 0) actor.swingAnim = Math.max(0, actor.swingAnim - rawDt);
@@ -8780,11 +9294,20 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
     actor.yaw = Math.atan2(dx, dz);
     actor.attackCooldown -= worldDt;
 
+    const tryStepActor = (stepX, stepZ) => {
+      const nx = actor.wx + stepX, nz = actor.wz + stepZ;
+      if (actor.villageKey === "mirehollow" && getMireDockHeight(nx, nz) < -10) {
+        // Hold at the wooden dock railing instead of jumping into the swamp water!
+        return false;
+      }
+      actor.wx = nx;
+      actor.wz = nz;
+      actor.wy = getSurfaceHeight(nx, nz);
+      return true;
+    };
+
     if (actor.weapon === "bow") {
-      if (d > 26) {
-        actor.wx += (dx / d) * 10.5 * worldDt;
-        actor.wz += (dz / d) * 10.5 * worldDt;
-        actor.wy = getHeight(actor.wx, actor.wz);
+      if (d > 26 && tryStepActor((dx / d) * 10.5 * worldDt, (dz / d) * 10.5 * worldDt)) {
         actor.walkPhase += worldDt * 11.0;
         actor.isMoving = true; actor.isRunning = true;
       } else {
@@ -8799,14 +9322,12 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
     } else {
       const moveSpd = actor.weapon === "sword" ? 13.8 : 12.6;
       const dmg = actor.weapon === "sword" ? 30 : actor.weapon === "staff" ? 26 : 22;
-      if (d > 2.6) {
-        actor.wx += (dx / d) * moveSpd * worldDt;
-        actor.wz += (dz / d) * moveSpd * worldDt;
-        actor.wy = getHeight(actor.wx, actor.wz);
+      const stepped = d > 2.6 ? tryStepActor((dx / d) * moveSpd * worldDt, (dz / d) * moveSpd * worldDt) : false;
+      if (stepped) {
         actor.walkPhase += worldDt * 13.5;
         actor.isMoving = true; actor.isRunning = true;
-      } else if (actor.attackCooldown <= 0) {
-        actor.attackCooldown = 0.72;
+      } else if (actor.attackCooldown <= 0 && (d <= 3.0 || (actor.villageKey === "mirehollow" && d <= 22))) {
+        actor.attackCooldown = actor.villageKey === "mirehollow" && d > 3.0 ? 1.15 : 0.72;
         actor.swingAnim = 0.30;
         SoundFX.melee();
         applyDamageToEntity(animal, dmg, false, false, true);
@@ -8836,13 +9357,13 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
       if (d > 38) {
         actor.wx += (dx / d) * bowChaseSpd * worldDt;
         actor.wz += (dz / d) * bowChaseSpd * worldDt;
-        actor.wy = getHeight(actor.wx, actor.wz);
+        actor.wy = getSurfaceHeight(actor.wx, actor.wz);
         actor.walkPhase += worldDt * 11.0;
         actor.isMoving = true; actor.isRunning = true;
       } else if (d < 10) {
         actor.wx -= (dx / d) * 4.8 * worldDt;
         actor.wz -= (dz / d) * 4.8 * worldDt;
-        actor.wy = getHeight(actor.wx, actor.wz);
+        actor.wy = getSurfaceHeight(actor.wx, actor.wz);
         actor.walkPhase += worldDt * 7.5;
         actor.isMoving = true; actor.isRunning = false;
       } else {
@@ -8872,7 +9393,7 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
       if (d > 2.8) {
         actor.wx += (dx / d) * moveSpd * worldDt;
         actor.wz += (dz / d) * moveSpd * worldDt;
-        actor.wy = getHeight(actor.wx, actor.wz);
+        actor.wy = getSurfaceHeight(actor.wx, actor.wz);
         actor.walkPhase += worldDt * (isVillageDefender ? 15.0 : 9.8);
         actor.isMoving = true; actor.isRunning = true;
       } else if (actor.attackCooldown <= 0) {
@@ -9727,6 +10248,8 @@ function frame(now) {
         onBossCast: () => SoundFX.bowShoot(0.8, true),
         onPhaseShift: () => SoundFX.killChord(),
         onBossDisintegrate: () => {
+          combat.bow.drawing = false;
+          combat.bow.charge = 0;
           SoundFX.killChord();
           killFlashOverlay.classList.add("active");
           setTimeout(() => killFlashOverlay.classList.remove("active"), 450);
@@ -10066,6 +10589,7 @@ function frame(now) {
           player.z = s.wz + (dz / dist) * s.colR;
         }
       }
+      applyCastleWallCollision(player, 0.85);
       const prevBob = player.bob;
       player.bob += rawDt * (keys[settings.keys.jog] ? 13 : 9);
       if (player.onGround && Math.floor(prevBob / Math.PI) !== Math.floor(player.bob / Math.PI)) {
@@ -10094,6 +10618,7 @@ function frame(now) {
           player.z = s.wz + (dz / dist) * s.colR;
         }
       }
+      applyCastleWallCollision(player, 0.85);
       const damp = Math.exp(-6.2 * rawDt);
       player.kbVx *= damp;
       player.kbVz *= damp;
@@ -10198,7 +10723,11 @@ function frame(now) {
   if (!onTitle) {
     const { dCrater, wFrost, wSun, wMire, wCanopy } = ambB;
     const pdx = player.x * DIORAMA_SCALE, pdz = player.z * DIORAMA_SCALE;
+    const inCastleHall = Math.abs(player.x) < 15.0 && player.z < -275.4 && player.z > -297.4;
+    const inCastleCourt = !inCastleHall && isPointInFrostCastle(player.x, player.z, 0.0);
     regionNameEl.textContent = dCrater < 30 ? "GREAT CONDUIT CRATER"
+      : inCastleHall ? "FROSTSPIRE CITADEL • GREAT HALL"
+      : inCastleCourt ? "FROSTSPIRE CITADEL • COURTYARD"
       : Math.hypot(pdx + 102, pdz + 86) < 22 ? "RED-DUNE OUTPOST"
       : Math.hypot(pdx + 132, pdz + 54) < 22 ? "SUNKEN SUN-SPIRE RUINS"
       : Math.hypot(pdx + 128, pdz - 46) < 20 ? "WHISPERING ARCH • MIRAGE OASIS"
@@ -10492,9 +11021,15 @@ function frame(now) {
   gl.uniform1f(loc.uLanternStrength, !onTitle && state.lanternLit ? 3.2 * flicker : 0.0);
   gl.uniform1f(loc.uConduitY, getHeight(0, 0) + 3.0);
   gl.uniform1f(loc.uConduitStrength, 2.4 + Math.sin(now * 0.0024) * 1.4);
-  const cf0 = CAMPFIRES[0];
-  gl.uniform3f(loc.uFirePos, cf0.wx, cf0.wy + 1.4, cf0.wz);
-  gl.uniform1f(loc.uFireStrength, 2.4 * flicker);
+  let nearestFire = CAMPFIRES[0], nearestFireD = Infinity;
+  for (const cf of CAMPFIRES) {
+    const fd = Math.hypot(camX - cf.wx, camZ - cf.wz);
+    if (fd < nearestFireD) { nearestFireD = fd; nearestFire = cf; }
+  }
+  const inCastleFire = nearestFire?.village === "Frostspire Great Hall" && nearestFireD < 26;
+  const fireLum = (inCastleFire ? 4.4 : 2.4) * flicker;
+  gl.uniform3f(loc.uFirePos, nearestFire.wx, nearestFire.wy + (inCastleFire ? 2.2 : 1.4), nearestFire.wz);
+  gl.uniform1f(loc.uFireStrength, fireLum);
 
   // Sky Pass: Vibrant blue gradient sky dome + drifting 3D fluffy cumulus clouds by day, starry night sky by night!
   {
@@ -10536,7 +11071,7 @@ function frame(now) {
     gl.uniform1f(loc.uFogDensity, finalFogDensity);
     gl.uniform3f(loc.uCamPos, camX, camY, camZ);
     gl.uniform1f(loc.uLanternStrength, !onTitle && state.lanternLit ? 3.2 * flicker : 0.0);
-    gl.uniform1f(loc.uFireStrength, 2.4 * flicker);
+    gl.uniform1f(loc.uFireStrength, fireLum);
     gl.uniform1f(loc.uConduitStrength, 2.4 + Math.sin(now * 0.0024) * 1.4);
     gl.uniformMatrix4fv(loc.uView, false, view);
     gl.enable(gl.CULL_FACE); gl.depthMask(true);
@@ -10561,8 +11096,41 @@ function frame(now) {
   // Campfire glowing flames
   for (const cf of CAMPFIRES) {
     if (Math.hypot(camX - cf.wx, camZ - cf.wz) > 130) continue;
-    const fh = 0.9 + Math.sin(now * 0.015 + cf.wx) * 0.25;
-    dyn.addPyramid(cf.wx, cf.wy + 0.4, cf.wz, 0.45, fh, 5, [1.0, 0.56, 0.12], 1.3);
+    const isHearth = cf.village === "Frostspire Great Hall";
+    const fh = (isHearth ? 1.65 : 0.9) + Math.sin(now * 0.015 + cf.wx) * (isHearth ? 0.38 : 0.25);
+    dyn.addPyramid(cf.wx, cf.wy + (isHearth ? 0.65 : 0.4), cf.wz, isHearth ? 0.68 : 0.45, fh, 5, [1.0, 0.56, 0.12], isHearth ? 1.75 : 1.3);
+    if (isHearth) {
+      dyn.addPyramid(cf.wx, cf.wy + 0.72, cf.wz - 0.42, 0.38, fh * 0.78, 5, [1.0, 0.84, 0.28], 1.9);
+      dyn.addPyramid(cf.wx, cf.wy + 0.72, cf.wz + 0.42, 0.38, fh * 0.72, 5, [1.0, 0.40, 0.10], 1.7);
+    }
+  }
+
+  // Frostspire Citadel & Great Hall Live Brazier / Wall-Sconce Flames + Royal Honor Guard Knights!
+  if (Math.hypot(camX - CASTLE_CX, camZ - CASTLE_CZ) < 150) {
+    // 2 South Gatehouse Entrance Braziers + 2 Grand Staircase Braziers
+    for (const [bx, by, bz] of [
+      [-4.5, CASTLE_COURT_Y + 1.68, -254.2], [4.5, CASTLE_COURT_Y + 1.68, -254.2],
+      [-5.1, CASTLE_COURT_Y + 2.10, -272.2], [5.1, CASTLE_COURT_Y + 2.10, -272.2],
+    ]) {
+      const f = 0.82 + Math.sin(nowSec * 11 + bx + bz) * 0.20;
+      dyn.addPyramid(bx, by, bz, 0.36, f, 5, [1.0, 0.52, 0.12], 1.7);
+      dyn.addPyramid(bx, by + 0.1, bz, 0.20, f * 0.7, 5, [1.0, 0.88, 0.34], 1.9);
+    }
+    // 6 Great Hall Interior Pillar Wall-Sconces
+    for (const side of [-1, 1]) {
+      for (const pz of [-279.5, -285.0, -290.5]) {
+        const sx = side * 7.08, sy = CASTLE_HALL_Y + 3.40;
+        const f = 0.55 + Math.sin(nowSec * 12 + pz + side) * 0.14;
+        dyn.addPyramid(sx, sy, pz, 0.20, f, 4, [1.0, 0.62, 0.16], 1.8);
+      }
+    }
+    // 4 Royal Honor Guard Knights standing sentinel at the South Gatehouse & Throne Dais!
+    if (!isIntroIsolated()) {
+      for (const g of CASTLE_HONOR_GUARDS) {
+        const gm = pickCharacterFrame(GLB_CACHE[g.model] || GLB_CACHE.soldier, g, nowSec, { isMoving: false });
+        if (gm) glbQueue.push({ mesh: gm, mat: mat4Character(g.wx, g.wy, g.wz, g.yaw, 1.06, 1.06, 1.06, 0) });
+      }
+    }
   }
 
   // Floating emerald beacon above each of the 5 Archery Shop Huts
