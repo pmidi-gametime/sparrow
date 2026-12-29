@@ -88,11 +88,11 @@ Whenever editing JS, CSS, JSON, or diorama files, bump the corresponding `?v=` q
 
 | File | Imported From | Current Version |
 | --- | --- | --- |
-| `styles.css` | `index.html` | `?v=14` |
+| `styles.css` | `index.html` | `?v=15` |
 | `diorama/index.html` | `index.html` | `?embed=1&v=7` |
 | `diorama/main.js` | `diorama/index.html` | `?v=7` |
-| `src/main.js` | `index.html` | `?v=48` |
-| `src/state.js` | `src/main.js` | `?v=25` |
+| `src/main.js` | `index.html` | `?v=51` |
+| `src/state.js` | `src/main.js` | `?v=26` |
 | `src/glbLoader.js` | `src/main.js` | `?v=49` |
 | `src/combat.js` | `src/main.js` | `?v=24` |
 | `src/shopUI.js` | `src/main.js` | `?v=22` |
@@ -101,7 +101,7 @@ Whenever editing JS, CSS, JSON, or diorama files, bump the corresponding `?v=` q
 | `src/demonBoss.js` | `src/main.js` | `?v=21` |
 | `data/upgrades.json` | `src/main.js` | `?v=24` |
 | `data/npcs.json` | `src/main.js` | `?v=28` |
-| `data/missions.json` | `src/main.js` | `?v=29` |
+| `data/missions.json` | `src/main.js` | `?v=30` |
 
 ---
 

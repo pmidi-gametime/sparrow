@@ -5,7 +5,7 @@ import {
   isUpgradeLocked, POINT_OF_NO_RETURN_COUNT,
   VILLAGE_SIDE_JOB_CAP, VILLAGE_HEAT_HOSTILE, isVillageHot, isVillageWary, isVillageExiled, isVillageFastTravelUnlocked,
   hasClearedAllConduitWaves, getMissingWaveUpgrades, applyPlayerDamageWithShield,
-} from "./state.js?v=25";
+} from "./state.js?v=26";
 import {
   CONDUIT_WAVES, ETHEREAL_REALMS, ALL_15_UPGRADES, getWaveDef,
   createConduitSession, updateConduitSession, buildConduitSceneMeshes,
@@ -34,7 +34,7 @@ if (!gl) {
 const [UPGRADES, NPCS, MISSIONS] = await Promise.all([
   fetch("./data/upgrades.json?v=24").then((r) => r.json()),
   fetch("./data/npcs.json?v=28").then((r) => r.json()),
-  fetch("./data/missions.json?v=29").then((r) => r.json()),
+  fetch("./data/missions.json?v=30").then((r) => r.json()),
 ]);
 
 let state = createDefaultState(1);
@@ -912,6 +912,34 @@ const ARCHERY_SHOPS = [
 // Include shop huts in solid building collision
 for (const sh of ARCHERY_SHOPS) WORLD_STRUCTURES.push(sh);
 
+// Snap each Roadside Gambler booth cleanly onto the exact grassy outer shoulder of RING_LOOP, facing 90° straight at the path!
+function snapGamblerToRoadShoulder(approxDx, approxDz, offsetD = 3.85) {
+  let bestD = Infinity, bestX = approxDx, bestZ = approxDz, bestTx = 1, bestTz = 0;
+  for (let i = 0; i < RING_LOOP.length; i++) {
+    const [ax, az] = RING_LOOP[i];
+    const [bx, bz] = RING_LOOP[(i + 1) % RING_LOOP.length];
+    const vx = bx - ax, vz = bz - az;
+    const len2 = vx * vx + vz * vz || 1;
+    const t = Math.max(0, Math.min(1, ((approxDx - ax) * vx + (approxDz - az) * vz) / len2));
+    const px = ax + vx * t, pz = az + vz * t;
+    const d = Math.hypot(approxDx - px, approxDz - pz);
+    if (d < bestD) {
+      bestD = d; bestX = px; bestZ = pz;
+      const l = Math.hypot(vx, vz) || 1;
+      bestTx = vx / l; bestTz = vz / l;
+    }
+  }
+  let nx = -bestTz, nz = bestTx;
+  if (nx * bestX + nz * bestZ < 0) { nx = -nx; nz = -nz; }
+  return {
+    dx: bestX + nx * offsetD,
+    dz: bestZ + nz * offsetD,
+    yaw: Math.atan2(-nx, -nz), // Faces perpendicularly INWARD straight toward the road!
+    roadDx: bestX,
+    roadDz: bestZ,
+  };
+}
+
 // 4 Roadside Hustlers / Gamblers seated right off the main Ring Road between villages (3-Card Monte, Crown & Anchor, High-Low!)
 const ROADSIDE_GAMBLERS = [
   {
@@ -919,7 +947,7 @@ const ROADSIDE_GAMBLERS = [
     name: "Slick Barnaby",
     roadLabel: "Oakhaven ↔ Sunreach Road",
     model: "man_long_sleeves",
-    dx: -42, dz: 48, yaw: 0.72,
+    approxDx: -45, approxDz: 44,
     greeting: "Quick eyes, quicker coin! Pull up a stool—care for Three-Card Monte, Crown & Anchor, or High-Low?",
     winLine: "Blasted hawk-eyes! Take your silver before I go broke!",
     loseLine: "Ha! The hand is quicker than the eye, archer. Double or nothing?",
@@ -929,7 +957,7 @@ const ROADSIDE_GAMBLERS = [
     name: "Lucky Margo",
     roadLabel: "Oakhaven ↔ Verdant Canopy Trail",
     model: "witch",
-    dx: 40, dz: 70, yaw: -0.88,
+    approxDx: 42, approxDz: 66,
     greeting: "Gold won on the open road spends sweetest. Fancy a hand of Monte or a toss of the ivory dice?",
     winLine: "Well played, Sparrow! Fortune smiles on steady hands.",
     loseLine: "Better luck on the next flip, friend—coin always circles back!",
@@ -939,7 +967,7 @@ const ROADSIDE_GAMBLERS = [
     name: "Dice-Eye Vance",
     roadLabel: "Sunreach ↔ Frostspire Pass",
     model: "hooded_adventurer",
-    dx: -40, dz: -46, yaw: 2.25,
+    approxDx: -28, approxDz: -45,
     greeting: "Cold mountain wind, hot tavern dice. Step out of the draft and double your purse!",
     winLine: "Ice in your veins! Here's your payout, fair and square.",
     loseLine: "Oof, cold roll! Shake off the frost and try another round?",
@@ -949,19 +977,21 @@ const ROADSIDE_GAMBLERS = [
     name: "Three-Finger Sal",
     roadLabel: "Mirehollow ↔ Frostspire Road",
     model: "farmer",
-    dx: 48, dz: -24, yaw: -2.05,
+    approxDx: 46, approxDz: -26,
     greeting: "Three cards, one Golden Sparrow, honest hands—mostly! Step up and name your wager!",
     winLine: "Three fingers ain't fast enough for you! Take the pot!",
     loseLine: "Lost track of the Sparrow, eh? Happens to the best shots on the Ring!",
   },
 ].map((g) => {
-  const [twx, twz] = toWorld(g.dx, g.dz);
+  const placed = snapGamblerToRoadShoulder(g.approxDx, g.approxDz, 3.85);
+  const [twx, twz] = toWorld(placed.dx, placed.dz);
   const wy = getSurfaceHeight(twx, twz);
-  // Seat gambler right behind their wooden gaming table facing the road!
-  const fx = Math.sin(g.yaw), fz = Math.cos(g.yaw);
+  // Seat gambler right behind their wooden gaming table (away from road), facing straight toward the path!
+  const fx = Math.sin(placed.yaw), fz = Math.cos(placed.yaw);
   const seatX = twx - fx * 1.15, seatZ = twz - fz * 1.15;
   return {
     ...g,
+    dx: placed.dx, dz: placed.dz, yaw: placed.yaw,
     kind: "roadside_gambler",
     tableX: twx, tableZ: twz, tableY: wy,
     wx: seatX, wz: seatZ, wy: getSurfaceHeight(seatX, seatZ),
@@ -1492,12 +1522,12 @@ function buildWorldMesh() {
     const pt = (lx, ly, lz) => [tx + lx * c + lz * s, ty + ly, tz - lx * s + lz * c];
     const oak = [0.42, 0.27, 0.15], darkWood = [0.28, 0.18, 0.10];
     const felt = [0.12, 0.44, 0.25], canvasCol = [0.76, 0.67, 0.50];
-    // Timber gaming table + green tavern felt top + 4 corner legs
+    // Timber gaming table + green tavern felt top + 4 grounded corner legs
     mb.addBox(tx, ty + 0.98, tz, 2.05, 0.12, 1.18, oak, 0, -yaw);
     mb.addBox(tx, ty + 1.055, tz, 1.85, 0.04, 0.98, felt, 0, -yaw);
     for (const [lx, lz] of [[-0.86, -0.46], [0.86, -0.46], [-0.86, 0.46], [0.86, 0.46]]) {
       const [px, py, pz] = pt(lx, 0, lz);
-      mb.addCylinder(px, py - 0.1, pz, 0.09, 0.08, 1.06, 6, darkWood);
+      mb.addCylinder(px, py - 0.55, pz, 0.09, 0.08, 1.52, 6, darkWood);
     }
     // 3 Playing Cards spread across the felt (center Golden Sparrow card glints gold!)
     for (let ci = -1; ci <= 1; ci++) {
@@ -1511,26 +1541,26 @@ function buildWorldMesh() {
     mb.addBox(d2x, d2y, d2z, 0.11, 0.11, 0.11, [0.97, 0.95, 0.88], 0.1, -yaw - 0.3);
     const [gcx, gcy, gcz] = pt(-0.68, 1.08, -0.16);
     mb.addCylinder(gcx, gcy, gcz, 0.13, 0.13, 0.16, 8, [0.98, 0.80, 0.24], 0.45);
-    // Gambler's stool behind table & Player's inviting stool in front of table
+    // Gambler's stool behind table (away from road) & Player's inviting stool on the road side
     const [gsx, gsy, gsz] = pt(0, 0, -1.15);
-    mb.addCylinder(gsx, gsy - 0.1, gsz, 0.36, 0.34, 0.78, 8, darkWood);
+    mb.addCylinder(gsx, gsy - 0.55, gsz, 0.36, 0.34, 1.24, 8, darkWood);
     mb.addCylinder(gsx, gsy + 0.68, gsz, 0.42, 0.42, 0.10, 8, oak);
     const [psx, psy, psz] = pt(0, 0, 1.25);
-    mb.addCylinder(psx, psy - 0.1, psz, 0.32, 0.30, 0.68, 8, darkWood);
+    mb.addCylinder(psx, psy - 0.55, psz, 0.32, 0.30, 1.14, 8, darkWood);
     mb.addCylinder(psx, psy + 0.58, psz, 0.38, 0.38, 0.10, 8, oak);
-    // Cozy roadside canvas lean-to awning on timber poles + warm glowing roadside lantern!
+    // Cozy roadside canvas lean-to awning on grounded timber poles + warm glowing roadside lantern!
     for (const sx of [-1.45, 1.45]) {
       const [bx, by, bz] = pt(sx, 0, -1.65);
       const [fx, fy, fz] = pt(sx, 0, 0.75);
-      mb.addCylinder(bx, by - 0.2, bz, 0.11, 0.09, 2.75, 6, darkWood);
-      mb.addCylinder(fx, fy - 0.2, fz, 0.11, 0.09, 3.25, 6, darkWood);
+      mb.addCylinder(bx, by - 0.65, bz, 0.11, 0.09, 3.25, 6, darkWood);
+      mb.addCylinder(fx, fy - 0.65, fz, 0.11, 0.09, 3.70, 6, darkWood);
     }
     const [ax, ay, az] = pt(0, 3.05, -0.45);
     mb.addBox(ax, ay, az, 3.45, 0.12, 2.85, canvasCol, 0, -yaw);
     mb.addBox(ax, ay + 0.08, az, 3.48, 0.06, 0.38, [0.72, 0.20, 0.18], 0, -yaw);
-    // Corner roadside lantern post so players spot the gambler camp easily day & night!
+    // Corner roadside lantern post on the road-facing corner so travelers spot it day & night!
     const [lx, ly, lz] = pt(1.58, 0, 0.88);
-    mb.addCylinder(lx, ly - 0.1, lz, 0.11, 0.09, 2.85, 6, darkWood);
+    mb.addCylinder(lx, ly - 0.60, lz, 0.11, 0.09, 3.35, 6, darkWood);
     mb.addOctahedron(lx, ly + 2.95, lz, 0.24, 0.32, 0.24, [1.0, 0.82, 0.34], 1.55);
   }
 
@@ -2757,9 +2787,13 @@ function seedWildAnimals() {
 // Player & World UI State (Spawns deep in the woods far from any village!)
 // ---------------------------------------------------------------------------
 const [tutStartX, tutStartZ] = toWorld(58, 100);
+const [tutBoarX, tutBoarZ] = toWorld(63, 92);
+// Start facing EXACTLY 180 degrees away from the Wild Boar so the player looks around to find it!
+const TUT_BOAR_YAW = Math.atan2(-(tutBoarX - tutStartX), -(tutBoarZ - tutStartZ));
+const TUT_START_YAW = TUT_BOAR_YAW + Math.PI;
 const player = {
   x: tutStartX, z: tutStartZ, y: getHeight(tutStartX, tutStartZ) + 2.4,
-  vy: 0, onGround: true, yaw: 0.35, pitch: -0.02, bob: 0,
+  vy: 0, onGround: true, yaw: TUT_START_YAW, pitch: -0.02, bob: 0,
   moveSpeed: 0,
   fallingOffEdge: false,
   isNight: false, dayLight: 1.0, cycleSec: 90,
@@ -3105,6 +3139,10 @@ function startDemonBossBattle() {
   relockPointer();
 }
 
+function isMalvexDefeated() {
+  return Boolean(state?.flags?.malvexDefeated);
+}
+
 function enterDemonBossFromOverworld() {
   if (!savedOverworldPos) {
     savedOverworldPos = {
@@ -3112,12 +3150,6 @@ function enterDemonBossFromOverworld() {
       z: MIRE_MONOLITH.wz + 8,
       yaw: Math.atan2(-(MIRE_MONOLITH.wx - (MIRE_MONOLITH.wx - 8)), -(MIRE_MONOLITH.wz - (MIRE_MONOLITH.wz + 8))),
     };
-  }
-  const monM = getMissionById("mire_demon_monolith");
-  if (monM && !state.completedMissions.includes(monM.id) && !state.activeMissions.includes(monM.id)) {
-    state.activeMissions.push(monM.id);
-    state.trackedMission = monM.id;
-    autoSave();
   }
   dialogueOpen = false;
   pauseOpen = false;
@@ -3135,7 +3167,7 @@ function enterDemonBossFromOverworld() {
 }
 
 function openMireMonolithModal() {
-  const cleared = state.completedMissions.includes("mire_demon_monolith");
+  const cleared = isMalvexDefeated();
   // Once Malvex is banished, the boss is NOT repeatable — the Purified Cyan Monolith acts as a Health & Shield Shrine!
   if (cleared) {
     const remCd = shrineCooldowns.get("mire_monolith") || 0;
@@ -3183,16 +3215,21 @@ function showDemonBossVictory(session) {
   combat.bow.charge = 0;
   SoundFX.killChord();
 
-  const monM = getMissionById("mire_demon_monolith");
-  const firstClear = monM && !state.completedMissions.includes(monM.id);
+  const MONOLITH_REWARD = 220;
+  const firstClear = !isMalvexDefeated();
   if (firstClear) {
-    completeMissionTurnIn(monM, { suppressPopup: true });
+    if (!state.flags) state.flags = {};
+    state.flags.malvexDefeated = true;
+    state.player.coins += MONOLITH_REWARD;
+    state.stats.coinsEarned = (state.stats.coinsEarned || 0) + MONOLITH_REWARD;
+    state.alignment = Math.min(100, (state.alignment || 0) + 18);
+    autoSave();
   }
 
   openBetaModal(
     "★ DEMON SPIRIT BANISHED — MIREHOLLOW MONOLITH PURIFIED! ★",
     `<p style="font-size:17px;color:#ffe69b;"><strong>You shattered Malvex, the Floating Demon Spirit, and cleansed the Mirehollow Monolith!</strong></p>
-     <p>Spirit Orbs Deflected Mid-Air: <strong>${session.orbsShotDown}</strong>${firstClear ? ` &bull; Reward: <strong style="color:#7dffb0;">+🪙 ${monM.reward} Coin &amp; +18 Good!</strong>` : ""}</p>
+     <p>Spirit Orbs Deflected Mid-Air: <strong>${session.orbsShotDown}</strong>${firstClear ? ` &bull; Reward: <strong style="color:#7dffb0;">+🪙 ${MONOLITH_REWARD} Coin &amp; +18 Good!</strong>` : ""}</p>
      <p class="beta-note">The crimson curse is gone forever! The Mirehollow Monolith now glows serene cyan and serves as a permanent <strong>Health &amp; Shield Shrine</strong>.</p>`,
     [
       { label: "✦ Return to Mirehollow Swamp", className: "start-btn", onClick: () => { closeBetaModal(true); exitDemonBossToOverworld(); } },
@@ -3445,6 +3482,36 @@ function ensureMissionSpawned(m) {
   }
 }
 
+function isNearAnyActiveHunt(wx, wz, kind = null) {
+  if (!state) return false;
+  for (const mid of (state.activeMissions || [])) {
+    if (state.readyMissions?.includes(mid) || state.completedMissions?.includes(mid)) continue;
+    const m = getMissionById(mid);
+    if (!m || m.type !== "hunt") continue;
+    const [tx, tz] = toWorld(m.targetDx, m.targetDz);
+    const sameSpecies = kind && m.enemyKind && (kind === m.enemyKind);
+    const clearR = sameSpecies ? 220 : 155;
+    if (Math.hypot(wx - tx, wz - tz) < clearR) return true;
+  }
+  const dm = state.dynamicMission;
+  if (dm && !dm.ready && dm.kind === "hunt") {
+    const sameSpecies = kind && dm.enemyKind && (kind === dm.enemyKind);
+    const clearR = sameSpecies ? 210 : 145;
+    if (Math.hypot(wx - dm.tx, wz - dm.tz) < clearR) return true;
+  }
+  return false;
+}
+
+function suppressWildAnimalsNearActiveHunts() {
+  for (const w of combat.entities) {
+    if (!w.isWild || !w.isAnimal || w.damage <= 0 || w.state === "dead") continue;
+    if (isNearAnyActiveHunt(w.wx, w.wz, w.kind) || isNearAnyActiveHunt(w.homeX, w.homeZ, w.kind)) {
+      w.state = "dead";
+      w.respawnTimer = 60;
+    }
+  }
+}
+
 function spawnDynamicMissionObjects(dm) {
   if (!dm || dm.ready) return;
   clearMissionSpawns(dm.id);
@@ -3460,17 +3527,19 @@ function spawnDynamicMissionObjects(dm) {
       });
     }
   } else if (dm.kind === "hunt") {
-    // Clear stray ambient wild animals near hunt zone so ONLY the mission animal is present!
-    for (const w of combat.entities) {
-      if (w.isWild && w.state !== "dead" && Math.hypot(w.wx - dm.tx, w.wz - dm.tz) < 75) {
-        w.state = "dead"; w.respawnTimer = 95;
-      }
+    suppressWildAnimalsNearActiveHunts();
+    const dCount = dm.count || 1;
+    for (let i = 0; i < dCount; i++) {
+      const ang = (i / Math.max(1, dCount)) * Math.PI * 2 + 0.3;
+      const spread = dCount === 1 ? 0 : 7;
+      const wx = dm.tx + Math.cos(ang) * spread;
+      const wz = dm.tz + Math.sin(ang) * spread;
+      combat.entities.push(makeEnemyEntity(`${dm.id}_e_${i}`, {
+        kind: dm.enemyKind || "wolf", name: "Prowling Wolf", wx, wy: getHeight(wx, wz), wz,
+        hp: 46, speed: 8.6, damage: 11, isAnimal: true, aggroRange: 28,
+        height: 1.3, hitRadius: 1.25, headY: 1.0, headRadius: 0.5, meatDrop: 1, missionId: dm.id,
+      }));
     }
-    combat.entities.push(makeEnemyEntity(`${dm.id}_e_0`, {
-      kind: "wolf", name: "Prowling Wolf", wx: dm.tx, wy: getHeight(dm.tx, dm.tz), wz: dm.tz,
-      hp: 46, speed: 8.6, damage: 11, isAnimal: true, aggroRange: 28,
-      height: 1.3, hitRadius: 1.25, headY: 1.0, headRadius: 0.5, meatDrop: 1, missionId: dm.id,
-    }));
   } else {
     combat.deliverPoints.push({
       missionId: dm.id, kind: "deliver", label: dm.deliverLabel || "Parcel Drop",
@@ -3484,14 +3553,8 @@ function spawnMissionWorldObjects(m) {
   const [tx, tz] = toWorld(m.targetDx, m.targetDz);
 
   if (m.type === "hunt" || m.type === "protect" || m.type === "assassinate" || m.type === "sniper_targets" || m.type === "moving_hunt" || m.type === "boss_finale") {
-    // Clear stray ambient wild animals near animal hunt packs so stray wildlife never confuses pack completion!
-    if (m.type === "hunt") {
-      for (const w of combat.entities) {
-        if (w.isWild && w.state !== "dead" && Math.hypot(w.wx - tx, w.wz - tz) < 82) {
-          w.state = "dead"; w.respawnTimer = 95;
-        }
-      }
-    }
+    // Clear stray ambient wild animals across a wide exclusion zone so stray wildlife NEVER mixes into animal packs!
+    if (m.type === "hunt") suppressWildAnimalsNearActiveHunts();
     // For 'protect' missions, spawn the real innocent NPC being attacked (mission FAILS if they die!)
     if (m.type === "protect") {
       const py = getHeight(tx, tz);
@@ -3529,7 +3592,7 @@ function spawnMissionWorldObjects(m) {
         const isTut = m.id === "tut_boar";
         cfg = {
           ...cfg,
-          name: isTut ? "Wild Forest Boar" : "Wild Boar",
+          name: isTut ? "Wild Forest Boar" : (count > 1 ? "Pack Sand-Boar" : "Wild Boar"),
           isAnimal: true,
           hp: isTut ? 10 : 52,
           speed: isTut ? 0.0 : 7.8,
@@ -3538,11 +3601,11 @@ function spawnMissionWorldObjects(m) {
           height: 1.35, hitRadius: isTut ? 1.55 : 1.35, headY: 0.95, headRadius: 0.62, meatDrop: 1,
         };
       } else if (m.enemyKind === "wolf") {
-        cfg = { ...cfg, name: "Timber Wolf", isAnimal: true, hp: 48, speed: 9.2, damage: 13, aggroRange: 34, height: 1.3, hitRadius: 1.25, headY: 1.0, headRadius: 0.5, meatDrop: 1 };
+        cfg = { ...cfg, name: count > 1 ? "Pack Timber Wolf" : "Timber Wolf", isAnimal: true, hp: 48, speed: 9.2, damage: 13, aggroRange: 34, height: 1.3, hitRadius: 1.25, headY: 1.0, headRadius: 0.5, meatDrop: 1 };
       } else if (m.enemyKind === "stag") {
         cfg = { ...cfg, name: "Frostspire White Stag", isAnimal: true, hp: 72, speed: 15.5, damage: 0, aggroRange: 0, fleeWhenHit: true, height: 2.35, hitRadius: 1.35, headY: 2.0, headRadius: 0.56, meatDrop: 2 };
       } else if (m.enemyKind === "gator") {
-        cfg = { ...cfg, name: "Bog Gator", isAnimal: true, hp: 68, speed: 5.8, damage: 16, aggroRange: 28, height: 0.9, hitRadius: 1.45, headY: 0.55, headRadius: 0.55, meatDrop: 1 };
+        cfg = { ...cfg, name: count > 1 ? "Pack Bog Gator" : "Bog Gator", isAnimal: true, hp: 68, speed: 5.8, damage: 16, aggroRange: 28, height: 0.9, hitRadius: 1.45, headY: 0.55, headRadius: 0.55, meatDrop: 1 };
       } else if (m.enemyKind === "bandit" || m.enemyKind === "bandit_mixed") {
         const archer = m.enemyKind === "bandit_mixed" && i % 2 === 1;
         cfg = { ...cfg, name: archer ? "Bandit Archer" : "Highway Robber", hp: archer ? 60 : 72, speed: archer ? 4.8 : 7.4, damage: archer ? 13 : 14, isArcher: archer, attackRange: archer ? 48 : 2.8, aggroRange: archer ? 54 : 34, model: archer ? "cloaked_assassin" : "manaos_soldier" };
@@ -4485,6 +4548,12 @@ function runBoarHuntTutorial() {
   missedTutShot = false;
   introSeq = null;
   state.tutorialStep = 0;
+  // Aim Sparrow 180 degrees AWAY from the Wild Boar so the player looks around to find it!
+  player.x = tutStartX;
+  player.z = tutStartZ;
+  player.y = getSurfaceHeight(tutStartX, tutStartZ) + 2.4;
+  player.yaw = TUT_START_YAW;
+  player.pitch = -0.02;
   railBanner.classList.add("hidden");
   // Golden-hour sunrise lighting for an unforgettable first impression!
   player.cycleSec = 865;
@@ -4494,17 +4563,16 @@ function runBoarHuntTutorial() {
   SoundFX.birdChirp();
 
   openTutorialPopup(
-    "SPARROW • GOLDEN DAWN IN THE DEEP WOODS",
+    "SPARROW • OPENING HUNT",
     "THE BOAR HUNT",
-    `<p>Dawn breaks over the deep pine forest. You are <strong>Sparrow</strong>—armed with only a homemade willow bow and a keen eye.</p>
-     <p>A <strong>Wild Boar</strong> is rooting nearby in the sunlit glade. Take your time:</p>
+    `<p>You are <strong>Sparrow</strong>, a young archer in the deep woods.</p>
      <div class="tut-box">
-       <strong>STEP 1 — SPOT THE BOAR</strong>
-       Move your <strong>Mouse</strong> to look around the woods until your crosshair finds the Wild Boar!
+       <strong>STEP 1 — LOOK AROUND</strong>
+       Move your <strong>Mouse</strong> to turn around and spot the <strong>Wild Boar</strong>!
      </div>`,
-    "Look Around the Woods ▸",
+    "START HUNT ▸",
     () => {
-      state.tutorialStep = 1; // On-rails Step A: Look around to spot boar
+      state.tutorialStep = 1; // On-rails Step A: Turn around 180 deg to spot boar
       setLetterbox(false);
       SoundFX.birdChirp();
       autoSave();
@@ -4518,18 +4586,17 @@ function advanceTutorialToChargeStep() {
   SoundFX.chime(760, 0.30);
   const bowKey = formatKey(settings.keys.bow);
   openTutorialPopup(
-    "BOAR SPOTTED! • STEP 2 & 3",
-    "CHARGE & SHOOT YOUR BOW",
-    `<p><strong>Nice eyes!</strong> The boar hasn't noticed you yet—take your time.</p>
-     <div class="tut-box" style="margin-bottom:12px;">
-       <strong>STEP 2 — CHARGE YOUR BOW</strong>
-       <strong>HOLD ${bowKey}</strong> to pull back the bowstring until the bar fills up.
+    "BOAR SPOTTED!",
+    "SHOOT THE BOAR",
+    `<div class="tut-box" style="margin-bottom:14px;">
+       <strong>1. HOLD ${bowKey.toUpperCase()}</strong>
+       Pull back your bowstring until the bar fills up.
      </div>
      <div class="tut-box">
-       <strong>STEP 3 — RELEASE TO SHOOT</strong>
-       Keep your crosshair on the boar (aim a tiny bit high) and <strong>RELEASE ${bowKey}</strong>! One clean shot brings it down.
+       <strong>2. RELEASE ${bowKey.toUpperCase()}</strong>
+       Shoot the boar! <em>(Aim slightly high.)</em>
      </div>`,
-    "Ready — Take Aim! ▸",
+    "TAKE AIM ▸",
     () => {
       autoSave();
       relockPointer();
@@ -5993,8 +6060,19 @@ function applyDamageToEntity(ent, dmg, isCrit, mode = false, byAlly = false) {
     return;
   }
 
-  if (ent.fleeWhenHit) ent.state = "flee";
-  else if (ent.state === "idle") ent.state = "chase";
+  if (ent.fleeWhenHit) {
+    spookNonHostileAnimal(ent, player.x, player.z, "hit");
+  } else if (ent.state === "idle") {
+    ent.state = "chase";
+  }
+  // When one hostile pack animal is hit, alert its surviving packmates so the whole pack engages cleanly!
+  if (ent.missionId && ent.isAnimal && ent.damage > 0) {
+    for (const mate of combat.entities) {
+      if (mate !== ent && mate.missionId === ent.missionId && mate.state !== "dead" && mate.state !== "chase") {
+        if (Math.hypot(mate.wx - ent.wx, mate.wz - ent.wz) <= 42) mate.state = "chase";
+      }
+    }
+  }
   // If player attacks a holding-fire Coven cultist early, immediately lock into the Good wipe-out fight!
   if (ent.covenHoldFire && ent.missionId) {
     const cc = combat.covenChoices.find((c) => c.missionId === ent.missionId);
@@ -6033,10 +6111,18 @@ function applyDamageToEntity(ent, dmg, isCrit, mode = false, byAlly = false) {
 }
 
 function checkMissionCompletionAfterKill(missionId) {
+  if (state.readyMissions.includes(missionId) || state.completedMissions.includes(missionId)) return;
   const allForMission = combat.entities.filter((e) => e.missionId === missionId);
   const remaining = allForMission.filter((e) => e.state !== "dead").length;
+  const deadCount = allForMission.filter((e) => e.state === "dead" && e.hp <= 0).length;
+
+  const m = getMissionById(missionId);
+  const dm = state.dynamicMission?.id === missionId ? state.dynamicMission : null;
+  const expected = m?.type === "hunt" ? (m.count || 1) : (dm?.kind === "hunt" ? (dm.count || 1) : 0);
+
   if (remaining > 0) {
-    toast(`✓ Target downed! (${remaining} remaining)`);
+    if (expected > 1) toast(`✓ Pack target downed! (${deadCount}/${expected} slain • ${remaining} left)`);
+    else toast(`✓ Target downed! (${remaining} remaining)`);
     return;
   }
 
@@ -6051,13 +6137,9 @@ function checkMissionCompletionAfterKill(missionId) {
     siege.done = true;
   }
 
-  // Verify animal pack count so a pack hunt NEVER completes before every animal in the pack is dead!
-  const m = getMissionById(missionId);
-  const dm = state.dynamicMission?.id === missionId ? state.dynamicMission : null;
-  const expected = m?.type === "hunt" ? (m.count || 1) : (dm?.kind === "hunt" ? (dm.count || 1) : 0);
+  // Strict pack-hunt verification: NEVER complete unless ALL expected animals spawned AND died!
   if (expected > 0) {
-    const deadCount = allForMission.filter((e) => e.state === "dead" && e.hp <= 0).length;
-    if (deadCount < expected) return;
+    if (allForMission.length < expected || deadCount < expected) return;
   }
 
   if (dm) {
@@ -6097,7 +6179,7 @@ function getNearbyTarget() {
     const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
     const dot = dMon < 0.2 ? 1 : ((MIRE_MONOLITH.wx - player.x) * fx + (MIRE_MONOLITH.wz - player.z) * fz) / dMon;
     if (dot >= monCos) {
-      const done = state.completedMissions.includes("mire_demon_monolith");
+      const done = isMalvexDefeated();
       const monCd = Math.ceil(shrineCooldowns.get("mire_monolith") || 0);
       return {
         ...MIRE_MONOLITH,
@@ -6489,7 +6571,7 @@ function updateCompasses(playerDeg, objNav) {
     }
     const dMonC = Math.hypot(player.x - MIRE_MONOLITH.wx, player.z - MIRE_MONOLITH.wz);
     if (dMonC < 150) {
-      const monPurified = state.completedMissions.includes("mire_demon_monolith");
+      const monPurified = isMalvexDefeated();
       markers.push(
         monPurified
           ? { glyph: "✦", label: "Purified Monolith (Health Shrine)", wx: MIRE_MONOLITH.wx, wz: MIRE_MONOLITH.wz, cls: "solid waypoint", clamp: false }
@@ -6648,6 +6730,7 @@ function resetWorldForState() {
   if (state.dynamicMission && !state.dynamicMission.ready) {
     spawnDynamicMissionObjects(state.dynamicMission);
   }
+  suppressWildAnimalsNearActiveHunts();
 }
 
 function startNewSlot(slot) {
@@ -6656,7 +6739,7 @@ function startNewSlot(slot) {
   player.x = tutStartX;
   player.z = tutStartZ;
   player.y = getHeight(player.x, player.z) + 2.4;
-  player.yaw = 0.35;
+  player.yaw = TUT_START_YAW;
   player.pitch = -0.02;
   player.isNight = false;
   player.dayLight = 1.0;
@@ -6711,9 +6794,9 @@ function buildTestBench() {
     testBenchGrid.appendChild(btn);
   };
 
-  addCard("1. Opening Boar Hunt Tutorial", "Deep Woods + On-Rails Boar Hunt + Tanner Hal", () => {
+  addCard("1. Opening Boar Hunt Tutorial", "Deep Woods + 180° Look-Around Boar Hunt + Tanner Hal", () => {
     state = createDefaultState(1);
-    player.x = tutStartX; player.z = tutStartZ; player.y = getHeight(player.x, player.z) + 2.4; player.yaw = 0.35; player.pitch = -0.02;
+    player.x = tutStartX; player.z = tutStartZ; player.y = getHeight(player.x, player.z) + 2.4; player.yaw = TUT_START_YAW; player.pitch = -0.02;
     resetWorldForState();
     runBoarHuntTutorial();
   });
@@ -7773,6 +7856,28 @@ function spawnGoodVigilanteSquad(forceNear = false) {
   toast("⚔ GOOD VIGILANTES! Two bounty hunters tracked your dark trail—fight them or vanish with Shadow Cloak [Q]!");
 }
 
+// Spook any non-hostile wildlife (deer, stags) when Sparrow gets too close OR misses an arrow nearby!
+function spookNonHostileAnimal(e, threatX, threatZ, reason = "near") {
+  if (!e || e.state === "dead" || !e.fleeWhenHit || e.missionId === "tut_boar") return;
+  const wasIdle = e.state !== "flee";
+  let fx = e.wx - threatX, fz = e.wz - threatZ;
+  let fl = Math.hypot(fx, fz);
+  if (fl < 0.05) { fx = Math.cos(e.yaw); fz = Math.sin(e.yaw); fl = 1; }
+  fx /= fl; fz /= fl;
+  // Gently steer away from outer map cliffs so spooked deer bound through the woods instead of stalling at the edge
+  if (Math.abs(e.wx) > HALF - 50) fx = e.wx > 0 ? -Math.abs(fx) - 0.5 : Math.abs(fx) + 0.5;
+  if (Math.abs(e.wz) > HALF - 50) fz = e.wz > 0 ? -Math.abs(fz) - 0.5 : Math.abs(fz) + 0.5;
+  const nl = Math.hypot(fx, fz) || 1;
+  e.fleeDirX = fx / nl;
+  e.fleeDirZ = fz / nl;
+  e.state = "flee";
+  e.fleeTimer = Math.max(e.fleeTimer || 0, reason === "arrow" ? 7.0 : 6.0);
+  if (wasIdle && e.isAnimal) {
+    spawnWorldPopup(e.wx, e.wy + (e.height || 2.0) + 0.5, e.wz, reason === "arrow" ? "! ARROW SPOOKED" : "! SPOOKED", false);
+    SoundFX.footstep(true, false, false);
+  }
+}
+
 function updateCombatSimulation(rawDt, worldDt, nowSec) {
   const bowStats = computeBowStats(state, UPGRADES);
   const cloaked = combat.cloak.activeTimer > 0;
@@ -7948,6 +8053,13 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
           applyDamageToEntity(e, dmg, headHit, false);
           break;
         }
+        // Close arrow fly-by spooks skittish non-hostile wildlife (deer/stags) even before it hits the ground!
+        if (e.isAnimal && e.fleeWhenHit && e.missionId !== "tut_boar") {
+          const flyDist = Math.hypot(a.x - e.wx, a.z - e.wz);
+          if (flyDist <= 5.2 && Math.abs(a.y - (e.wy + e.height * 0.5)) <= 3.6) {
+            spookNonHostileAnimal(e, a.x, a.z, "arrow");
+          }
+        }
       }
     }
 
@@ -8014,6 +8126,13 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
         if (a.y <= gh + 0.15) {
           combat.stuckArrows.push({ x: a.x, y: gh + 0.12, z: a.z, vx: a.vx, vy: a.vy, vz: a.vz, legendary: a.legendary, life: 7.0 });
           if (combat.stuckArrows.length > 35) combat.stuckArrows.shift();
+          // Missed arrow landing near any non-hostile animal (deer, stags) spooks them into running away!
+          for (const e of combat.entities) {
+            if (e.state === "dead" || !e.isAnimal || !e.fleeWhenHit || e.missionId === "tut_boar") continue;
+            if (Math.hypot(e.wx - a.x, e.wz - a.z) <= 18.0) {
+              spookNonHostileAnimal(e, a.x, a.z, "arrow");
+            }
+          }
         }
         hitSomething = true;
       }
@@ -8097,6 +8216,11 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
       if (e.isWild) {
         e.respawnTimer -= worldDt;
         if (e.respawnTimer <= 0) {
+          // NEVER respawn ambient hostile wildlife inside an active hunt mission's exclusion zone!
+          if (e.isAnimal && e.damage > 0 && isNearAnyActiveHunt(e.homeX, e.homeZ, e.kind)) {
+            e.respawnTimer = 20;
+            continue;
+          }
           e.state = "idle";
           e.hp = e.maxHp;
           e.wx = e.homeX; e.wz = e.homeZ; e.wy = getHeight(e.wx, e.wz);
@@ -8125,17 +8249,41 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
       continue;
     }
 
-    if (e.fleeWhenHit && (e.state === "flee" || (!cloaked && distP < 16 && e.kind === "stag"))) {
-      e.state = "flee";
-      const awayX = distP > 0.1 ? -dxP / distP : 1, awayZ = distP > 0.1 ? -dzP / distP : 0;
-      const nx = Math.max(-HALF + 25, Math.min(HALF - 25, e.wx + awayX * e.speed * worldDt));
-      const nz = Math.max(-HALF + 25, Math.min(HALF - 25, e.wz + awayZ * e.speed * worldDt));
-      e.wx = nx; e.wz = nz; e.wy = getHeight(nx, nz);
-      e.yaw = Math.atan2(awayX, awayZ);
-      e.walkPhase += worldDt * 11;
-      e.isMoving = true; e.isRunning = true;
-      if (distP > 72) e.state = "idle";
-      continue;
+    // Non-hostile prey (deer, stags) spook & bolt when Sparrow approaches too closely (or when hit / missed nearby!)
+    if (e.fleeWhenHit && e.missionId !== "tut_boar") {
+      const spookRange = e.isAnimal ? (keys[settings.keys.jog] ? 32 : 24) : 0;
+      if (!cloaked && spookRange > 0 && distP < spookRange) {
+        spookNonHostileAnimal(e, player.x, player.z, "near");
+      }
+      if (e.state === "flee") {
+        e.fleeTimer = Math.max(0, (e.fleeTimer || 0) - worldDt);
+        // Keep steering away from Sparrow if Sparrow is still close behind them
+        let fx = e.fleeDirX ?? (distP > 0.1 ? -dxP / distP : 1);
+        let fz = e.fleeDirZ ?? (distP > 0.1 ? -dzP / distP : 0);
+        if (!cloaked && distP < 38 && distP > 0.1) {
+          const ax = -dxP / distP, az = -dzP / distP;
+          fx = fx * 0.65 + ax * 0.35;
+          fz = fz * 0.65 + az * 0.35;
+        }
+        if (Math.abs(e.wx) > HALF - 42) fx = e.wx > 0 ? -Math.abs(fx) - 0.6 : Math.abs(fx) + 0.6;
+        if (Math.abs(e.wz) > HALF - 42) fz = e.wz > 0 ? -Math.abs(fz) - 0.6 : Math.abs(fz) + 0.6;
+        const fl = Math.hypot(fx, fz) || 1;
+        fx /= fl; fz /= fl;
+        e.fleeDirX = fx; e.fleeDirZ = fz;
+        const runSpd = e.speed * (e.isAnimal ? 1.18 : 1.0);
+        const nx = Math.max(-HALF + 22, Math.min(HALF - 22, e.wx + fx * runSpd * worldDt));
+        const nz = Math.max(-HALF + 22, Math.min(HALF - 22, e.wz + fz * runSpd * worldDt));
+        e.wx = nx; e.wz = nz; e.wy = getSurfaceHeight(nx, nz);
+        e.yaw = Math.atan2(fx, fz);
+        e.walkPhase += worldDt * 12.5;
+        e.isMoving = true; e.isRunning = true;
+        if (e.fleeTimer <= 0 && distP > 64) {
+          e.state = "idle";
+          e.homeX = e.wx; e.homeZ = e.wz;
+          e.targetX = e.wx; e.targetZ = e.wz;
+        }
+        continue;
+      }
     }
 
     // PROTECT & ESCORT AMBUSHERS: Attack the Protected/Escorted Target — NOT the player!
@@ -9697,8 +9845,8 @@ function frame(now) {
       railBanner.classList.remove("hidden");
       if (state.tutorialStep === 1 && tutBoar) {
         railStepTag.textContent = "STEP 1 OF 3 • LOOK AROUND";
-        railMainText.textContent = "Move your mouse to look around and spot the Wild Boar!";
-        railSubText.textContent = "Look slightly to your right in the woodland clearing";
+        railMainText.textContent = "TURN AROUND TO FIND THE WILD BOAR";
+        railSubText.textContent = "Move your mouse to look behind you in the woods";
         const dx = tutBoar.wx - player.x, dy = (tutBoar.wy + 0.9) - player.y, dz = tutBoar.wz - player.z;
         const dist = Math.hypot(dx, dy, dz) || 1;
         const fx = -Math.sin(player.yaw) * Math.cos(player.pitch);
@@ -9707,27 +9855,28 @@ function frame(now) {
         const dot = (dx * fx + dy * fy + dz * fz) / dist;
         if (dot >= Math.cos((15 * Math.PI) / 180)) {
           boarSpotTimer += rawDt;
-          railSubText.textContent = "Target spotted — holding steady...";
+          railMainText.textContent = "BOAR SPOTTED!";
+          railSubText.textContent = "Hold steady...";
           if (boarSpotTimer >= 0.25) advanceTutorialToChargeStep();
         } else {
           boarSpotTimer = Math.max(0, boarSpotTimer - rawDt);
         }
       } else if (state.tutorialStep === 2) {
-        railStepTag.textContent = "STEP 2 OF 3 • CHARGE BOW";
-        railMainText.textContent = `HOLD [${bowKey}] to pull back your bowstring!`;
+        railStepTag.textContent = "STEP 2 OF 3 • DRAW BOW";
+        railMainText.textContent = `HOLD ${bowKey.toUpperCase()}`;
         railSubText.textContent = missedTutShot
-          ? "Take your time—aim slightly above the boar and hold until full!"
-          : "Keep holding until the charge bar fills up";
+          ? "Hold until the bar is FULL — aim a little high!"
+          : "Pull back your bowstring until the bar is FULL";
         if (combat.bow.drawing && combat.bow.charge >= 0.98) {
           state.tutorialStep = 3;
           SoundFX.chime(640, 0.18);
         }
       } else if (state.tutorialStep === 3) {
-        railStepTag.textContent = "STEP 3 OF 3 • FIRE!";
-        railMainText.textContent = `Aim at the Wild Boar and RELEASE [${bowKey}] to shoot!`;
+        railStepTag.textContent = "STEP 3 OF 3 • SHOOT!";
+        railMainText.textContent = `RELEASE ${bowKey.toUpperCase()} TO FIRE!`;
         railSubText.textContent = missedTutShot
-          ? `Missed! Hold [${bowKey}] again, aim a touch higher, and release!`
-          : "One clean arrow brings it down!";
+          ? `Missed! Hold ${bowKey.toUpperCase()} again and aim a bit higher`
+          : "Aim at the Wild Boar and let go!";
         if (!combat.bow.drawing && missedTutShot) {
           state.tutorialStep = 2;
         }
@@ -9936,12 +10085,22 @@ function frame(now) {
           <div class="ms-bar-track"><div class="ms-bar-fill" style="width:${Math.round((doneS / 5) * 100)}%;background:#52e4ff;"></div></div>`;
       } else {
         const tLeft = combat.treeTargets.filter((t) => t.missionId === state.trackedMission && !t.hit).length;
-        const eLeft = combat.entities.filter((e) => e.missionId === state.trackedMission && e.state !== "dead").length;
+        const eAll = combat.entities.filter((e) => e.missionId === state.trackedMission);
+        const eLeft = eAll.filter((e) => e.state !== "dead").length;
+        const eDone = eAll.filter((e) => e.state === "dead" && e.hp <= 0).length;
         const dObj = combat.deliverPoints.find((d) => d.missionId === state.trackedMission);
         if (tLeft > 0 || eLeft > 0 || dObj) {
+          const totalPack = tm?.type === "hunt" ? Math.max(tm.count || 1, eAll.length) : eAll.length;
           missionStatusBox.classList.remove("hidden");
           missionStatusBox.innerHTML = `<div class="ms-title">🏹 ${tm?.title.toUpperCase() || "MISSION"}</div>
-            <div>${tLeft > 0 ? `LOOK UP! Hanging Targets Left: <strong>${tLeft}</strong>` : dObj ? `${dObj.kind === "find" ? "Find" : "Deliver to"}: <strong>${dObj.label} [E]</strong>` : `Targets Remaining: <strong>${eLeft}</strong>`}</div>`;
+            <div>${tLeft > 0
+              ? `LOOK UP! Hanging Targets Left: <strong>${tLeft}</strong>`
+              : dObj
+                ? `${dObj.kind === "find" ? "Find" : "Deliver to"}: <strong>${dObj.label} [E]</strong>`
+                : (tm?.type === "hunt" && totalPack > 1
+                  ? `Pack Slain: <strong>${eDone} / ${totalPack}</strong> &bull; Remaining: <strong>${eLeft}</strong>`
+                  : `Targets Remaining: <strong>${eLeft}</strong>`)}</div>
+            ${tm?.type === "hunt" && totalPack > 1 ? `<div class="ms-bar-track"><div class="ms-bar-fill" style="width:${Math.round((eDone / totalPack) * 100)}%;background:#ffe07d;"></div></div>` : ""}`;
         } else missionStatusBox.classList.add("hidden");
       }
     } else {
@@ -10161,7 +10320,7 @@ function frame(now) {
 
   // Mirehollow Monolith — Intricate Carved Gothic/Arcane Obelisk (CRIMSON RED before Malvex -> CYAN Sanctuary Shrine after!)
   if (Math.hypot(camX - MIRE_MONOLITH.wx, camZ - MIRE_MONOLITH.wz) < 280) {
-    const purified = state.completedMissions.includes("mire_demon_monolith");
+    const purified = isMalvexDefeated();
     const monOnCd = purified && (shrineCooldowns.get("mire_monolith") || 0) > 0;
     const monCol = purified ? (monOnCd ? [0.16, 0.44, 0.48] : [0.28, 0.92, 0.88]) : [0.95, 0.14, 0.18];
     const stoneDark = purified ? [0.24, 0.34, 0.38] : [0.22, 0.14, 0.18];
@@ -10743,7 +10902,7 @@ function frame(now) {
       projectObjectiveTag(gm.id, gm.tableX, gm.tableY + 3.7, gm.tableZ, `🃏 ${gm.name} — 3-Card Monte & Dice [Click / E]`, "enemy-tag shop", 70);
     }
     {
-      const monDone = state.completedMissions.includes("mire_demon_monolith");
+      const monDone = isMalvexDefeated();
       const monCd = Math.ceil(shrineCooldowns.get("mire_monolith") || 0);
       projectObjectiveTag(
         "mire_monolith_tag", MIRE_MONOLITH.wx, MIRE_MONOLITH.wy + 9.2, MIRE_MONOLITH.wz,

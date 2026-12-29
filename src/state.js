@@ -76,6 +76,13 @@ export function createDefaultState(slot = 1) {
 export function migrateSave(raw, slot = 1) {
   const base = createDefaultState(slot);
   if (!raw || typeof raw !== "object") return base;
+  const rawFlags = { ...(raw.flags || {}) };
+  const rawCompleted = Array.isArray(raw.completedMissions) ? raw.completedMissions : [];
+  if (rawCompleted.includes("mire_demon_monolith")) rawFlags.malvexDefeated = true;
+  const cleanActive = (Array.isArray(raw.activeMissions) ? raw.activeMissions : []).filter((id) => id !== "mire_demon_monolith");
+  const cleanReady = (Array.isArray(raw.readyMissions) ? raw.readyMissions : []).filter((id) => id !== "mire_demon_monolith");
+  const cleanCompleted = rawCompleted.filter((id) => id !== "mire_demon_monolith");
+  const cleanTracked = raw.trackedMission === "mire_demon_monolith" ? (cleanActive[0] || null) : (raw.trackedMission || null);
   return {
     ...base,
     ...raw,
@@ -89,13 +96,14 @@ export function migrateSave(raw, slot = 1) {
     },
     timeOfDay: { ...base.timeOfDay, ...(raw.timeOfDay || {}) },
     upgrades: Array.isArray(raw.upgrades) ? raw.upgrades : [],
-    flags: { ...(raw.flags || {}) },
+    flags: rawFlags,
     metNpcs: Array.isArray(raw.metNpcs) ? raw.metNpcs : [],
     deadNpcs: Array.isArray(raw.deadNpcs) ? raw.deadNpcs : [],
-    activeMissions: Array.isArray(raw.activeMissions) ? raw.activeMissions : [],
-    readyMissions: Array.isArray(raw.readyMissions) ? raw.readyMissions : [],
-    completedMissions: Array.isArray(raw.completedMissions) ? raw.completedMissions : [],
+    activeMissions: cleanActive,
+    readyMissions: cleanReady,
+    completedMissions: cleanCompleted,
     failedMissions: Array.isArray(raw.failedMissions) ? raw.failedMissions : [],
+    trackedMission: cleanTracked,
     npcNotes: { ...(raw.npcNotes || {}) },
     discoveredVillages: Array.isArray(raw.discoveredVillages) ? raw.discoveredVillages : ["oakhaven"],
     unlockedShrines: Array.isArray(raw.unlockedShrines) ? raw.unlockedShrines : [],
