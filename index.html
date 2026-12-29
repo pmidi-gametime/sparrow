@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Crimson+Pro:ital,wght@0,500;0,600;0,700;1,500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=17" />
+  <link rel="stylesheet" href="styles.css?v=18" />
 </head>
 <body>
   <canvas id="glCanvas"></canvas>
@@ -282,19 +282,14 @@
         <button id="pauseCloseBtn" class="start-btn return-game-btn">&#9654; Return to Game</button>
       </div>
 
-      <!-- Tab 1: Map & Compass Waypoints -->
+      <!-- Tab 1: Full-Width 3D Map -->
       <div id="pane-map" class="pause-pane map-pane">
         <div class="diorama-map-wrap">
-          <iframe id="dioramaMapFrame" src="diorama/index.html?embed=1&v=7" title="3D Shattered Ring Map"></iframe>
+          <iframe id="dioramaMapFrame" src="diorama/index.html?embed=1&v=8" title="3D Shattered Ring Map"></iframe>
           <div class="map-legend-bar">
-            <span>Drag: Spin &bull; Scroll: Zoom &bull; Double-Click or Keys <strong>1–7</strong>: Set <span class="legend-wp">&#9824; Waypoint</span></span>
-            <button id="clearWaypointBtn" class="hud-btn" style="padding:2px 8px;font-size:11px;margin-left:8px;">Clear &#9824;</button>
+            <span><strong>Click Anywhere</strong> on Map: Set <span class="legend-wp">&#9824; Waypoint</span> &bull; Drag: Spin &bull; Right-Drag: Pan &bull; Scroll: Zoom &bull; <span class="legend-obj">&#9733; Active Missions</span> &bull; <span class="legend-myma">&#9650; Sparrow</span></span>
+            <button id="clearWaypointBtn" class="hud-btn" style="padding:3px 10px;font-size:12px;margin-left:10px;">Clear &#9824;</button>
           </div>
-        </div>
-        <div class="map-sidebar">
-          <div class="side-title">COMPASS WAYPOINTS</div>
-          <p class="side-note">Click any landmark to set a <strong>&#9824; Waypoint</strong> on your compass. Every village has an Archery Shop, Campfire, and Sanctuary Shrine.</p>
-          <div id="fastTravelList" class="ft-list"></div>
         </div>
       </div>
 
@@ -376,6 +371,6 @@
     </div>
   </div>
 
-  <script type="module" src="src/main.js?v=58"></script>
+  <script type="module" src="src/main.js?v=60"></script>
 </body>
 </html>

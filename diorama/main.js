@@ -824,7 +824,7 @@ let elevScale = 1.0;
 let waterOffset = 0.0;
 
 let livePlayer = null;
-let liveObjective = null;
+let liveObjectives = [];
 let liveWaypoint = null;
 let lastProj = null;
 let lastView = null;
@@ -835,10 +835,7 @@ mymaPinEl.style.display = "none";
 mymaPinEl.textContent = "▲ SPARROW (YOU)";
 labelLayer.appendChild(mymaPinEl);
 
-const objPinEl = document.createElement("div");
-objPinEl.className = "map-pin obj-pin";
-objPinEl.style.display = "none";
-labelLayer.appendChild(objPinEl);
+let objPinPool = [];
 
 const wpPinEl = document.createElement("div");
 wpPinEl.className = "map-pin wp-pin";
@@ -846,14 +843,31 @@ wpPinEl.style.display = "none";
 wpPinEl.textContent = "♠ WAYPOINT";
 labelLayer.appendChild(wpPinEl);
 
+function rebuildObjectivePins(list) {
+  for (const item of objPinPool) item.el.remove();
+  objPinPool = [];
+  for (const obj of list) {
+    const el = document.createElement("div");
+    el.className = "map-pin obj-pin" + (obj.tracked ? " tracked" : "") + (obj.kind === "gold" ? " gold-pin" : "");
+    el.style.display = "none";
+    el.textContent = `${obj.glyph || "★"} ${obj.label}`;
+    labelLayer.appendChild(el);
+    objPinPool.push({ obj, el });
+  }
+}
+
 window.addEventListener("message", (ev) => {
   if (!ev.data || ev.data.type !== "MYMA_MAP_UPDATE") return;
   livePlayer = ev.data.player || null;
-  liveObjective = ev.data.objective || null;
   liveWaypoint = ev.data.waypoint || null;
-  if (liveObjective) {
-    objPinEl.textContent = `★ ${liveObjective.label}`;
+  if (Array.isArray(ev.data.objectives)) {
+    liveObjectives = ev.data.objectives;
+  } else if (ev.data.objective) {
+    liveObjectives = [{ ...ev.data.objective, tracked: true }];
+  } else {
+    liveObjectives = [];
   }
+  rebuildObjectivePins(liveObjectives);
 });
 
 function mulMat4(a, b) {
@@ -890,18 +904,18 @@ function invertMat4(m) {
   return inv;
 }
 
-canvas.addEventListener("dblclick", (e) => {
+function pickAndSetWaypointAt(clientX, clientY) {
   if (!lastProj || !lastView) return;
   const invPV = invertMat4(mulMat4(lastProj, lastView));
   if (!invPV) return;
-  const ndcX = (e.clientX / window.innerWidth) * 2 - 1;
-  const ndcY = 1 - (e.clientY / window.innerHeight) * 2;
+  const ndcX = (clientX / window.innerWidth) * 2 - 1;
+  const ndcY = 1 - (clientY / window.innerHeight) * 2;
   const pN = mulMat4Vec4(invPV, [ndcX, ndcY, -1, 1]);
   const pF = mulMat4Vec4(invPV, [ndcX, ndcY, 1, 1]);
   const n = [pN[0]/pN[3], pN[1]/pN[3], pN[2]/pN[3]];
   const f = [pF[0]/pF[3], pF[1]/pF[3], pF[2]/pF[3]];
-  for (let i = 0; i <= 120; i++) {
-    const t = i / 120;
+  for (let i = 0; i <= 140; i++) {
+    const t = i / 140;
     const rx = n[0] + (f[0] - n[0]) * t;
     const ry = n[1] + (f[1] - n[1]) * t;
     const rz = n[2] + (f[2] - n[2]) * t;
@@ -911,6 +925,10 @@ canvas.addEventListener("dblclick", (e) => {
       return;
     }
   }
+}
+
+canvas.addEventListener("dblclick", (e) => {
+  pickAndSetWaypointAt(e.clientX, e.clientY);
 });
 
 presetBtns.forEach((btn) => {
@@ -960,12 +978,15 @@ heatmapBtn.addEventListener("click", () => {
 });
 
 let dragMode = null;
+let downX = 0, downY = 0;
 let lastX = 0, lastY = 0;
 const keys = {};
 
 canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 canvas.addEventListener("mousedown", (e) => {
   dragMode = e.button === 2 ? "pan" : "orbit";
+  downX = e.clientX;
+  downY = e.clientY;
   lastX = e.clientX;
   lastY = e.clientY;
   camGoal = null;
@@ -976,7 +997,14 @@ canvas.addEventListener("mousedown", (e) => {
   }
 });
 
-window.addEventListener("mouseup", () => { dragMode = null; });
+window.addEventListener("mouseup", (e) => {
+  const wasOrbit = dragMode === "orbit";
+  dragMode = null;
+  // Single left-click (without dragging) sets a custom ♠ Waypoint right where you clicked!
+  if (wasOrbit && e.button === 0 && Math.hypot(e.clientX - downX, e.clientY - downY) < 6) {
+    pickAndSetWaypointAt(e.clientX, e.clientY);
+  }
+});
 
 window.addEventListener("mousemove", (e) => {
   if (!dragMode) return;
@@ -1142,8 +1170,10 @@ function frame(now) {
     };
     if (livePlayer) projectDynPin(mymaPinEl, livePlayer.dx, livePlayer.dz, 7);
     else mymaPinEl.style.display = "none";
-    if (liveObjective) projectDynPin(objPinEl, liveObjective.dx, liveObjective.dz, 11);
-    else objPinEl.style.display = "none";
+    for (let i = 0; i < objPinPool.length; i++) {
+      const { obj, el } = objPinPool[i];
+      projectDynPin(el, obj.dx, obj.dz, obj.tracked ? 12 : 10);
+    }
     if (liveWaypoint) projectDynPin(wpPinEl, liveWaypoint.dx, liveWaypoint.dz, 9);
     else wpPinEl.style.display = "none";
   }

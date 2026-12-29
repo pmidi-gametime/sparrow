@@ -258,13 +258,33 @@ body.embed-mode .left-presets {
 
 .map-pin.obj-pin {
   background: rgba(34, 24, 10, 0.94);
-  border-color: #ffe082;
+  border-color: #e6be64;
   color: #ffe082;
   font-weight: 700;
   z-index: 17;
 }
 .map-pin.obj-pin::after {
-  border-top-color: #ffe082;
+  border-top-color: #e6be64;
+}
+.map-pin.obj-pin.tracked {
+  background: rgba(54, 36, 10, 0.97);
+  border-color: #fff0a8;
+  border-width: 1.5px;
+  color: #fff2b2;
+  box-shadow: 0 0 12px rgba(255, 220, 100, 0.65), 0 3px 10px rgba(0, 0, 0, 0.75);
+  z-index: 18;
+}
+.map-pin.obj-pin.tracked::after {
+  border-top-color: #fff0a8;
+}
+.map-pin.obj-pin.gold-pin {
+  background: rgba(48, 34, 8, 0.96);
+  border-color: #ffd23f;
+  color: #ffe680;
+  z-index: 17;
+}
+.map-pin.obj-pin.gold-pin::after {
+  border-top-color: #ffd23f;
 }
 
 .map-pin.wp-pin {

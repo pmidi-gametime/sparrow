@@ -33,7 +33,7 @@ if (!gl) {
 // Load Sparrow Data (cache-busted so browsers always get fresh NPCs, Covens, Missions & Prices)
 const [UPGRADES, NPCS, MISSIONS] = await Promise.all([
   fetch("./data/upgrades.json?v=24").then((r) => r.json()),
-  fetch("./data/npcs.json?v=28").then((r) => r.json()),
+  fetch("./data/npcs.json?v=29").then((r) => r.json()),
   fetch("./data/missions.json?v=30").then((r) => r.json()),
 ]);
 
@@ -564,7 +564,7 @@ const CASTLE_WALL_BOXES = [
   [-8.9, -7.5, -280.2, -278.8], [7.5, 8.9, -280.2, -278.8],
   [-8.9, -7.5, -285.7, -284.3], [7.5, 8.9, -285.7, -284.3],
   [-8.9, -7.5, -291.2, -289.8], [7.5, 8.9, -291.2, -289.8],
-  [-1.7, 1.7, -295.4, -293.0],
+  [-1.7, 1.7, -295.4, -293.55],
 ];
 const CASTLE_HEARTHS = [
   { wx: -13.6, wy: CASTLE_HALL_Y, wz: -284.5, isHealFire: true, village: "Frostspire Great Hall" },
@@ -1701,6 +1701,9 @@ function buildWorldMesh() {
     for (let ci = -1; ci <= 1; ci++) {
       box(ci * 0.40, 1.325 + (ci === 0 ? 0.02 : 0), 0.18, 0.24, 0.03, 0.35, ci === 0 ? brightGold : cream, ci === 0 ? 0.68 : 0.10, ci * 0.12);
     }
+    // Warm Brass Dealer Stage Footlight perched on the front counter edge lighting the gambler's face & hands!
+    box(0, 1.34, 0.68, 0.46, 0.14, 0.22, gold, 0.55);
+    box(0, 1.40, 0.56, 0.38, 0.10, 0.08, [1.0, 0.94, 0.64], 1.95);
     // 3 Oversized White Ivory Casino Dice + 3 Tall Glittering Stacks of Gold & Emerald Chips!
     box(0.86, 1.37, 0.04, 0.15, 0.15, 0.15, cream, 0.18, 0.42);
     box(1.06, 1.37, 0.26, 0.15, 0.15, 0.15, cream, 0.18, -0.35);
@@ -3095,16 +3098,20 @@ const NPC_WORLD = NPCS.map((n, idx) => {
   let [wx, wz] = toWorld(n.dx, n.dz);
   const villageKey = n.isRural ? null : normVillage(n.village);
   if (villageKey === "mirehollow") [wx, wz] = nearestPointOnMireDock(wx, wz, 2.0);
+  const isThroneKing = n.id === "kael";
+  if (isThroneKing) { wx = 0; wz = -293.85; }
+  const wy = isThroneKing ? (CASTLE_DAIS_Y + 0.34) : getSurfaceHeight(wx, wz);
   const weapon = getWeaponForNamedNpc(n);
   return {
     ...n,
     isRural: Boolean(n.isRural),
+    isThroneKing,
     villageKey,
     weapon,
-    wx, wy: getSurfaceHeight(wx, wz), wz,
+    wx, wy, wz,
     homeX: wx, homeZ: wz,
-    wanderR: n.isShop ? 0 : (n.isRural ? 18.0 : 6.0),
-    yaw: hash2(idx, 5) * Math.PI * 2,
+    wanderR: (n.isShop || isThroneKing) ? 0 : (n.isRural ? 18.0 : 6.0),
+    yaw: isThroneKing ? 0.0 : hash2(idx, 5) * Math.PI * 2,
     targetX: wx, targetZ: wz,
     wait: 1.2 + hash2(idx, 7) * 2.5,
     walkPhase: 0,
@@ -7355,13 +7362,113 @@ function updateCompasses(playerDeg, objNav) {
   if (compassFocusLabel) compassFocusLabel.textContent = focusBest || "";
 }
 
+function getMissionDestinationForId(mid) {
+  const m = getMissionById(mid);
+  if (!m) return null;
+  if (m.type === "shrines") {
+    const unattuned = VILLAGE_SHRINES.filter((sr) => !(state.unlockedShrines || []).includes(sr.id));
+    if (unattuned.length > 0) {
+      const nearSr = nearestOf(unattuned);
+      return { label: `${m.title}: ${nearSr.name}`, wx: nearSr.wx, wz: nearSr.wz };
+    }
+  }
+  if (state.readyMissions.includes(m.id)) {
+    const g = NPC_WORLD.find((n) => n.id === m.giver);
+    if (g) return { label: `Turn in: ${g.name} (${m.title})`, wx: g.wx, wz: g.wz };
+  }
+  const duel = combat.duels.find((d) => d.missionId === m.id);
+  if (duel) return { label: m.title, wx: duel.turn === "approach" ? duel.playerSpotX : duel.targetX, wz: duel.turn === "approach" ? duel.playerSpotZ : duel.targetZ };
+  const inv = combat.investigations.find((x) => x.missionId === m.id);
+  if (inv && inv.leads[inv.stageIdx]) return { label: `${m.title}: ${inv.leads[inv.stageIdx].name}`, wx: inv.leads[inv.stageIdx].wx, wz: inv.leads[inv.stageIdx].wz };
+  const amb = combat.ambushes.find((a) => a.missionId === m.id);
+  if (amb) return { label: m.title, wx: amb.wx, wz: amb.wz };
+  const rope = combat.ropeRescues.find((r) => r.missionId === m.id && !r.cut);
+  if (rope) return { label: m.title, wx: rope.ropeX, wz: rope.ropeZ };
+  const ns = combat.nightSignals.find((x) => x.missionId === m.id);
+  if (ns) return { label: m.title, wx: ns.wx, wz: ns.wz };
+  const sab = combat.sabotages.find((s) => s.missionId === m.id);
+  if (sab) return { label: m.title, wx: sab.wx, wz: sab.wz };
+  const bc = combat.birdCouriers.find((b) => b.missionId === m.id && !b.dead);
+  if (bc) return { label: m.title, wx: bc.wx, wz: bc.wz };
+  const esc = combat.escorts.find((e) => e.missionId === m.id);
+  if (esc) return { label: m.title, wx: esc.destX, wz: esc.destZ };
+  const pi = combat.piTails.find((p) => p.missionId === m.id);
+  if (pi) return { label: m.title, wx: pi.wx, wz: pi.wz };
+  const unscanned = combat.scoutPoints.filter((s) => s.missionId === m.id && !s.scanned);
+  if (unscanned.length > 0) { const sp = nearestOf(unscanned); return { label: `${m.title}: ${sp.label}`, wx: sp.wx, wz: sp.wz }; }
+  const dp = combat.deliverPoints.find((d) => d.missionId === m.id);
+  if (dp) return { label: `${m.title}: ${dp.label}`, wx: dp.wx, wz: dp.wz };
+  const liveTrees = combat.treeTargets.filter((t) => t.missionId === m.id && !t.hit);
+  if (liveTrees.length > 0) { const t = nearestOf(liveTrees); return { label: m.title, wx: t.wx, wz: t.wz }; }
+  const liveEnts = combat.entities.filter((e) => e.missionId === m.id && e.state !== "dead");
+  if (liveEnts.length > 0) { const e = nearestOf(liveEnts); return { label: m.title, wx: e.wx, wz: e.wz }; }
+  if (m.targetDx !== undefined && m.targetDz !== undefined) {
+    const [wx, wz] = toWorld(m.targetDx, m.targetDz);
+    return { label: m.title, wx, wz };
+  }
+  if (m.startDx !== undefined && m.startDz !== undefined) {
+    const [wx, wz] = toWorld(m.startDx, m.startDz);
+    return { label: m.title, wx, wz };
+  }
+  return null;
+}
+
+function getAllActiveMissionMapPins() {
+  const pins = [];
+  const seen = new Set();
+  const pushPin = (id, wx, wz, label, tracked = false, kind = "mission", glyph = "★") => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    pins.push({ dx: wx * DIORAMA_SCALE, dz: wz * DIORAMA_SCALE, label, tracked, kind, glyph });
+  };
+
+  // 1. Tracked / Top Active Mission (live accurate destination)
+  const objNav = getActiveObjectiveForNav();
+  if (objNav && state.trackedMission && state.activeMissions.includes(state.trackedMission)) {
+    pushPin(state.trackedMission, objNav.wx, objNav.wz, objNav.label, true, "mission", "★");
+  }
+
+  // 2. ALL other Active Missions in the player's journal!
+  for (const mid of (state.activeMissions || [])) {
+    if (seen.has(mid)) continue;
+    const dest = getMissionDestinationForId(mid);
+    if (dest) pushPin(mid, dest.wx, dest.wz, dest.label, mid === state.trackedMission, "mission", "★");
+  }
+
+  // 3. Active Villager Side-Contract
+  if (state.dynamicMission) {
+    const dm = state.dynamicMission;
+    if (dm.ready) {
+      const liveBg = BACKGROUND_NPCS.find((b) => b.id === dm.giverId);
+      pushPin("dynamic_mission", liveBg ? liveBg.wx : dm.giverWx, liveBg ? liveBg.wz : dm.giverWz, `Turn in: ${dm.giverName}`, !state.trackedMission, "mission", "★");
+    } else {
+      pushPin("dynamic_mission", dm.tx, dm.tz, dm.title, !state.trackedMission, "mission", "★");
+    }
+  }
+
+  // 4. Active Lost Child Escort
+  if (state.activeLostChild) {
+    const ch = LOST_CHILDREN.find((c) => c.id === state.activeLostChild);
+    if (ch) pushPin("lost_child", ch.parentWx, ch.parentWz, `Escort ${ch.name} → ${ch.homeVillage}`, true, "mission", "💛");
+  }
+
+  // 5. Wild Gold Nugget Exchange Destination
+  const gxPos = getGoldExchangeTargetPos();
+  if (gxPos) {
+    pushPin("gold_exchange", gxPos.wx, gxPos.wz, `Gold Exchange (${gxPos.name})`, pins.length === 0, "gold", "◆");
+  }
+
+  return pins;
+}
+
 function renderMiniMap() {
   if (!dioramaMapFrame || !dioramaMapFrame.contentWindow) return;
-  const objNav = getActiveObjectiveForNav();
+  const objectives = getAllActiveMissionMapPins();
   dioramaMapFrame.contentWindow.postMessage({
     type: "MYMA_MAP_UPDATE",
     player: { dx: player.x * DIORAMA_SCALE, dz: player.z * DIORAMA_SCALE },
-    objective: objNav ? { dx: objNav.wx * DIORAMA_SCALE, dz: objNav.wz * DIORAMA_SCALE, label: objNav.label } : null,
+    objectives,
+    objective: objectives[0] || null,
     waypoint: state.waypoint ? { dx: state.waypoint.wx * DIORAMA_SCALE, dz: state.waypoint.wz * DIORAMA_SCALE } : null,
   }, "*");
 }
@@ -9284,6 +9391,7 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
 
   // Village Defense vs. Attacking Wild Animals (Allied villagers sprint in and slay attacking predators—Mirehollow stays dry on the dock!)
   const runNpcAnimalDefense = (actor, animal) => {
+    if (actor.isThroneKing) return;
     if (actor.hitFlash > 0) actor.hitFlash = Math.max(0, actor.hitFlash - rawDt);
     if (actor.swingAnim > 0) actor.swingAnim = Math.max(0, actor.swingAnim - rawDt);
     actor.isMoving = false; actor.isRunning = false; actor.isAimingBow = false;
@@ -9337,6 +9445,7 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
 
   // Unified Fighting-Back AI for Named NPCs & Villagers (Village Defenders are FAST, STRONG & CONVERGE!)
   const runNpcCombatBehavior = (actor, isHostileNow) => {
+    if (actor.isThroneKing) return;
     if (actor.hitFlash > 0) actor.hitFlash = Math.max(0, actor.hitFlash - rawDt);
     if (actor.swingAnim > 0) actor.swingAnim = Math.max(0, actor.swingAnim - rawDt);
     actor.isAimingBow = false;
@@ -11021,14 +11130,31 @@ function frame(now) {
   gl.uniform1f(loc.uLanternStrength, !onTitle && state.lanternLit ? 3.2 * flicker : 0.0);
   gl.uniform1f(loc.uConduitY, getHeight(0, 0) + 3.0);
   gl.uniform1f(loc.uConduitStrength, 2.4 + Math.sin(now * 0.0024) * 1.4);
-  let nearestFire = CAMPFIRES[0], nearestFireD = Infinity;
+  let nearestFire = CAMPFIRES[0], nearestFireD = Infinity, fireOffY = 1.4, fireLumBase = 2.4;
   for (const cf of CAMPFIRES) {
     const fd = Math.hypot(camX - cf.wx, camZ - cf.wz);
-    if (fd < nearestFireD) { nearestFireD = fd; nearestFire = cf; }
+    if (fd < nearestFireD) {
+      nearestFireD = fd;
+      nearestFire = cf;
+      const inCastleFire = cf.village === "Frostspire Great Hall" && fd < 26;
+      fireOffY = inCastleFire ? 2.2 : 1.4;
+      fireLumBase = inCastleFire ? 4.4 : 2.4;
+    }
   }
-  const inCastleFire = nearestFire?.village === "Frostspire Great Hall" && nearestFireD < 26;
-  const fireLum = (inCastleFire ? 4.4 : 2.4) * flicker;
-  gl.uniform3f(loc.uFirePos, nearestFire.wx, nearestFire.wy + (inCastleFire ? 2.2 : 1.4), nearestFire.wz);
+  // Include all 4 Roadside Casino Show-Wagons so warm golden stage light illuminates every dealer's face & cards!
+  for (const gm of ROADSIDE_GAMBLERS) {
+    const gd = Math.hypot(camX - gm.tableX, camZ - gm.tableZ);
+    if (gd < 34 && gd < nearestFireD) {
+      nearestFireD = gd;
+      const fx = Math.sin(gm.yaw), fz = Math.cos(gm.yaw);
+      // Positioned cleanly in front of the dealer's face & above the felt counter so face normals catch bright golden light!
+      nearestFire = { wx: gm.tableX + fx * 0.35, wy: gm.tableY, wz: gm.tableZ + fz * 0.35 };
+      fireOffY = 2.15;
+      fireLumBase = 5.2;
+    }
+  }
+  const fireLum = fireLumBase * flicker;
+  gl.uniform3f(loc.uFirePos, nearestFire.wx, nearestFire.wy + fireOffY, nearestFire.wz);
   gl.uniform1f(loc.uFireStrength, fireLum);
 
   // Sky Pass: Vibrant blue gradient sky dome + drifting 3D fluffy cumulus clouds by day, starry night sky by night!
@@ -11324,8 +11450,34 @@ function frame(now) {
       });
       const runBob = halRunning ? Math.abs(Math.sin(npc.walkPhase)) * 0.14 : 0;
       const runTilt = halRunning ? Math.sin(npc.walkPhase) * 0.05 : 0;
-      if (mesh) glbQueue.push({ mesh, mat: mat4Character(npc.wx, npc.wy + runBob, npc.wz, npc.yaw, 1, 1, 1, runTilt) });
-      else dyn.addBox(npc.wx, npc.wy + 1.3 + runBob, npc.wz, 0.9, 2.5, 0.9, npc.isShop ? [0.25, 0.78, 0.45] : [0.5, 0.4, 0.3]);
+      if (npc.isThroneKing) {
+        // King Kael permanently enthroned on the Frostspire High Throne with Golden Crown, Royal Mantle & Scepter!
+        const kx = npc.wx, ky = npc.wy, kz = npc.wz;
+        const breathe = Math.sin(nowSec * 1.6) * 0.015;
+        if (mesh) glbQueue.push({ mesh, mat: mat4Character(kx, ky - 0.16, kz, 0.0, 1.06, 0.90, 1.06, breathe) });
+        else dyn.addBox(kx, ky + 1.15, kz, 0.95, 2.2, 0.95, [0.58, 0.14, 0.20]);
+        // Flowing Royal Crimson & White-Ermine Sovereign's Mantle draped over shoulders & throne
+        dyn.addBox(kx, ky + 1.38, kz - 0.24, 1.12, 1.25, 0.16, [0.68, 0.09, 0.15], 0.10);
+        dyn.addBox(kx, ky + 1.98, kz - 0.16, 1.18, 0.22, 0.42, [0.95, 0.93, 0.88], 0.08);
+        dyn.addBox(kx, ky + 1.96, kz + 0.08, 0.34, 0.12, 0.14, [1.0, 0.84, 0.26], 0.65);
+        // Gleaming 3D Golden King's Crown perched proudly on King Kael's head!
+        const crownY = ky + 2.34;
+        dyn.addCylinder(kx, crownY, kz, 0.30, 0.33, 0.18, 10, [1.0, 0.84, 0.22], 0.72);
+        for (let cp = 0; cp < 6; cp++) {
+          const ca = (cp / 6) * Math.PI * 2;
+          dyn.addPyramid(kx + Math.cos(ca) * 0.27, crownY + 0.17, kz + Math.sin(ca) * 0.27, 0.085, 0.26, 4, [1.0, 0.88, 0.30], 0.85);
+        }
+        // Royal Ruby & Sapphire Crown Jewels
+        dyn.addOctahedron(kx, crownY + 0.11, kz + 0.32, 0.07, 0.09, 0.06, [1.0, 0.18, 0.24], 1.4);
+        dyn.addOctahedron(kx - 0.22, crownY + 0.11, kz + 0.22, 0.055, 0.07, 0.055, [0.24, 0.76, 1.0], 1.3);
+        dyn.addOctahedron(kx + 0.22, crownY + 0.11, kz + 0.22, 0.055, 0.07, 0.055, [0.24, 0.76, 1.0], 1.3);
+        // Gilded Royal Scepter held in right hand topped with glowing Frostspire Sapphire Orb!
+        dyn.addCylinder(kx + 0.62, ky + 0.52, kz + 0.36, 0.045, 0.045, 1.45, 6, [1.0, 0.84, 0.24], 0.55);
+        dyn.addOctahedron(kx + 0.62, ky + 2.08, kz + 0.36, 0.16, 0.22, 0.16, [0.28, 0.86, 1.0], 1.55, nowSec * 1.4);
+      } else {
+        if (mesh) glbQueue.push({ mesh, mat: mat4Character(npc.wx, npc.wy + runBob, npc.wz, npc.yaw, 1, 1, 1, runTilt) });
+        else dyn.addBox(npc.wx, npc.wy + 1.3 + runBob, npc.wz, 0.9, 2.5, 0.9, npc.isShop ? [0.25, 0.78, 0.45] : [0.5, 0.4, 0.3]);
+      }
       if (isFighting) {
         addNpcWeaponMesh(dyn, npc, nowSec);
         dyn.addPyramid(npc.wx, npc.wy + 3.25, npc.wz, 0.28, 0.60, 4, [1.0, 0.22, 0.22], 1.3);

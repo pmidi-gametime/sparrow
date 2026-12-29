@@ -119,16 +119,16 @@
 
   {
     "id": "kael",
-    "name": "Captain Kael",
+    "name": "King Kael",
     "village": "Frostspire",
-    "role": "Pass Garrison Commander",
-    "model": "viking",
+    "role": "Sovereign of Frostspire Citadel",
+    "model": "man_long_sleeves",
     "dx": 0,
-    "dz": -116,
+    "dz": -134.33,
     "alignment": "good",
     "isShop": false,
     "missionId": "frost_brigands",
-    "bio": "Holds the icy northern pass against armored mountain raiders."
+    "bio": "Ruler of Frostspire Citadel, seated permanently upon the High Throne in the mountain Great Hall."
   },
   {
     "id": "freya",

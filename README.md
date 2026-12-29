@@ -88,10 +88,10 @@ Whenever editing JS, CSS, JSON, or diorama files, bump the corresponding `?v=` q
 
 | File | Imported From | Current Version |
 | --- | --- | --- |
-| `styles.css` | `index.html` | `?v=17` |
-| `diorama/index.html` | `index.html` | `?embed=1&v=7` |
-| `diorama/main.js` | `diorama/index.html` | `?v=7` |
-| `src/main.js` | `index.html` | `?v=58` |
+| `styles.css` | `index.html` | `?v=18` |
+| `diorama/index.html` | `index.html` | `?embed=1&v=8` |
+| `diorama/main.js` | `diorama/index.html` | `?v=8` |
+| `src/main.js` | `index.html` | `?v=60` |
 | `src/state.js` | `src/main.js` | `?v=26` |
 | `src/glbLoader.js` | `src/main.js` | `?v=49` |
 | `src/combat.js` | `src/main.js` | `?v=25` |
@@ -100,7 +100,7 @@ Whenever editing JS, CSS, JSON, or diorama files, bump the corresponding `?v=` q
 | `src/conduitWaves.js` | `src/main.js` | `?v=21` |
 | `src/demonBoss.js` | `src/main.js` | `?v=22` |
 | `data/upgrades.json` | `src/main.js` | `?v=24` |
-| `data/npcs.json` | `src/main.js` | `?v=28` |
+| `data/npcs.json` | `src/main.js` | `?v=29` |
 | `data/missions.json` | `src/main.js` | `?v=30` |
 
 ---
