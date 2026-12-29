@@ -15,6 +15,7 @@ import {
 } from "./demonBoss.js?v=21";
 import { loadGlbMesh } from "./glbLoader.js?v=49";
 import { renderArcheryShopModal } from "./shopUI.js?v=22";
+import { renderGamblingModal } from "./gamblingUI.js?v=1";
 import {
   createCombatState, buildBowViewmodel, addAnimalMesh, addTreeTargetMesh,
   addArrowMesh, addNpcWeaponMesh, segmentHitsSphere, makeEnemyEntity,
@@ -32,7 +33,7 @@ if (!gl) {
 // Load Sparrow Data (cache-busted so browsers always get fresh NPCs, Covens, Missions & Prices)
 const [UPGRADES, NPCS, MISSIONS] = await Promise.all([
   fetch("./data/upgrades.json?v=24").then((r) => r.json()),
-  fetch("./data/npcs.json?v=27").then((r) => r.json()),
+  fetch("./data/npcs.json?v=28").then((r) => r.json()),
   fetch("./data/missions.json?v=29").then((r) => r.json()),
 ]);
 
@@ -199,6 +200,8 @@ const tutActions = document.getElementById("tutActions");
 
 const shopModal = document.getElementById("shopModal");
 const shopContainer = document.getElementById("shopContainer");
+const gamblingModal = document.getElementById("gamblingModal");
+const gamblingContainer = document.getElementById("gamblingContainer");
 
 const dialogueOverlay = document.getElementById("dialogueOverlay");
 const dlgNameplate = document.getElementById("dlgNameplate");
@@ -423,6 +426,82 @@ function getHeight(wx, wz) {
   return h * HEIGHT_SCALE;
 }
 
+// ---------------------------------------------------------------------------
+// Walkable Mirehollow Swamp Pier & Boardwalk System (Single Source of Truth)
+// Shared by 3D plank geometry, shore ramps, NPC/structure snapping & player feet!
+// ---------------------------------------------------------------------------
+const MIRE_DOCK_Y = 0.88; // Cleanly 1.31m above swamp water (-0.435)
+const mireRect = (dx0, dx1, dz0, dz1, plankAxis = "z") => {
+  const [x0, z0] = toWorld(dx0, dz0);
+  const [x1, z1] = toWorld(dx1, dz1);
+  return { x0: Math.min(x0, x1), x1: Math.max(x0, x1), z0: Math.min(z0, z1), z1: Math.max(z0, z1), plankAxis };
+};
+const MIRE_DOCK_DECKS = [
+  // 1. Straight Main East-West Causeway Spine (10.9m wide — zero jagged zig-zags!)
+  mireRect(60, 120, -23.5, -18.5, "z"),
+  // 2. West Stilt-Hut Pier (supports Healer Tamsin, Woodsman Garrick & western swamp huts)
+  mireRect(69, 92, -19.5, -9.5, "x"),
+  // 3. Central Mirehollow Town Pier Plaza (supports Shrine, Archery Shop, Campfire, Ferryman Reed, Vespera & huts)
+  mireRect(94, 120, -31.5, -15.5, "z"),
+  // 4. East Boatman Pier (connects seamlessly to eastern stilt hut & moored swamp skiff)
+  mireRect(117, 128, -37.5, -22.5, "x"),
+];
+const MIRE_DOCK_RAMPS = (() => {
+  const mkRamp = (dx0, dx1, dz0, dz1, axis, lowEnd) => {
+    const r = mireRect(dx0, dx1, dz0, dz1, axis === "x" ? "z" : "x");
+    const sampleX = axis === "x" ? (lowEnd === 0 ? r.x0 : r.x1) : (r.x0 + r.x1) * 0.5;
+    const sampleZ = axis === "z" ? (lowEnd === 0 ? r.z0 : r.z1) : (r.z0 + r.z1) * 0.5;
+    const shoreH = Math.max(-0.22, getHeight(sampleX, sampleZ));
+    return {
+      ...r,
+      axis,
+      h0: lowEnd === 0 ? shoreH : MIRE_DOCK_Y,
+      h1: lowEnd === 0 ? MIRE_DOCK_Y : shoreH,
+    };
+  };
+  return [
+    // West main road timber ramp smoothly climbing from dry shore onto the causeway
+    mkRamp(52, 60.5, -23.0, -19.0, "x", 0),
+    // South marsh trail ramp smoothly connecting Verdant Canopy approach onto West Pier
+    mkRamp(76, 81, -10.0, -1.0, "z", 1),
+  ];
+})();
+
+function isPointOnMireDock(wx, wz, pad = 0.0) {
+  if (wx < 110 || wx > 286 || wz < -86 || wz > 2) return false;
+  for (const d of MIRE_DOCK_DECKS) {
+    if (wx >= d.x0 - pad && wx <= d.x1 + pad && wz >= d.z0 - pad && wz <= d.z1 + pad) return true;
+  }
+  for (const r of MIRE_DOCK_RAMPS) {
+    if (wx >= r.x0 - pad && wx <= r.x1 + pad && wz >= r.z0 - pad && wz <= r.z1 + pad) return true;
+  }
+  return false;
+}
+
+function getMireDockHeight(wx, wz) {
+  if (wx < 110 || wx > 286 || wz < -86 || wz > 2) return -999;
+  let best = -999;
+  for (const d of MIRE_DOCK_DECKS) {
+    if (wx >= d.x0 - 0.35 && wx <= d.x1 + 0.35 && wz >= d.z0 - 0.35 && wz <= d.z1 + 0.35) {
+      if (MIRE_DOCK_Y > best) best = MIRE_DOCK_Y;
+    }
+  }
+  for (const r of MIRE_DOCK_RAMPS) {
+    if (wx >= r.x0 - 0.35 && wx <= r.x1 + 0.35 && wz >= r.z0 - 0.35 && wz <= r.z1 + 0.35) {
+      const t = r.axis === "x"
+        ? Math.max(0, Math.min(1, (wx - r.x0) / (r.x1 - r.x0)))
+        : Math.max(0, Math.min(1, (wz - r.z0) / (r.z1 - r.z0)));
+      const h = r.h0 * (1 - t) + r.h1 * t;
+      if (h > best) best = h;
+    }
+  }
+  return best;
+}
+
+function getSurfaceHeight(wx, wz) {
+  return Math.max(getHeight(wx, wz), getMireDockHeight(wx, wz));
+}
+
 function getTerrainColor(wx, wz, hWorld, slope) {
   const x = wx * DIORAMA_SCALE, z = wz * DIORAMA_SCALE, h = hWorld / HEIGHT_SCALE;
   const { dCrater, wFrost, wSun, wMire, wCanopy, wOak } = getBiomeWeightsD(x, z);
@@ -604,21 +683,19 @@ const MODEL_FILES = {
   hooded_adventurer: "./assets/models/hooded_adventurer.glb",
   cloaked_assassin: "./assets/models/cloaked_assassin.glb",
   tribal_man: "./assets/models/tribal_man.glb",
-  ghoul: "./assets/models/ghoul.glb",
   rigged_robot: "./assets/models/rigged_robot.glb",
   eye_cleric: "./assets/models/eye_cleric.glb",
   eye_fighter: "./assets/models/eye_fighter.glb",
   eye_summoner: "./assets/models/eye_summoner.glb",
-  hotdog_man: "./assets/models/hotdog_man.glb",
 };
 const MODEL_HEIGHT_MULT = {
   tariq_templar: 1.24, witch: 1.12, wizardus_maximus: 1.12, wizard: 1.10,
   eye_cleric: 1.12, eye_summoner: 1.12, hooded_stranger: 1.06,
 };
 const VILLAGER_MODELS = [
-  "man_long_sleeves", "soldier", "manaos_soldier", "pm_wizard", "scifi_char",
-  "wizard", "wizardus_maximus", "swat", "eye_fighter", "ghoul",
-  "rigged_robot", "hotdog_man",
+  "man_long_sleeves", "soldier", "manaos_soldier", "adventurer", "farmer",
+  "wizard", "wizardus_maximus", "swat", "eye_fighter", "hooded_adventurer",
+  "viking", "tribal_man",
 ];
 const GLB_CACHE = {};
 
@@ -800,7 +877,7 @@ const WORLD_STRUCTURES = (() => {
   ];
   return specs.map((s) => {
     const [wx, wz] = toWorld(s.dx, s.dz);
-    return { ...s, wx, wy: getHeight(wx, wz), wz };
+    return { ...s, wx, wy: getSurfaceHeight(wx, wz), wz };
   });
 })();
 
@@ -814,11 +891,72 @@ const ARCHERY_SHOPS = [
   { id: "shop_canopy",     name: "Canopy Archery Shop",         village: "Verdant Canopy", dx: 104,  dz: 103,  yaw: 0.6  },
 ].map((s) => {
   const [wx, wz] = toWorld(s.dx, s.dz);
-  return { ...s, kind: "shop_hut", key: "market_stall", scale: 1.12, colR: 2.3, wx, wy: getHeight(wx, wz), wz };
+  return { ...s, kind: "shop_hut", key: "market_stall", scale: 1.12, colR: 2.3, wx, wy: getSurfaceHeight(wx, wz), wz };
 });
 
 // Include shop huts in solid building collision
 for (const sh of ARCHERY_SHOPS) WORLD_STRUCTURES.push(sh);
+
+// 4 Roadside Hustlers / Gamblers seated right off the main Ring Road between villages (3-Card Monte, Crown & Anchor, High-Low!)
+const ROADSIDE_GAMBLERS = [
+  {
+    id: "gambler_barnaby",
+    name: "Slick Barnaby",
+    roadLabel: "Oakhaven ↔ Sunreach Road",
+    model: "man_long_sleeves",
+    dx: -42, dz: 48, yaw: 0.72,
+    greeting: "Quick eyes, quicker coin! Pull up a stool—care for Three-Card Monte, Crown & Anchor, or High-Low?",
+    winLine: "Blasted hawk-eyes! Take your silver before I go broke!",
+    loseLine: "Ha! The hand is quicker than the eye, archer. Double or nothing?",
+  },
+  {
+    id: "gambler_margo",
+    name: "Lucky Margo",
+    roadLabel: "Oakhaven ↔ Verdant Canopy Trail",
+    model: "witch",
+    dx: 40, dz: 70, yaw: -0.88,
+    greeting: "Gold won on the open road spends sweetest. Fancy a hand of Monte or a toss of the ivory dice?",
+    winLine: "Well played, Sparrow! Fortune smiles on steady hands.",
+    loseLine: "Better luck on the next flip, friend—coin always circles back!",
+  },
+  {
+    id: "gambler_vance",
+    name: "Dice-Eye Vance",
+    roadLabel: "Sunreach ↔ Frostspire Pass",
+    model: "hooded_adventurer",
+    dx: -40, dz: -46, yaw: 2.25,
+    greeting: "Cold mountain wind, hot tavern dice. Step out of the draft and double your purse!",
+    winLine: "Ice in your veins! Here's your payout, fair and square.",
+    loseLine: "Oof, cold roll! Shake off the frost and try another round?",
+  },
+  {
+    id: "gambler_sal",
+    name: "Three-Finger Sal",
+    roadLabel: "Mirehollow ↔ Frostspire Road",
+    model: "farmer",
+    dx: 48, dz: -24, yaw: -2.05,
+    greeting: "Three cards, one Golden Sparrow, honest hands—mostly! Step up and name your wager!",
+    winLine: "Three fingers ain't fast enough for you! Take the pot!",
+    loseLine: "Lost track of the Sparrow, eh? Happens to the best shots on the Ring!",
+  },
+].map((g) => {
+  const [twx, twz] = toWorld(g.dx, g.dz);
+  const wy = getSurfaceHeight(twx, twz);
+  // Seat gambler right behind their wooden gaming table facing the road!
+  const fx = Math.sin(g.yaw), fz = Math.cos(g.yaw);
+  const seatX = twx - fx * 1.15, seatZ = twz - fz * 1.15;
+  return {
+    ...g,
+    kind: "roadside_gambler",
+    tableX: twx, tableZ: twz, tableY: wy,
+    wx: seatX, wz: seatZ, wy: getSurfaceHeight(seatX, seatZ),
+    colR: 1.45,
+  };
+});
+// Keep players from walking straight through the gambling table
+for (const gm of ROADSIDE_GAMBLERS) {
+  WORLD_STRUCTURES.push({ kind: "gamble_table", wx: gm.tableX, wy: gm.tableY, wz: gm.tableZ, colR: 1.35 });
+}
 
 // 5 Village Sanctuary Shrines (Myma Waystone Obelisk Art — Restore 100% HP + Fill +50 Shield + Unlock Fast Travel!)
 const VILLAGE_SHRINES = [
@@ -829,7 +967,7 @@ const VILLAGE_SHRINES = [
   { id: "shrine_canopy",     villageKey: "canopy",     name: "Canopy Sanctuary Shrine",     village: "Verdant Canopy", dx: 96,   dz: 98   },
 ].map((sh) => {
   const [wx, wz] = toWorld(sh.dx, sh.dz);
-  const wy = getHeight(wx, wz);
+  const wy = getSurfaceHeight(wx, wz);
   // 10 orbiting glowing cyan & white floating pyramid shards (matching Myma's iconic Waystone!)
   const orbs = [];
   const orbCols = [[0.24, 0.90, 1.0], [0.48, 0.96, 1.0], [0.96, 0.99, 1.0]];
@@ -1154,34 +1292,198 @@ function buildWorldMesh() {
     lbox(tx + 0.06, 2.00, tz + 1.08, 0.14, 0.14, 0.14, [0.95, 0.28, 0.24], 0.4);
   }
 
-  // Mirehollow Boardwalk: Timber pilings, plank deck safely above swamp water, side railing posts & warm bog lanterns!
-  let bwStep = 0;
-  for (let bx = 64; bx <= 116; bx += 3) {
-    const bz = -20 + Math.sin(bx * 0.12) * 6;
-    const [wx, wz] = toWorld(bx, bz);
-    const bY = Math.max(getHeight(wx, wz), -0.30 * HEIGHT_SCALE + 0.36) + 0.20;
-    mb.addBox(wx, bY, wz, 7.2, 0.32, 4.4, [0.46, 0.32, 0.19]);
-    mb.addBox(wx, bY - 0.18, wz - 1.95, 7.2, 0.24, 0.28, [0.34, 0.23, 0.14]);
-    mb.addBox(wx, bY - 0.18, wz + 1.95, 7.2, 0.24, 0.28, [0.34, 0.23, 0.14]);
-    // Submerged corner pilings & handrail posts
-    for (const side of [-1, 1]) {
-      mb.addCylinder(wx, bY - 2.6, wz + side * 2.05, 0.22, 0.18, 3.9, 6, [0.32, 0.21, 0.13]);
-      mb.addBox(wx, bY + 1.12, wz + side * 2.05, 7.2, 0.12, 0.12, [0.42, 0.29, 0.17]);
+  // ---- REVAMPED MIREHOLLOW SWAMP PIER & BOARDWALK (Realistic Weathered Planks, Mossy Pilings, Open-Water Railings & Moored Skiff!) ----
+  const plankCols = [
+    [0.46, 0.33, 0.20], [0.41, 0.29, 0.17], [0.50, 0.36, 0.22], [0.38, 0.27, 0.16],
+  ];
+  const beamCol = [0.28, 0.19, 0.12];
+  const pileCol = [0.29, 0.20, 0.13];
+  const mossCol = [0.16, 0.34, 0.22];
+  const railCol = [0.42, 0.30, 0.18];
+  const ropeCol = [0.64, 0.54, 0.36];
+  const dockTopY = MIRE_DOCK_Y;
+
+  for (let di = 0; di < MIRE_DOCK_DECKS.length; di++) {
+    const d = MIRE_DOCK_DECKS[di];
+    const wX = d.x1 - d.x0, wZ = d.z1 - d.z0;
+    const cx = (d.x0 + d.x1) * 0.5, cz = (d.z0 + d.z1) * 0.5;
+    // Solid dark oak sub-deck shadow plate & longitudinal timber stringer beams underneath planks
+    mb.addBox(cx, dockTopY - 0.22, cz, wX - 0.2, 0.16, wZ - 0.2, [0.20, 0.14, 0.09]);
+    if (d.plankAxis === "z") {
+      // Planks run north-south across an east-west causeway/plaza; stringers run east-west
+      for (let sz = d.z0 + 0.65; sz <= d.z1 - 0.4; sz += 3.6) {
+        mb.addBox(cx, dockTopY - 0.38, sz, wX, 0.28, 0.34, beamCol);
+      }
+      const pW = 1.38;
+      let pi = 0;
+      for (let px = d.x0 + pW * 0.5; px < d.x1; px += pW + 0.09) {
+        const bw = Math.min(pW, d.x1 - px + pW * 0.5);
+        const pc = plankCols[(pi + di) % plankCols.length];
+        mb.addBox(px, dockTopY - 0.07, cz, bw, 0.14, wZ, pc);
+        pi++;
+      }
+    } else {
+      // Planks run east-west across a north-south pier; stringers run north-south
+      for (let sx = d.x0 + 0.65; sx <= d.x1 - 0.4; sx += 3.6) {
+        mb.addBox(sx, dockTopY - 0.38, cz, 0.34, 0.28, wZ, beamCol);
+      }
+      const pW = 1.38;
+      let pi = 0;
+      for (let pz = d.z0 + pW * 0.5; pz < d.z1; pz += pW + 0.09) {
+        const bw = Math.min(pW, d.z1 - pz + pW * 0.5);
+        const pc = plankCols[(pi + di) % plankCols.length];
+        mb.addBox(cx, dockTopY - 0.07, pz, wX, 0.14, bw, pc);
+        pi++;
+      }
     }
-    if (bwStep % 3 === 0) {
-      const lSide = bwStep % 6 === 0 ? 1 : -1;
-      mb.addCylinder(wx, bY + 0.15, wz + lSide * 2.15, 0.13, 0.10, 3.0, 6, [0.26, 0.19, 0.13]);
-      mb.addOctahedron(wx, bY + 3.25, wz + lSide * 2.15, 0.24, 0.32, 0.24, [1.0, 0.78, 0.30], 1.4);
+    // Deep submerged round timber pilings + mossy waterline collars on a sturdy 8.5m grid
+    for (let px = d.x0 + 0.6; px <= d.x1 - 0.3; px += 8.2) {
+      for (let pz = d.z0 + 0.6; pz <= d.z1 - 0.3; pz += 8.2) {
+        mb.addCylinder(px, -3.5, pz, 0.28, 0.24, dockTopY + 3.45, 7, pileCol);
+        mb.addCylinder(px, -0.68, pz, 0.31, 0.29, 0.55, 7, mossCol);
+      }
     }
-    bwStep++;
+
+    // Smart Open-Water Perimeter Railings & Lanterns (ONLY where outside edge is open water — NEVER blocking walkways/junctions!)
+    const addOpenEdgeRails = (axis, fixedCoord, start, end, outDir) => {
+      const segLen = 5.4;
+      let segIdx = 0;
+      for (let u = start; u < end - 0.6; u += segLen) {
+        const u1 = Math.min(end, u + segLen);
+        const mid = (u + u1) * 0.5;
+        const len = u1 - u;
+        const testX = axis === "x" ? mid : fixedCoord + outDir * 1.4;
+        const testZ = axis === "x" ? fixedCoord + outDir * 1.4 : mid;
+        if (isPointOnMireDock(testX, testZ, 0.2)) { segIdx++; continue; }
+        const pX = axis === "x" ? u : fixedCoord;
+        const pZ = axis === "x" ? fixedCoord : u;
+        const mX = axis === "x" ? mid : fixedCoord;
+        const mZ = axis === "x" ? fixedCoord : mid;
+        // Submerged mooring piling extending up into guardrail post + rope collar
+        mb.addCylinder(pX, -3.4, pZ, 0.27, 0.22, dockTopY + 4.58, 7, pileCol);
+        mb.addCylinder(pX, -0.65, pZ, 0.30, 0.28, 0.52, 7, mossCol);
+        if (segIdx % 2 === 0) mb.addCylinder(pX, dockTopY + 0.68, pZ, 0.25, 0.25, 0.22, 7, ropeCol);
+        // Double timber rails (mid rail + top handrail)
+        if (axis === "x") {
+          mb.addBox(mX, dockTopY + 0.56, mZ, len, 0.11, 0.12, railCol);
+          mb.addBox(mX, dockTopY + 1.06, mZ, len, 0.13, 0.16, railCol);
+        } else {
+          mb.addBox(mX, dockTopY + 0.56, mZ, 0.12, 0.11, len, railCol);
+          mb.addBox(mX, dockTopY + 1.06, mZ, 0.16, 0.13, len, railCol);
+        }
+        // Tall bog-lantern post every 3rd open span
+        if (segIdx % 3 === 1) {
+          mb.addCylinder(pX, dockTopY + 1.05, pZ, 0.12, 0.09, 2.35, 6, [0.24, 0.18, 0.12]);
+          const armX = axis === "x" ? pX : pX - outDir * 0.45;
+          const armZ = axis === "x" ? pZ - outDir * 0.45 : pZ;
+          mb.addBox((pX + armX) * 0.5, dockTopY + 3.28, (pZ + armZ) * 0.5, axis === "x" ? 0.10 : 0.72, 0.10, axis === "x" ? 0.72 : 0.10, [0.22, 0.20, 0.20]);
+          mb.addOctahedron(armX, dockTopY + 2.95, armZ, 0.24, 0.34, 0.24, [1.0, 0.80, 0.32], 1.55);
+        }
+        segIdx++;
+      }
+    };
+    addOpenEdgeRails("x", d.z0 + 0.22, d.x0 + 0.3, d.x1 - 0.3, -1);
+    addOpenEdgeRails("x", d.z1 - 0.22, d.x0 + 0.3, d.x1 - 0.3, 1);
+    addOpenEdgeRails("z", d.x0 + 0.22, d.z0 + 0.3, d.z1 - 0.3, -1);
+    addOpenEdgeRails("z", d.x1 - 0.22, d.z0 + 0.3, d.z1 - 0.3, 1);
+  }
+
+  // Smooth Wooden Entrance Ramps (West Main Road & South Marsh Trail)
+  for (const r of MIRE_DOCK_RAMPS) {
+    const steps = 11;
+    const wX = r.x1 - r.x0, wZ = r.z1 - r.z0;
+    for (let s = 0; s < steps; s++) {
+      const t = (s + 0.5) / steps;
+      const ry = r.h0 * (1 - t) + r.h1 * t;
+      const pc = plankCols[s % plankCols.length];
+      if (r.axis === "x") {
+        const px = r.x0 + t * wX;
+        const cz = (r.z0 + r.z1) * 0.5;
+        mb.addBox(px, ry - 0.08, cz, wX / steps + 0.18, 0.16, wZ, pc);
+        mb.addBox(px, ry + 0.12, r.z0 + 0.18, wX / steps + 0.12, 0.24, 0.22, beamCol);
+        mb.addBox(px, ry + 0.12, r.z1 - 0.18, wX / steps + 0.12, 0.24, 0.22, beamCol);
+      } else {
+        const pz = r.z0 + t * wZ;
+        const cx = (r.x0 + r.x1) * 0.5;
+        mb.addBox(cx, ry - 0.08, pz, wX, 0.16, wZ / steps + 0.18, pc);
+        mb.addBox(r.x0 + 0.18, ry + 0.12, pz, 0.22, 0.24, wZ / steps + 0.12, beamCol);
+        mb.addBox(r.x1 - 0.18, ry + 0.12, pz, 0.22, 0.24, wZ / steps + 0.12, beamCol);
+      }
+    }
+  }
+
+  // Ferryman Reed's Moored Wooden Swamp Skiff floating cleanly beside the Central Pier!
+  {
+    const [bx, bz] = toWorld(92.5, -26.5);
+    const by = -0.42;
+    const hullCol = [0.38, 0.25, 0.14], trimCol = [0.50, 0.35, 0.20];
+    mb.addBox(bx, by + 0.12, bz, 2.2, 0.22, 4.6, hullCol, 0, 0.18);
+    mb.addBox(bx - 1.02, by + 0.45, bz, 0.18, 0.62, 4.8, trimCol, 0, 0.18);
+    mb.addBox(bx + 1.02, by + 0.45, bz, 0.18, 0.62, 4.8, trimCol, 0, 0.18);
+    mb.addPyramid(bx, by + 0.24, bz - 2.45, 1.08, 0.58, 4, hullCol);
+    mb.addBox(bx, by + 0.42, bz - 0.8, 2.0, 0.12, 0.45, trimCol, 0, 0.18);
+    mb.addBox(bx, by + 0.42, bz + 0.9, 2.0, 0.12, 0.45, trimCol, 0, 0.18);
+    // Two wooden oars resting across the skiff benches + lantern on bow
+    mb.addBox(bx - 0.4, by + 0.54, bz, 0.10, 0.08, 3.6, [0.58, 0.44, 0.26], 0, 0.26);
+    mb.addBox(bx + 0.4, by + 0.54, bz, 0.10, 0.08, 3.6, [0.58, 0.44, 0.26], 0, 0.10);
+    mb.addOctahedron(bx, by + 0.98, bz - 2.1, 0.18, 0.26, 0.18, [1.0, 0.82, 0.34], 1.4);
+  }
+
+  // ---- 4 ROADSIDE GAMBLER CAMPS (Wooden Felt Tables, 3 Cards, Ivory Dice, Stools, Shade Awnings & Lanterns!) ----
+  for (const gm of ROADSIDE_GAMBLERS) {
+    const tx = gm.tableX, ty = gm.tableY, tz = gm.tableZ, yaw = gm.yaw;
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    const pt = (lx, ly, lz) => [tx + lx * c + lz * s, ty + ly, tz - lx * s + lz * c];
+    const oak = [0.42, 0.27, 0.15], darkWood = [0.28, 0.18, 0.10];
+    const felt = [0.12, 0.44, 0.25], canvasCol = [0.76, 0.67, 0.50];
+    // Timber gaming table + green tavern felt top + 4 corner legs
+    mb.addBox(tx, ty + 0.98, tz, 2.05, 0.12, 1.18, oak, 0, -yaw);
+    mb.addBox(tx, ty + 1.055, tz, 1.85, 0.04, 0.98, felt, 0, -yaw);
+    for (const [lx, lz] of [[-0.86, -0.46], [0.86, -0.46], [-0.86, 0.46], [0.86, 0.46]]) {
+      const [px, py, pz] = pt(lx, 0, lz);
+      mb.addCylinder(px, py - 0.1, pz, 0.09, 0.08, 1.06, 6, darkWood);
+    }
+    // 3 Playing Cards spread across the felt (center Golden Sparrow card glints gold!)
+    for (let ci = -1; ci <= 1; ci++) {
+      const [cx, cy, cz] = pt(ci * 0.34, 1.085, 0.04);
+      mb.addBox(cx, cy, cz, 0.20, 0.025, 0.29, ci === 0 ? [0.98, 0.84, 0.34] : [0.93, 0.89, 0.79], ci === 0 ? 0.38 : 0.05, -yaw + ci * 0.08);
+    }
+    // 2 White Ivory Dice + Small Gold Coin Stack on the corner of the table
+    const [d1x, d1y, d1z] = pt(0.66, 1.13, -0.14);
+    mb.addBox(d1x, d1y, d1z, 0.11, 0.11, 0.11, [0.97, 0.95, 0.88], 0.1, -yaw + 0.4);
+    const [d2x, d2y, d2z] = pt(0.74, 1.13, 0.08);
+    mb.addBox(d2x, d2y, d2z, 0.11, 0.11, 0.11, [0.97, 0.95, 0.88], 0.1, -yaw - 0.3);
+    const [gcx, gcy, gcz] = pt(-0.68, 1.08, -0.16);
+    mb.addCylinder(gcx, gcy, gcz, 0.13, 0.13, 0.16, 8, [0.98, 0.80, 0.24], 0.45);
+    // Gambler's stool behind table & Player's inviting stool in front of table
+    const [gsx, gsy, gsz] = pt(0, 0, -1.15);
+    mb.addCylinder(gsx, gsy - 0.1, gsz, 0.36, 0.34, 0.78, 8, darkWood);
+    mb.addCylinder(gsx, gsy + 0.68, gsz, 0.42, 0.42, 0.10, 8, oak);
+    const [psx, psy, psz] = pt(0, 0, 1.25);
+    mb.addCylinder(psx, psy - 0.1, psz, 0.32, 0.30, 0.68, 8, darkWood);
+    mb.addCylinder(psx, psy + 0.58, psz, 0.38, 0.38, 0.10, 8, oak);
+    // Cozy roadside canvas lean-to awning on timber poles + warm glowing roadside lantern!
+    for (const sx of [-1.45, 1.45]) {
+      const [bx, by, bz] = pt(sx, 0, -1.65);
+      const [fx, fy, fz] = pt(sx, 0, 0.75);
+      mb.addCylinder(bx, by - 0.2, bz, 0.11, 0.09, 2.75, 6, darkWood);
+      mb.addCylinder(fx, fy - 0.2, fz, 0.11, 0.09, 3.25, 6, darkWood);
+    }
+    const [ax, ay, az] = pt(0, 3.05, -0.45);
+    mb.addBox(ax, ay, az, 3.45, 0.12, 2.85, canvasCol, 0, -yaw);
+    mb.addBox(ax, ay + 0.08, az, 3.48, 0.06, 0.38, [0.72, 0.20, 0.18], 0, -yaw);
+    // Corner roadside lantern post so players spot the gambler camp easily day & night!
+    const [lx, ly, lz] = pt(1.58, 0, 0.88);
+    mb.addCylinder(lx, ly - 0.1, lz, 0.11, 0.09, 2.85, 6, darkWood);
+    mb.addOctahedron(lx, ly + 2.95, lz, 0.24, 0.32, 0.24, [1.0, 0.82, 0.34], 1.55);
   }
 
   for (let i = 0; i < 64; i++) {
     const mx = 56 + hash2(i, 71) * 92, mz = -142 + hash2(i, 83) * 168;
-    if (Math.hypot(mx - 116, mz + 24) < 14) continue;
-    if (Math.abs(mz - (-20 + Math.sin(mx * 0.12) * 6)) < 5 && mx >= 62 && mx <= 120) continue;
-    if (mx < 70 && mz < -46) continue;
     const [wx, wz] = toWorld(mx, mz);
+    if (isPointOnMireDock(wx, wz, 5.5)) continue;
+    if (Math.hypot(mx - 116, mz + 24) < 14) continue;
+    if (mx < 70 && mz < -46) continue;
     addMangroveTree(mb, wx, getHeight(wx, wz) - 0.15, wz, 1.1 + hash2(i, 91) * 0.7);
   }
 
@@ -1240,6 +1542,8 @@ function buildWorldMesh() {
     const dx = g[0] + Math.cos(ang) * rad, dz = g[1] + Math.sin(ang) * rad;
     if (dx < 34 || dz < 18 || Math.hypot(dx - 118, dz - 108) < 12 || Math.hypot(dx - 60, dz - 96) < 8.5 || ringRoadDistD(dx, dz) < 5.0) continue;
     const [wx, wz] = toWorld(dx, dz);
+    if (isPointOnMireDock(wx, wz, 1.5)) continue;
+    if (ROADSIDE_GAMBLERS.some((gm) => Math.hypot(wx - gm.tableX, wz - gm.tableZ) < 4.8)) continue;
     const wy = getHeight(wx, wz);
     const s = 0.60 + Math.pow(hash2(i, 41), 1.35) * 2.0;
     const tint = (hash2(i, 61) - 0.5) * 0.08;
@@ -1251,6 +1555,8 @@ function buildWorldMesh() {
     const r = 10.5 + hash2(i, 317) * 14.0;
     const dx = 60 + Math.cos(a) * r, dz = 96 + Math.sin(a) * r;
     const [wx, wz] = toWorld(dx, dz);
+    if (isPointOnMireDock(wx, wz, 1.5)) continue;
+    if (ROADSIDE_GAMBLERS.some((gm) => Math.hypot(wx - gm.tableX, wz - gm.tableZ) < 4.8)) continue;
     const wy = getHeight(wx, wz);
     const s = 1.15 + hash2(i, 331) * 1.35;
     addDetailedPineTree(mb, wx, wy, wz, s, [0.26, 0.16, 0.09], [0.13, 0.36, 0.17]);
@@ -1264,6 +1570,8 @@ function buildWorldMesh() {
     if ((dx > 34 && dz > 16) || (dx > 38 && dz < 32) || dx < -64) continue;
     if (Math.hypot(dx, dz) < 33 || Math.hypot(dx + 38, dz - 92) < 14 || Math.hypot(dx, dz - 108) < 14 || ringRoadDistD(dx, dz) < 5.4) continue;
     const [wx, wz] = toWorld(dx, dz);
+    if (isPointOnMireDock(wx, wz, 1.5)) continue;
+    if (ROADSIDE_GAMBLERS.some((gm) => Math.hypot(wx - gm.tableX, wz - gm.tableZ) < 4.8)) continue;
     const wy = getHeight(wx, wz);
     if (wy > 28) continue;
     const s = 0.55 + Math.pow(hash2(i, 53), 1.3) * 1.75;
@@ -1274,6 +1582,8 @@ function buildWorldMesh() {
     const dx = -52 + hash2(i, 131) * 104, dz = -140 + hash2(i, 137) * 86;
     if (Math.hypot(dx, dz + 118) < 18 || Math.hypot(dx + 32, dz + 106) < 14 || ringRoadDistD(dx, dz) < 5.2) continue;
     const [wx, wz] = toWorld(dx, dz);
+    if (isPointOnMireDock(wx, wz, 1.5)) continue;
+    if (ROADSIDE_GAMBLERS.some((gm) => Math.hypot(wx - gm.tableX, wz - gm.tableZ) < 4.8)) continue;
     const wy = getHeight(wx, wz);
     if (wy < 9 || wy > 38) continue;
     const s = 0.65 + hash2(i, 149) * 1.5;
@@ -1285,6 +1595,8 @@ function buildWorldMesh() {
     const dx = -122 + Math.cos(a) * r, dz = 4 + Math.sin(a) * r;
     if (Math.hypot(dx + 122, dz - 4) < 13 || ringRoadDistD(dx, dz) < 5.0) continue;
     const [wx, wz] = toWorld(dx, dz);
+    if (isPointOnMireDock(wx, wz, 1.5)) continue;
+    if (ROADSIDE_GAMBLERS.some((gm) => Math.hypot(wx - gm.tableX, wz - gm.tableZ) < 4.8)) continue;
     const wy = getHeight(wx, wz);
     if (wy < 0.8 || wy > 24) continue;
     const s = 0.85 + hash2(i, 163) * 1.05;
@@ -1396,6 +1708,8 @@ function buildWorldMesh() {
     if (Math.hypot(dx + 112, dz + 14) < 24 || Math.hypot(dx + 102, dz + 86) < 22 || Math.hypot(dx + 98, dz - 74) < 22) continue;
     if (Math.hypot(dx + 132, dz + 54) < 22 || Math.hypot(dx + 128, dz - 46) < 18 || Math.hypot(dx + 74, dz - 108) < 26) continue;
     const [wx, wz] = toWorld(dx, dz);
+    if (isPointOnMireDock(wx, wz, 1.5)) continue;
+    if (ROADSIDE_GAMBLERS.some((gm) => Math.hypot(wx - gm.tableX, wz - gm.tableZ) < 4.8)) continue;
     const wy = getHeight(wx, wz);
     const s = 0.9 + hash2(i, 839) * 1.6;
     const rot = hash2(i, 863) * 3.14;
@@ -1412,6 +1726,8 @@ function buildWorldMesh() {
     if (Math.hypot(dx + 112, dz + 14) < 22 || Math.hypot(dx + 102, dz + 86) < 19 || Math.hypot(dx + 98, dz - 74) < 19) continue;
     if (Math.hypot(dx + 74, dz - 108) < 26 || Math.hypot(dx + 128, dz - 46) < 16) continue;
     const [wx, wz] = toWorld(dx, dz);
+    if (isPointOnMireDock(wx, wz, 1.5)) continue;
+    if (ROADSIDE_GAMBLERS.some((gm) => Math.hypot(wx - gm.tableX, wz - gm.tableZ) < 4.8)) continue;
     const wy = getHeight(wx, wz);
     const s = 0.8 + hash2(i, 929) * 0.8;
     const rot = hash2(i, 941) * Math.PI;
@@ -1544,6 +1860,8 @@ function buildFoliageMesh() {
     if (Math.hypot(dx, dz) < 27 || ringRoadDistD(dx, dz) < 4.2 || Math.hypot(dx - 60, dz - 96) < 9.5) continue;
     if (Math.hypot(dx + 122, dz - 4) < 15 || Math.hypot(dx + 128, dz - 46) < 12 || Math.hypot(dx + 114, dz + 94) < 9 || Math.hypot(dx + 132, dz + 54) < 16 || Math.hypot(dx + 32, dz + 106) < 12 || Math.hypot(dx + 38, dz - 92) < 11) continue;
     const [wx, wz] = toWorld(dx, dz);
+    if (isPointOnMireDock(wx, wz, 1.5)) continue;
+    if (ROADSIDE_GAMBLERS.some((gm) => Math.hypot(wx - gm.tableX, wz - gm.tableZ) < 4.8)) continue;
     const wy = getHeight(wx, wz);
     if (wy < -0.2 || wy > 39) continue;
     const { wFrost, wSun, wMire, wCanopy } = getBiomeWeightsD(dx, dz);
@@ -1594,15 +1912,15 @@ const SoundFX = (() => {
   }
   return {
     wake() { ensure(); },
-    footstep(jog, inSwamp = false) {
+    footstep(jog, inSwamp = false, onWood = false) {
       const c = ensure(); if (!c) return;
       const now = c.currentTime;
       const osc = c.createOscillator(), g = c.createGain();
-      osc.type = "triangle";
-      osc.frequency.setValueAtTime(inSwamp ? 72 : (jog ? 105 : 88), now);
-      osc.frequency.exponentialRampToValueAtTime(inSwamp ? 28 : 38, now + 0.09);
-      g.gain.setValueAtTime(jog ? 0.055 : 0.038, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.10);
+      osc.type = onWood ? "sine" : "triangle";
+      osc.frequency.setValueAtTime(onWood ? (jog ? 185 : 155) : inSwamp ? 72 : (jog ? 105 : 88), now);
+      osc.frequency.exponentialRampToValueAtTime(onWood ? 62 : inSwamp ? 28 : 38, now + (onWood ? 0.065 : 0.09));
+      g.gain.setValueAtTime(onWood ? (jog ? 0.065 : 0.048) : (jog ? 0.055 : 0.038), now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + (onWood ? 0.075 : 0.10));
       osc.connect(g).connect(c.destination);
       osc.start(now); osc.stop(now + 0.11);
     },
@@ -2058,7 +2376,7 @@ const NPC_WORLD = NPCS.map((n, idx) => {
     isRural: Boolean(n.isRural),
     villageKey: n.isRural ? null : normVillage(n.village),
     weapon,
-    wx, wy: getHeight(wx, wz), wz,
+    wx, wy: getSurfaceHeight(wx, wz), wz,
     homeX: wx, homeZ: wz,
     wanderR: n.isShop ? 0 : (n.isRural ? 18.0 : 6.0),
     yaw: hash2(idx, 5) * Math.PI * 2,
@@ -2095,9 +2413,9 @@ const BACKGROUND_NPCS = (() => {
         alignment: "good",
         weapon: getWeaponForVillager(model, seq),
         model,
-        wx, wy: getHeight(wx, wz), wz,
+        wx, wy: getSurfaceHeight(wx, wz), wz,
         homeX: wx, homeZ: wz,
-        wanderR: 18,
+        wanderR: villageName === "Mirehollow" ? 11 : 18,
         yaw: hash2(seq, 43) * Math.PI * 2,
         targetX: wx, targetZ: wz,
         wait: hash2(seq, 61) * 3.0,
@@ -2119,7 +2437,7 @@ const BACKGROUND_NPCS = (() => {
   addCluster(6, -110, -14, 13, "Sunreach");
   addCluster(4, -102, -86, 11, "Red-Dune Outpost");
   addCluster(4, -98, 74, 11, "Scorpion Ridge");
-  addCluster(5, 98, -20, 10, "Mirehollow");
+  addCluster(5, 106, -22, 7, "Mirehollow");
   addCluster(6, 110, 100, 13, "Verdant Canopy");
   // Rural Wandering Travelers along the Ring Roads (outside villages — attacking only aggros THAT traveler!)
   const ruralSpots = [
@@ -2429,6 +2747,8 @@ let missionCardOnClose = null;
 let missionCardOpenedAt = 0;
 let tutorialOpen = false;
 let shopOpen = false;
+let gamblingOpen = false;
+let gamblingController = null;
 let currentShopNpc = null;
 let activeDialogNpc = null;
 let dlgContinueShownAt = 0;
@@ -2442,7 +2762,7 @@ let savedTestUpgrades = null;
 let fieldPayoffSeq = null;   // Field completion sprint-in runner who runs up & pays you on-site!
 
 function isUiBlocking() {
-  return dialogueOpen || pauseOpen || betaModalOpen || missionCardOpen || tutorialOpen || shopOpen || Boolean(introSeq) || Boolean(portalWarp) || Boolean(fieldPayoffSeq) || !startOverlay.classList.contains("hidden");
+  return dialogueOpen || pauseOpen || betaModalOpen || missionCardOpen || tutorialOpen || shopOpen || gamblingOpen || Boolean(introSeq) || Boolean(portalWarp) || Boolean(fieldPayoffSeq) || !startOverlay.classList.contains("hidden");
 }
 
 function getVillageKeyFromName(name) {
@@ -3352,7 +3672,7 @@ function spawnMissionWorldObjects(m) {
         isArcher: i % 2 === 1,
         attackRange: i % 2 === 1 ? 52 : 2.8,
         aggroRange: 44,
-        model: isSpeaker ? "evil_wizard" : (i % 2 ? "cloaked_assassin" : "ghoul"),
+        model: isSpeaker ? "evil_wizard" : (i % 2 ? "cloaked_assassin" : "hooded_stranger"),
         covenHoldFire: true,
         coinDrop: 10,
       }));
@@ -4200,6 +4520,37 @@ function openHalTutorialRewardDialogue(halNpc) {
 // ---------------------------------------------------------------------------
 // Visual Archery Shop Open / Close
 // ---------------------------------------------------------------------------
+function openGamblingModal(target) {
+  if (gamblingOpen) return;
+  const gambler = ROADSIDE_GAMBLERS.find((g) => g.id === target.id) || target;
+  gamblingOpen = true;
+  combat.bow.drawing = false;
+  combat.bow.charge = 0;
+  if (document.pointerLockElement === canvas) document.exitPointerLock();
+  gamblingModal.classList.remove("hidden");
+  gamblingController = renderGamblingModal(gamblingContainer, gambler, state, {
+    SoundFX,
+    onCoinChange: () => {
+      coinReadout.textContent = `🪙 ${state.player.coins} Coin`;
+      autoSave();
+    },
+    onClose: () => {
+      gamblingOpen = false;
+      gamblingController = null;
+      gamblingModal.classList.add("hidden");
+      relockPointer();
+    },
+  });
+}
+
+function closeGamblingModal() {
+  if (gamblingController) gamblingController.close();
+  else {
+    gamblingOpen = false;
+    gamblingModal.classList.add("hidden");
+  }
+}
+
 function openArcheryShop(npc) {
   shopOpen = true;
   currentShopNpc = npc;
@@ -4606,6 +4957,12 @@ function openNpcDialogue(target) {
   // Archery Shop Hut Building (Always open — even if Evil!)
   if (target.kind === "shop_hut") {
     openArcheryShop(target);
+    return;
+  }
+
+  // Roadside Gambler Table (3-Card Monte, Crown & Anchor, High-Low Draw!)
+  if (target.kind === "roadside_gambler") {
+    openGamblingModal(target);
     return;
   }
 
@@ -5731,6 +6088,24 @@ function getNearbyTarget() {
   }
   if (best) return best;
 
+  // Check 4 Roadside Gamblers (3-Card Monte, Crown & Anchor & High-Low!)
+  if (!isIntroIsolated()) {
+    const gmCos = Math.cos((26 * Math.PI) / 180);
+    const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+    for (const gm of ROADSIDE_GAMBLERS) {
+      const mx = (gm.wx + gm.tableX) * 0.5, mz = (gm.wz + gm.tableZ) * 0.5;
+      const dx = mx - player.x, dz = mz - player.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 9.5) continue;
+      const dot = d < 0.2 ? 1 : (dx * fx + dz * fz) / d;
+      if (dot >= gmCos && d < bestD) {
+        bestD = d;
+        best = { ...gm, name: `Play 3-Card Monte & Dice with ${gm.name}` };
+      }
+    }
+    if (best) return best;
+  }
+
   bestD = 9.5;
   for (const dp of combat.deliverPoints) {
     if (isAimedAt(dp.wx, dp.wz, 10.5)) {
@@ -6069,6 +6444,12 @@ function updateCompasses(playerDeg, objNav) {
       const d = Math.hypot(player.x - sr.wx, player.z - sr.wz);
       if (d < 140) {
         markers.push({ glyph: "✦", label: `${sr.name} (Heal+Shield)`, wx: sr.wx, wz: sr.wz, cls: "solid waypoint", clamp: false });
+      }
+    }
+    for (const gm of ROADSIDE_GAMBLERS) {
+      const d = Math.hypot(player.x - gm.tableX, player.z - gm.tableZ);
+      if (d < 150) {
+        markers.push({ glyph: "🃏", label: `${gm.name} (Roadside Games)`, wx: gm.tableX, wz: gm.tableZ, cls: "solid shop", clamp: false });
       }
     }
     for (const npc of NPC_WORLD) {
@@ -6558,11 +6939,40 @@ function buildTestBench() {
     state.tutorialStep = 5;
     state.upgrades = ["bow_ash", "bow_recurve", "flight_bodkin", "acc_sight", "focus_breath"];
     const [wx, wz] = toWorld(-116, -46);
-    player.x = wx; player.z = wz; player.y = getHeight(wx, wz) + 2.4;
+    player.x = wx; player.z = wz; player.y = getSurfaceHeight(wx, wz) + 2.4;
     const [tx, tz] = toWorld(-132, -54);
     player.yaw = Math.atan2(-(tx - wx), -(tz - wz));
     resetWorldForState();
     toast("🏜 Sunken Sun-Spire Ruins straight ahead! Red-Dune Outpost to the North, Mirage Oasis & Scorpion Ridge to the South!");
+    relockPointer();
+  });
+
+  addCard("26. 🌊 Revamped Mirehollow Swamp Dock (Walkable Pier)", "Walk across the new plank boardwalk, ramps, town pier plaza & moored swamp skiff!", () => {
+    state = createDefaultState(1);
+    state.tutorialStep = 5;
+    const [wx, wz] = toWorld(64, -21);
+    player.x = wx; player.z = wz; player.y = getSurfaceHeight(wx, wz) + 2.4;
+    const [tx, tz] = toWorld(108, -21);
+    player.yaw = Math.atan2(-(tx - wx), -(tz - wz));
+    player.pitch = -0.05;
+    resetWorldForState();
+    toast("🌊 Welcome to the revamped Mirehollow Pier! Walk straight onto the town plaza, Archery Shop & Sanctuary Shrine!");
+    relockPointer();
+  });
+
+  addCard("27. 🃏 Roadside Gamblers (3-Card Monte, Dice & High-Low)", "Spawn beside Slick Barnaby's roadside table with 250 Coin ready to wager!", () => {
+    state = createDefaultState(1);
+    state.tutorialStep = 5;
+    state.player.coins = 250;
+    const gm = ROADSIDE_GAMBLERS[0];
+    const fx = Math.sin(gm.yaw), fz = Math.cos(gm.yaw);
+    player.x = gm.tableX + fx * 4.4;
+    player.z = gm.tableZ + fz * 4.4;
+    player.y = getSurfaceHeight(player.x, player.z) + 2.4;
+    player.yaw = Math.atan2(-(gm.tableX - player.x), -(gm.tableZ - player.z));
+    player.pitch = -0.06;
+    resetWorldForState();
+    toast("🃏 Step up to Slick Barnaby's roadside table and press [E] or Click to play 3-Card Monte, Crown & Anchor, or High-Low!");
     relockPointer();
   });
 }
@@ -7048,10 +7458,10 @@ canvas.addEventListener("mousedown", (e) => {
     return;
   }
   if (isUiBlocking()) return;
-  // Clicking an Archery Shop Hut, Village Sanctuary Shrine, Center Conduit Portal, or Mirehollow Monolith interacts right away!
+  // Clicking an Archery Shop Hut, Roadside Gambler, Village Sanctuary Shrine, Center Conduit Portal, or Mirehollow Monolith interacts right away!
   if (e.button === 0 && !isOnRailsTutorial() && !conduitSession && !demonSession) {
     const near = getNearbyTarget();
-    if (near && (near.kind === "shop_hut" || near.kind === "sanctuary_shrine" || near.kind === "conduit_portal" || near.kind === "mire_monolith")) {
+    if (near && (near.kind === "shop_hut" || near.kind === "roadside_gambler" || near.kind === "sanctuary_shrine" || near.kind === "conduit_portal" || near.kind === "mire_monolith")) {
       openNpcDialogue(near);
       return;
     }
@@ -7148,6 +7558,10 @@ window.addEventListener("keydown", (e) => {
   }
   if (fieldPayoffSeq) {
     if (k === " " || k === "enter" || k === "escape") finishFieldPayoffRunner();
+    return;
+  }
+  if (gamblingOpen) {
+    if (k === "escape") closeGamblingModal();
     return;
   }
   if (tutorialOpen || shopOpen || betaModalOpen || introSeq) return;
@@ -7260,7 +7674,10 @@ function updateWanderer(p, dt, isFrozen) {
   }
   const step = Math.min(dist, p.speed * dt);
   const nx = p.wx + (dx / dist) * step, nz = p.wz + (dz / dist) * step;
-  const nextH = getHeight(nx, nz);
+  if (p.villageKey === "mirehollow" && getMireDockHeight(nx, nz) < -10) {
+    p.targetX = p.wx; p.targetZ = p.wz; p.wait = 0.9; p.isMoving = false; p.isRunning = false; return;
+  }
+  const nextH = getSurfaceHeight(nx, nz);
   if (Math.abs(nextH - p.wy) > 2.4) { p.targetX = p.wx; p.targetZ = p.wz; p.wait = 0.8; p.isMoving = false; p.isRunning = false; return; }
   p.wx = nx; p.wz = nz; p.wy = nextH;
   p.yaw = Math.atan2(dx, dz);
@@ -8338,10 +8755,10 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
 
   // Keep NPCs, enemies & wild animals safely inside the map bounds (ONLY the player can fall off the edge!)
   for (const e of combat.entities) {
-    if (e.state !== "dead") { clampActorToMap(e); e.wy = getHeight(e.wx, e.wz); }
+    if (e.state !== "dead") { clampActorToMap(e); e.wy = getSurfaceHeight(e.wx, e.wz); }
   }
-  for (const n of NPC_WORLD) { clampActorToMap(n); n.wy = getHeight(n.wx, n.wz); }
-  for (const bg of BACKGROUND_NPCS) { if (!bg.dead) { clampActorToMap(bg); bg.wy = getHeight(bg.wx, bg.wz); } }
+  for (const n of NPC_WORLD) { clampActorToMap(n); n.wy = getSurfaceHeight(n.wx, n.wz); }
+  for (const bg of BACKGROUND_NPCS) { if (!bg.dead) { clampActorToMap(bg); bg.wy = getSurfaceHeight(bg.wx, bg.wz); } }
 
   // Outer-Map Lost Child Following Player (Matches Sparrow's Exact Speed, stays safely inside map edge!)
   if (state.activeLostChild && !isIntroIsolated()) {
@@ -9163,7 +9580,7 @@ function frame(now) {
       const nx = player.x + (-sinY * fwd + cosY * strafe) * speed * rawDt;
       const nz = player.z + (-cosY * fwd - sinY * strafe) * speed * rawDt;
       const maxStep = player.onGround ? 3.2 : 1.5;
-      if (isOffMapEdge(nx, nz) || getHeight(nx, nz) + 2.4 - player.y < maxStep) {
+      if (isOffMapEdge(nx, nz) || getSurfaceHeight(nx, nz) + 2.4 - player.y < maxStep) {
         player.x = nx;
         player.z = nz;
       }
@@ -9180,7 +9597,8 @@ function frame(now) {
       player.bob += rawDt * (keys[settings.keys.jog] ? 13 : 9);
       if (player.onGround && Math.floor(prevBob / Math.PI) !== Math.floor(player.bob / Math.PI)) {
         const stB = getBiomeWeightsD(player.x * DIORAMA_SCALE, player.z * DIORAMA_SCALE);
-        SoundFX.footstep(Boolean(keys[settings.keys.jog]), stB.wMire > 0.35);
+        const onWoodDock = getMireDockHeight(player.x, player.z) > getHeight(player.x, player.z) - 0.05;
+        SoundFX.footstep(Boolean(keys[settings.keys.jog]), !onWoodDock && stB.wMire > 0.35, onWoodDock);
       }
     } else {
       player.moveSpeed = 0;
@@ -9203,7 +9621,7 @@ function frame(now) {
       }
     } else {
       player.fallingOffEdge = false;
-      const groundY = getHeight(player.x, player.z);
+      const groundY = getSurfaceHeight(player.x, player.z);
       if (player.onGround) {
         player.y += (groundY + 2.4 - player.y) * Math.min(1, rawDt * 14);
         player.vy = 0;
@@ -9293,7 +9711,7 @@ function frame(now) {
     headingReadout.textContent = `${["N","NE","E","SE","S","SW","W","NW"][Math.round(deg / 45) % 8]} ${Math.round(deg)}°`;
     altitudeReadout.textContent = isOffMapEdge(player.x, player.z)
       ? `Elev ${Math.round(player.y - 2.4)}m (ABYSS!)`
-      : `Elev ${Math.round(getHeight(player.x, player.z))}m`;
+      : `Elev ${Math.round(getSurfaceHeight(player.x, player.z))}m`;
     coinReadout.textContent = `🪙 ${state.player.coins} Coin`;
     const aInfo = getAlignmentInfo(state.alignment);
     alignBadge.textContent = aInfo.badge;
@@ -9747,6 +10165,19 @@ function frame(now) {
     for (let k = 0; k < 6; k++) {
       const a = nowSec * 1.1 + (k / 6) * Math.PI * 2;
       dyn.addOctahedron(px + Math.cos(a) * 4.9, py + 4.8 + Math.sin(a * 2) * 1.4, pz + Math.sin(a) * 4.9, 0.34, 0.68, 0.34, goldTrim, 1.55, a);
+    }
+  }
+
+  // Roadside Gamblers seated on wooden stools behind their felt card-and-dice tables!
+  if (!isIntroIsolated()) {
+    for (const gm of ROADSIDE_GAMBLERS) {
+      if (Math.hypot(camX - gm.wx, camZ - gm.wz) < 185) {
+        const baseMesh = GLB_CACHE[gm.model] || GLB_CACHE.man_long_sleeves || GLB_CACHE.adventurer;
+        const mesh = pickCharacterFrame(baseMesh, gm, nowSec, { isMoving: false, isRunning: false });
+        // Slightly lowered seated stance on stool + gentle table-dealer gesture sway
+        const seatSway = Math.sin(nowSec * 1.9 + gm.dx) * 0.03;
+        if (mesh) glbQueue.push({ mesh, mat: mat4Character(gm.wx, gm.wy - 0.36, gm.wz, gm.yaw, 1.0, 0.92, 1.0, seatSway) });
+      }
     }
   }
 
@@ -10251,6 +10682,9 @@ function frame(now) {
     }
     for (const cov of OUTLAW_COVENS) {
       projectObjectiveTag(cov.id, cov.wx, cov.wy + 6.8, cov.wz, `☠ ${cov.name}`, "enemy-tag hostile", 110);
+    }
+    for (const gm of ROADSIDE_GAMBLERS) {
+      projectObjectiveTag(gm.id, gm.tableX, gm.tableY + 3.7, gm.tableZ, `🃏 ${gm.name} — 3-Card Monte & Dice [Click / E]`, "enemy-tag shop", 70);
     }
     {
       const monDone = state.completedMissions.includes("mire_demon_monolith");

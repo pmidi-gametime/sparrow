@@ -64,11 +64,12 @@ git push origin main
 │   ├── main.js               # Smooth 220×220 3D map renderer, desert landmarks, waypoint click-to-set
 │   └── styles.css            # Diorama pin & overlay styles
 ├── src/
-│   ├── main.js               # Core WebGL1 engine, terrain, sky/clouds, world structures, missions, AI, HUD, audio
+│   ├── main.js               # Core WebGL1 engine, terrain, walkable swamp pier, sky/clouds, missions, AI, HUD, audio
 │   ├── state.js              # 3-slot versioned auto-save, bow stat calculator, morality/rumor/vigilante rules
 │   ├── combat.js             # Bow viewmodel, arrows, animals, tree targets, weapon meshes, sphere-ray hit math
 │   ├── glbLoader.js          # GLB 2.0 loader with skeletal clip baking, A/T-pose shoulder lowering & procedural limb animation
 │   ├── shopUI.js             # Visual tabbed Archery Shop modal with SVG art, live stat bars & tier locks
+│   ├── gamblingUI.js         # Roadside Gambling Parlor UI (3-Card Monte, Crown & Anchor 3-Dice, High-Low Draw)
 │   ├── conduitWaves.js       # Center Conduit 30-wave ethereal shooter + 3 moving Astral Drift platforms + Thunderbird boss
 │   └── demonBoss.js          # Mirehollow Monolith 3-phase boss fight vs. Malvex + 2.8s particle disintegration
 └── assets/
@@ -87,18 +88,19 @@ Whenever editing JS, CSS, JSON, or diorama files, bump the corresponding `?v=` q
 
 | File | Imported From | Current Version |
 | --- | --- | --- |
-| `styles.css` | `index.html` | `?v=13` |
+| `styles.css` | `index.html` | `?v=14` |
 | `diorama/index.html` | `index.html` | `?embed=1&v=7` |
 | `diorama/main.js` | `diorama/index.html` | `?v=7` |
-| `src/main.js` | `index.html` | `?v=45` |
+| `src/main.js` | `index.html` | `?v=46` |
 | `src/state.js` | `src/main.js` | `?v=25` |
 | `src/glbLoader.js` | `src/main.js` | `?v=49` |
 | `src/combat.js` | `src/main.js` | `?v=24` |
 | `src/shopUI.js` | `src/main.js` | `?v=22` |
+| `src/gamblingUI.js` | `src/main.js` | `?v=1` |
 | `src/conduitWaves.js` | `src/main.js` | `?v=21` |
 | `src/demonBoss.js` | `src/main.js` | `?v=21` |
 | `data/upgrades.json` | `src/main.js` | `?v=24` |
-| `data/npcs.json` | `src/main.js` | `?v=27` |
+| `data/npcs.json` | `src/main.js` | `?v=28` |
 | `data/missions.json` | `src/main.js` | `?v=29` |
 
 ---

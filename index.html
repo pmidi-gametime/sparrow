@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Crimson+Pro:ital,wght@0,500;0,600;0,700;1,500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=13" />
+  <link rel="stylesheet" href="styles.css?v=14" />
 </head>
 <body>
   <canvas id="glCanvas"></canvas>
@@ -227,6 +227,11 @@
     <div id="shopContainer" class="pause-card shop-card"></div>
   </div>
 
+  <!-- Roadside Gambling Table Modal (3-Card Monte, Crown & Anchor, High-Low) -->
+  <div id="gamblingModal" class="modal-backdrop hidden">
+    <div id="gamblingContainer" class="pause-card gamble-card"></div>
+  </div>
+
   <!-- Lower-Third Dialogue Overlay -->
   <div id="dialogueOverlay" class="dialogue-overlay hidden">
     <div class="dialogue-frame">
@@ -370,6 +375,6 @@
     </div>
   </div>
 
-  <script type="module" src="src/main.js?v=45"></script>
+  <script type="module" src="src/main.js?v=46"></script>
 </body>
 </html>
