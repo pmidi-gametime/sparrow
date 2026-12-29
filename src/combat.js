@@ -186,9 +186,15 @@ export function buildBowViewmodel(mb, bow, bowStats, timeSec) {
 // 3D Sculpted Wildlife (Boar, Wolf, White Stag, Gator) & Tree Targets
 // ---------------------------------------------------------------------------
 export function addAnimalMesh(mb, ent, nowSec) {
-  const { kind, wx: x, wy: y, wz: z, yaw, walkPhase, hitFlash = 0 } = ent;
+  const { kind, wx: x, wy: y, wz: z, yaw, walkPhase, hitFlash = 0, swingAnim = 0 } = ent;
   const cos = Math.cos(yaw), sin = Math.sin(yaw);
-  const pt = (lx, ly, lz) => [x + lx * cos + lz * sin, y + ly, z - lx * sin + lz * cos];
+  const lunge = swingAnim > 0 ? Math.sin(Math.min(1, swingAnim / 0.45) * Math.PI) : 0;
+  const lungeZ = lunge * (kind === "gator" ? 1.05 : 0.92);
+  const lungeY = lunge * (kind === "wolf" ? 0.56 : kind === "boar" ? 0.36 : 0.14);
+  const pt = (lx, ly, lz) => {
+    const az = lz + lungeZ;
+    return [x + lx * cos + az * sin, y + ly + lungeY, z - lx * sin + az * cos];
+  };
   const flash = hitFlash > 0 ? 0.55 : 0;
   const tint = (c) => hitFlash > 0 ? [Math.min(1, c[0] + 0.45), c[1] * 0.5, c[2] * 0.5] : c;
   const box = (lx, ly, lz, sx, sy, sz, col, em = 0) => {
@@ -196,43 +202,64 @@ export function addAnimalMesh(mb, ent, nowSec) {
     mb.addBox(ax, ay, az, sx, sy, sz, tint(col), Math.max(em, flash), -yaw);
   };
   const step = Math.sin(walkPhase) * 0.20;
+  const angryEye = lunge > 0.08 ? [1.0, 0.18, 0.10] : [1.0, 0.80, 0.22];
+  const eyeEm = lunge > 0.08 ? 1.65 : 0.55;
 
   if (kind === "boar") {
-    const fur = [0.28, 0.19, 0.13], dark = [0.16, 0.11, 0.08], tusk = [0.95, 0.92, 0.80];
+    const fur = [0.28, 0.19, 0.13], dark = [0.16, 0.11, 0.08], tusk = [0.97, 0.94, 0.84];
     const bob = Math.abs(Math.sin(walkPhase)) * 0.08;
+    const headThrust = lunge * 0.32;
+    const tuskLift = lunge * 0.28;
     // Barrel torso + bristled ridge
     box(0, 0.72 + bob, 0, 0.82, 0.72, 1.48, fur);
-    box(0, 1.12 + bob, 0.08, 0.24, 0.18, 1.10, dark);
-    // Head + snout + tusks + glowing angry eyes
-    box(0, 0.76 + bob, 0.90, 0.56, 0.52, 0.58, fur);
-    box(0, 0.64 + bob, 1.24, 0.32, 0.26, 0.24, [0.46, 0.30, 0.24]);
-    box(-0.22, 0.68 + bob, 1.22, 0.08, 0.24, 0.10, tusk, 0.1);
-    box(0.22, 0.68 + bob, 1.22, 0.08, 0.24, 0.10, tusk, 0.1);
-    box(-0.18, 0.88 + bob, 1.14, 0.08, 0.08, 0.06, [1.0, 0.75, 0.20], 0.45);
-    box(0.18, 0.88 + bob, 1.14, 0.08, 0.08, 0.06, [1.0, 0.75, 0.20], 0.45);
-    // Ears + 4 sturdy legs + tail
-    box(-0.26, 1.04 + bob, 0.80, 0.16, 0.20, 0.10, dark);
-    box(0.26, 1.04 + bob, 0.80, 0.16, 0.20, 0.10, dark);
-    box(-0.26, 0.26, 0.46 + step, 0.18, 0.52, 0.18, dark);
-    box(0.26, 0.26, 0.46 - step, 0.18, 0.52, 0.18, dark);
-    box(-0.26, 0.26, -0.46 - step, 0.18, 0.52, 0.18, dark);
-    box(0.26, 0.26, -0.46 + step, 0.18, 0.52, 0.18, dark);
+    box(0, 1.12 + bob + lunge * 0.08, 0.08, 0.26, 0.20 + lunge * 0.08, 1.14, dark);
+    // Head + snout + slashing upward tusks + blazing angry eyes
+    box(0, 0.76 + bob + tuskLift * 0.5, 0.90 + headThrust, 0.58, 0.54, 0.60, fur);
+    box(0, 0.64 + bob + tuskLift * 0.6, 1.24 + headThrust, 0.34, 0.26, 0.26, [0.46, 0.30, 0.24]);
+    box(-0.24, 0.72 + bob + tuskLift, 1.26 + headThrust, 0.10, 0.28 + lunge * 0.16, 0.12, tusk, 0.15 + lunge * 0.45);
+    box(0.24, 0.72 + bob + tuskLift, 1.26 + headThrust, 0.10, 0.28 + lunge * 0.16, 0.12, tusk, 0.15 + lunge * 0.45);
+    box(-0.18, 0.88 + bob + tuskLift * 0.5, 1.16 + headThrust, 0.09, 0.09, 0.07, angryEye, eyeEm);
+    box(0.18, 0.88 + bob + tuskLift * 0.5, 1.16 + headThrust, 0.09, 0.09, 0.07, angryEye, eyeEm);
+    // Ears + 4 sturdy legs (front legs pawing up during gore charge) + tail
+    box(-0.26, 1.04 + bob + tuskLift * 0.4, 0.80 + headThrust * 0.6, 0.16, 0.20, 0.10, dark);
+    box(0.26, 1.04 + bob + tuskLift * 0.4, 0.80 + headThrust * 0.6, 0.16, 0.20, 0.10, dark);
+    box(-0.26, 0.26 + lunge * 0.26, 0.46 + step + lunge * 0.36, 0.18, 0.52, 0.18, dark);
+    box(0.26, 0.26 + lunge * 0.26, 0.46 - step + lunge * 0.36, 0.18, 0.52, 0.18, dark);
+    box(-0.26, 0.26 - lunge * 0.12, -0.46 - step, 0.18, 0.52, 0.18, dark);
+    box(0.26, 0.26 - lunge * 0.12, -0.46 + step, 0.18, 0.52, 0.18, dark);
     box(0, 0.76 + bob, -0.82, 0.10, 0.10, 0.28, dark);
   } else if (kind === "wolf") {
-    const coat = [0.42, 0.44, 0.49], light = [0.66, 0.68, 0.72];
+    const coat = [0.42, 0.44, 0.49], light = [0.66, 0.68, 0.72], fang = [0.98, 0.98, 0.95];
     const bob = Math.abs(Math.sin(walkPhase)) * 0.12;
-    box(0, 0.74 + bob, 0, 0.52, 0.48, 1.32, coat);
-    box(0, 0.90 + bob, 0.76, 0.40, 0.36, 0.50, coat);
-    box(0, 0.84 + bob, 1.08, 0.22, 0.18, 0.30, light);
-    box(-0.14, 1.14 + bob, 0.72, 0.10, 0.20, 0.08, coat);
-    box(0.14, 1.14 + bob, 0.72, 0.10, 0.20, 0.08, coat);
-    box(-0.12, 0.96 + bob, 0.98, 0.07, 0.06, 0.05, [1.0, 0.85, 0.22], 0.65);
-    box(0.12, 0.96 + bob, 0.98, 0.07, 0.06, 0.05, [1.0, 0.85, 0.22], 0.65);
-    box(-0.18, 0.30, 0.44 + step, 0.13, 0.60, 0.13, light);
-    box(0.18, 0.30, 0.44 - step, 0.13, 0.60, 0.13, light);
-    box(-0.18, 0.30, -0.44 - step, 0.13, 0.60, 0.13, light);
-    box(0.18, 0.30, -0.44 + step, 0.13, 0.60, 0.13, light);
-    box(step * 0.4, 0.76 + bob, -0.84, 0.16, 0.16, 0.62, light);
+    const jawDrop = lunge * 0.22;
+    const headFwd = lunge * 0.28;
+    // Lean predator torso (rears up slightly on pounce)
+    box(0, 0.74 + bob + lunge * 0.14, 0, 0.54, 0.50, 1.34, coat);
+    // Fierce head + upper snout + snapping open lower jaw + bared white fangs!
+    box(0, 0.92 + bob + lunge * 0.22, 0.78 + headFwd, 0.42, 0.38, 0.52, coat);
+    box(0, 0.90 + bob + lunge * 0.24, 1.12 + headFwd, 0.24, 0.14, 0.34, light);
+    box(0, 0.78 + bob + lunge * 0.20 - jawDrop, 1.10 + headFwd, 0.20, 0.10, 0.30, [0.58, 0.22, 0.24]);
+    if (lunge > 0.08) {
+      // Bared upper & lower fangs flashing during pounce bite!
+      box(-0.08, 0.82 + bob + lunge * 0.22, 1.24 + headFwd, 0.05, 0.12, 0.05, fang, 0.85);
+      box(0.08, 0.82 + bob + lunge * 0.22, 1.24 + headFwd, 0.05, 0.12, 0.05, fang, 0.85);
+      box(-0.07, 0.80 + bob + lunge * 0.18 - jawDrop, 1.22 + headFwd, 0.04, 0.10, 0.04, fang, 0.85);
+      box(0.07, 0.80 + bob + lunge * 0.18 - jawDrop, 1.22 + headFwd, 0.04, 0.10, 0.04, fang, 0.85);
+    }
+    box(-0.15, 1.18 + bob + lunge * 0.24, 0.72 + headFwd, 0.11, 0.22, 0.08, coat);
+    box(0.15, 1.18 + bob + lunge * 0.24, 0.72 + headFwd, 0.11, 0.22, 0.08, coat);
+    box(-0.13, 0.98 + bob + lunge * 0.24, 1.00 + headFwd, 0.08, 0.07, 0.06, angryEye, eyeEm);
+    box(0.13, 0.98 + bob + lunge * 0.24, 1.00 + headFwd, 0.08, 0.07, 0.06, angryEye, eyeEm);
+    // Front legs lunge aggressively forward & upward with claw swipe!
+    box(-0.22, 0.30 + lunge * 0.48, 0.44 + step + lunge * 0.54, 0.14, 0.62, 0.14, light);
+    box(0.22, 0.30 + lunge * 0.48, 0.44 - step + lunge * 0.54, 0.14, 0.62, 0.14, light);
+    if (lunge > 0.12) {
+      box(-0.22, 0.58 + lunge * 0.44, 0.98 + lunge * 0.35, 0.16, 0.08, 0.20, fang, 0.75);
+      box(0.22, 0.58 + lunge * 0.44, 0.98 + lunge * 0.35, 0.16, 0.08, 0.20, fang, 0.75);
+    }
+    box(-0.18, 0.30 - lunge * 0.16, -0.44 - step - lunge * 0.18, 0.13, 0.60, 0.13, light);
+    box(0.18, 0.30 - lunge * 0.16, -0.44 + step - lunge * 0.18, 0.13, 0.60, 0.13, light);
+    box(step * 0.4, 0.76 + bob + lunge * 0.10, -0.84, 0.16, 0.16, 0.62, light);
   } else if (kind === "stag" || kind === "deer") {
     const isWhite = kind === "stag";
     const coat = isWhite ? [0.92, 0.95, 0.98] : [0.64, 0.42, 0.24];
@@ -253,11 +280,21 @@ export function addAnimalMesh(mb, ent, nowSec) {
     box(0.22, 0.46, -0.52 + step, 0.13, 0.92, 0.13, coat);
   } else if (kind === "gator") {
     const sway = Math.sin(walkPhase) * 0.16;
+    const jawGape = lunge * 0.34;
     box(0, 0.30, 0, 0.86, 0.36, 1.85, [0.16, 0.29, 0.14]);
     box(0, 0.50, 0.05, 0.42, 0.12, 1.48, [0.11, 0.22, 0.10]);
-    box(0, 0.30, 1.32, 0.54, 0.24, 0.98, [0.18, 0.31, 0.15]);
-    box(-0.18, 0.46, 0.96, 0.10, 0.08, 0.10, [1.0, 0.85, 0.20], 0.65);
-    box(0.18, 0.46, 0.96, 0.10, 0.08, 0.10, [1.0, 0.85, 0.20], 0.65);
+    // Upper jaw tilts/lifts up & lower jaw drops open with gleaming jagged teeth during snap!
+    box(0, 0.36 + jawGape * 0.85, 1.34, 0.54, 0.16, 1.02, [0.18, 0.31, 0.15]);
+    box(0, 0.22 - jawGape * 0.25, 1.32, 0.50, 0.12, 0.96, [0.22, 0.34, 0.17]);
+    if (lunge > 0.08) {
+      for (const tz of [1.10, 1.36, 1.62]) {
+        box(-0.21, 0.28 + jawGape * 0.45, tz, 0.06, 0.14, 0.06, [0.98, 0.97, 0.92], 0.85);
+        box(0.21, 0.28 + jawGape * 0.45, tz, 0.06, 0.14, 0.06, [0.98, 0.97, 0.92], 0.85);
+      }
+      box(0, 0.28 + jawGape * 0.18, 1.30, 0.36, 0.10, 0.72, [0.64, 0.16, 0.18], 0.4);
+    }
+    box(-0.18, 0.48 + jawGape * 0.4, 0.96, 0.11, 0.09, 0.11, angryEye, eyeEm);
+    box(0.18, 0.48 + jawGape * 0.4, 0.96, 0.11, 0.09, 0.11, angryEye, eyeEm);
     box(sway, 0.24, -1.45, 0.38, 0.22, 1.45, [0.15, 0.26, 0.13]);
   }
   void nowSec;

@@ -75,7 +75,7 @@ git push origin main
 └── assets/
     ├── sparrow_portrait.jpg  # Title screen hero portrait
     ├── sparrow_title_logo.png# Bird-integrated floating title reveal logo
-    ├── audio/                # Background music: 1.mp3 & 2.mp3 (overworld loop), 3.mp3 (Conduit crater waves)
+    ├── audio/                # Audio: 1.mp3 & 2.mp3 (overworld), 3.mp3 (Conduit), boss_monolith.mp3 (Malvex), wolf_attack.mp3
     ├── models/*.glb          # 27 character GLBs (11 skeletal rigged + 16 procedurally animated)
     └── structures/*.glb      # 17 structure/prop GLBs (houses, tavern, windmill, castle, huts, tents, stalls, etc.)
 ```
@@ -88,13 +88,13 @@ Whenever editing JS, CSS, JSON, or diorama files, bump the corresponding `?v=` q
 
 | File | Imported From | Current Version |
 | --- | --- | --- |
-| `styles.css` | `index.html` | `?v=15` |
+| `styles.css` | `index.html` | `?v=16` |
 | `diorama/index.html` | `index.html` | `?embed=1&v=7` |
 | `diorama/main.js` | `diorama/index.html` | `?v=7` |
-| `src/main.js` | `index.html` | `?v=51` |
+| `src/main.js` | `index.html` | `?v=53` |
 | `src/state.js` | `src/main.js` | `?v=26` |
 | `src/glbLoader.js` | `src/main.js` | `?v=49` |
-| `src/combat.js` | `src/main.js` | `?v=24` |
+| `src/combat.js` | `src/main.js` | `?v=25` |
 | `src/shopUI.js` | `src/main.js` | `?v=22` |
 | `src/gamblingUI.js` | `src/main.js` | `?v=1` |
 | `src/conduitWaves.js` | `src/main.js` | `?v=21` |

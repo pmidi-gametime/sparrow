@@ -1243,3 +1243,53 @@ body.in-demon-boss .toast-container { top: 162px; }
 .hl-br { font-size: 18px; line-height: 1.05; text-align: right; transform: rotate(180deg); }
 .hl-prev-note { font-size: 13px; color: #cfe2d4; }
 .red-txt { color: #ff8e8e; }
+
+
+/* ---------------- VISCERAL HOSTILE ANIMAL CLAW-SWIPE & BITE OVERLAY ---------------- */
+.animal-hit-overlay {
+  position: fixed; inset: 0; z-index: 32; pointer-events: none; overflow: hidden;
+  opacity: 0;
+}
+.animal-hit-overlay.active {
+  animation: animalOverlayFade 0.62s cubic-bezier(0.16, 0.84, 0.32, 1) forwards;
+}
+.animal-hit-overlay svg {
+  width: 100%; height: 100%; display: block;
+}
+@keyframes animalOverlayFade {
+  0%   { opacity: 0; }
+  12%  { opacity: 1; }
+  65%  { opacity: 0.88; }
+  100% { opacity: 0; }
+}
+.claw-slash-path {
+  fill: none; stroke-linecap: round;
+  stroke-dasharray: 1400; stroke-dashoffset: 1400;
+  animation: clawRip 0.32s cubic-bezier(0.12, 0.88, 0.28, 1) forwards;
+}
+.claw-slash-path.delay-1 { animation-delay: 0.04s; }
+.claw-slash-path.delay-2 { animation-delay: 0.08s; }
+@keyframes clawRip {
+  0%   { stroke-dashoffset: 1400; }
+  100% { stroke-dashoffset: 0; }
+}
+.jaw-top {
+  transform-origin: 50% 0%;
+  animation: jawSnapTop 0.56s cubic-bezier(0.18, 0.9, 0.25, 1) forwards;
+}
+.jaw-bot {
+  transform-origin: 50% 100%;
+  animation: jawSnapBot 0.56s cubic-bezier(0.18, 0.9, 0.25, 1) forwards;
+}
+@keyframes jawSnapTop {
+  0%   { transform: translateY(-220px) scaleY(1.1); }
+  26%  { transform: translateY(38px) scaleY(1.0); }
+  55%  { transform: translateY(18px) scaleY(1.0); }
+  100% { transform: translateY(-140px) scaleY(0.95); }
+}
+@keyframes jawSnapBot {
+  0%   { transform: translateY(220px) scaleY(1.1); }
+  26%  { transform: translateY(-38px) scaleY(1.0); }
+  55%  { transform: translateY(-18px) scaleY(1.0); }
+  100% { transform: translateY(140px) scaleY(0.95); }
+}

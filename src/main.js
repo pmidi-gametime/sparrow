@@ -19,7 +19,7 @@ import { renderGamblingModal } from "./gamblingUI.js?v=1";
 import {
   createCombatState, buildBowViewmodel, addAnimalMesh, addTreeTargetMesh,
   addArrowMesh, addNpcWeaponMesh, segmentHitsSphere, makeEnemyEntity,
-} from "./combat.js?v=24";
+} from "./combat.js?v=25";
 
 const canvas = document.getElementById("glCanvas");
 canvas.tabIndex = 0;
@@ -114,6 +114,7 @@ const letterboxTop = document.getElementById("letterboxTop");
 const letterboxBottom = document.getElementById("letterboxBottom");
 const titleRevealOverlay = document.getElementById("titleRevealOverlay");
 const damageVignette = document.getElementById("damageVignette");
+const animalHitOverlay = document.getElementById("animalHitOverlay");
 const cloakVignette = document.getElementById("cloakVignette");
 const slowMoVignette = document.getElementById("slowMoVignette");
 const startOverlay = document.getElementById("startOverlay");
@@ -983,24 +984,24 @@ const ROADSIDE_GAMBLERS = [
     loseLine: "Lost track of the Sparrow, eh? Happens to the best shots on the Ring!",
   },
 ].map((g) => {
-  const placed = snapGamblerToRoadShoulder(g.approxDx, g.approxDz, 3.85);
+  const placed = snapGamblerToRoadShoulder(g.approxDx, g.approxDz, 4.15);
   const [twx, twz] = toWorld(placed.dx, placed.dz);
   const wy = getSurfaceHeight(twx, twz);
-  // Seat gambler right behind their wooden gaming table (away from road), facing straight toward the path!
+  // Seat gambler right behind their gilded casino counter (away from road), facing straight toward the path!
   const fx = Math.sin(placed.yaw), fz = Math.cos(placed.yaw);
-  const seatX = twx - fx * 1.15, seatZ = twz - fz * 1.15;
+  const seatX = twx - fx * 1.18, seatZ = twz - fz * 1.18;
   return {
     ...g,
     dx: placed.dx, dz: placed.dz, yaw: placed.yaw,
     kind: "roadside_gambler",
     tableX: twx, tableZ: twz, tableY: wy,
-    wx: seatX, wz: seatZ, wy: getSurfaceHeight(seatX, seatZ),
-    colR: 1.45,
+    wx: seatX, wz: seatZ, wy: wy + 0.24,
+    colR: 2.2,
   };
 });
-// Keep players from walking straight through the gambling table
+// Keep players from walking straight through the showman gambling cart
 for (const gm of ROADSIDE_GAMBLERS) {
-  WORLD_STRUCTURES.push({ kind: "gamble_table", wx: gm.tableX, wy: gm.tableY, wz: gm.tableZ, colR: 1.35 });
+  WORLD_STRUCTURES.push({ kind: "gamble_table", wx: gm.tableX, wy: gm.tableY, wz: gm.tableZ, colR: 2.15 });
 }
 
 // 5 Village Sanctuary Shrines (Myma Waystone Obelisk Art — Restore 100% HP + Fill +50 Shield + Unlock Fast Travel!)
@@ -1515,53 +1516,141 @@ function buildWorldMesh() {
     mb.addOctahedron(bx, by + 0.98, bz - 2.1, 0.18, 0.26, 0.18, [1.0, 0.82, 0.34], 1.4);
   }
 
-  // ---- 4 ROADSIDE GAMBLER CAMPS (Wooden Felt Tables, 3 Cards, Ivory Dice, Stools, Shade Awnings & Lanterns!) ----
+  // ---- 4 GILDED ROADSIDE CASINO SHOW-WAGONS (Spoked Wheels, Striped Carnival Canopy, Velvet Drapes & Felt Counter!) ----
   for (const gm of ROADSIDE_GAMBLERS) {
     const tx = gm.tableX, ty = gm.tableY, tz = gm.tableZ, yaw = gm.yaw;
     const c = Math.cos(yaw), s = Math.sin(yaw);
     const pt = (lx, ly, lz) => [tx + lx * c + lz * s, ty + ly, tz - lx * s + lz * c];
-    const oak = [0.42, 0.27, 0.15], darkWood = [0.28, 0.18, 0.10];
-    const felt = [0.12, 0.44, 0.25], canvasCol = [0.76, 0.67, 0.50];
-    // Timber gaming table + green tavern felt top + 4 grounded corner legs
-    mb.addBox(tx, ty + 0.98, tz, 2.05, 0.12, 1.18, oak, 0, -yaw);
-    mb.addBox(tx, ty + 1.055, tz, 1.85, 0.04, 0.98, felt, 0, -yaw);
-    for (const [lx, lz] of [[-0.86, -0.46], [0.86, -0.46], [-0.86, 0.46], [0.86, 0.46]]) {
-      const [px, py, pz] = pt(lx, 0, lz);
-      mb.addCylinder(px, py - 0.55, pz, 0.09, 0.08, 1.52, 6, darkWood);
+    const box = (lx, ly, lz, sx, sy, sz, col, em = 0, extraRot = 0) => {
+      const [px, py, pz] = pt(lx, ly, lz);
+      mb.addBox(px, py, pz, sx, sy, sz, col, em, -yaw + extraRot);
+    };
+    const mahog = [0.34, 0.16, 0.10], darkWood = [0.20, 0.10, 0.07];
+    const crimson = [0.66, 0.09, 0.14], deepVelvet = [0.46, 0.05, 0.10];
+    const cream = [0.95, 0.89, 0.76], navy = [0.09, 0.12, 0.24];
+    const gold = [0.97, 0.80, 0.26], brightGold = [1.0, 0.88, 0.38];
+    const felt = [0.08, 0.48, 0.24], iron = [0.16, 0.17, 0.20];
+
+    // 1. Raised Mahogany Show-Wagon Deck & Gilded Skirt Chassis (grounded cleanly on slopes)
+    box(0, -0.08, -0.58, 4.70, 0.72, 2.75, darkWood);
+    box(0, 0.30, -0.58, 4.86, 0.16, 2.90, mahog);
+    box(0, 0.39, 0.84, 4.90, 0.08, 0.10, gold, 0.35);   // Gleaming front brass trim rail
+    box(0, 0.39, -2.00, 4.90, 0.08, 0.10, gold, 0.25);
+
+    // 2. 4 Ornate Spoked Wooden Wagon Wheels (2 on left flank, 2 on right flank) with Brass Hubcaps!
+    for (const side of [-1, 1]) {
+      for (const wzOff of [-1.45, 0.35]) {
+        const wxL = side * 2.50;
+        const rimR = 0.62;
+        // 8 octagonal wheel rim segments + 4 radial spokes + iron tire + gleaming brass hubcap
+        for (let seg = 0; seg < 8; seg++) {
+          const a = (seg / 8) * Math.PI * 2;
+          const rz = wzOff + Math.cos(a) * rimR;
+          const ry = 0.56 + Math.sin(a) * rimR;
+          box(wxL, ry, rz, 0.18, 0.16, 0.46, iron);
+          box(wxL - side * 0.02, ry, rz, 0.14, 0.11, 0.38, mahog);
+        }
+        for (let sp = 0; sp < 4; sp++) {
+          const a = (sp / 4) * Math.PI;
+          const dz = Math.cos(a) * 0.28, dy = Math.sin(a) * 0.28;
+          box(wxL, 0.56 + dy, wzOff + dz, 0.08, 0.09, 0.62, gold, 0.12);
+          box(wxL, 0.56 - dy, wzOff - dz, 0.08, 0.09, 0.62, gold, 0.12);
+        }
+        box(wxL + side * 0.06, 0.56, wzOff, 0.26, 0.24, 0.24, brightGold, 0.45);
+      }
     }
-    // 3 Playing Cards spread across the felt (center Golden Sparrow card glints gold!)
+
+    // 3. Royal Crimson Velvet Backstage Backdrop & Draped Theater Side Curtains with Gold Tassels
+    box(0, 1.85, -1.94, 4.60, 2.95, 0.14, deepVelvet);
+    box(0, 1.85, -1.85, 3.80, 2.25, 0.06, crimson);
+    // Large gilded diamond medallion on the velvet back wall behind the dealer
+    const [bmx, bmy, bmz] = pt(0, 2.05, -1.78);
+    mb.addOctahedron(bmx, bmy, bmz, 0.68, 0.85, 0.14, gold, 0.55, -yaw);
+    // Draped crimson side curtains + brass tie-back bands
+    for (const sx of [-2.28, 2.28]) {
+      box(sx, 1.85, -1.25, 0.16, 2.95, 1.35, deepVelvet);
+      box(sx, 2.95, -0.15, 0.18, 0.72, 1.95, crimson);
+      box(sx, 2.58, -0.15, 0.20, 0.09, 1.98, gold, 0.35);
+    }
+
+    // 4. Grand Emerald-Baize Casino Counter with Velvet Front Skirt, Cards, 3 Dice & Glittering Chip Stacks!
+    box(0, 0.74, 0.14, 3.10, 0.86, 1.10, deepVelvet);
+    box(0, 0.74, 0.70, 2.96, 0.76, 0.05, crimson);
+    // Gold-framed front diamond crest facing the road
+    const [fmx, fmy, fmz] = pt(0, 0.76, 0.74);
+    mb.addOctahedron(fmx, fmy, fmz, 0.34, 0.28, 0.08, brightGold, 0.65, -yaw);
+    box(0, 1.20, 0.14, 3.30, 0.14, 1.32, mahog);
+    box(0, 1.28, 0.14, 3.04, 0.05, 1.06, felt);
+    box(0, 1.25, 0.80, 3.34, 0.08, 0.08, gold, 0.40);
+    // 3 Fanned 3-Card Monte Cards (raised gleaming Golden Sparrow card in center!)
     for (let ci = -1; ci <= 1; ci++) {
-      const [cx, cy, cz] = pt(ci * 0.34, 1.085, 0.04);
-      mb.addBox(cx, cy, cz, 0.20, 0.025, 0.29, ci === 0 ? [0.98, 0.84, 0.34] : [0.93, 0.89, 0.79], ci === 0 ? 0.38 : 0.05, -yaw + ci * 0.08);
+      box(ci * 0.40, 1.325 + (ci === 0 ? 0.02 : 0), 0.18, 0.24, 0.03, 0.35, ci === 0 ? brightGold : cream, ci === 0 ? 0.68 : 0.10, ci * 0.12);
     }
-    // 2 White Ivory Dice + Small Gold Coin Stack on the corner of the table
-    const [d1x, d1y, d1z] = pt(0.66, 1.13, -0.14);
-    mb.addBox(d1x, d1y, d1z, 0.11, 0.11, 0.11, [0.97, 0.95, 0.88], 0.1, -yaw + 0.4);
-    const [d2x, d2y, d2z] = pt(0.74, 1.13, 0.08);
-    mb.addBox(d2x, d2y, d2z, 0.11, 0.11, 0.11, [0.97, 0.95, 0.88], 0.1, -yaw - 0.3);
-    const [gcx, gcy, gcz] = pt(-0.68, 1.08, -0.16);
-    mb.addCylinder(gcx, gcy, gcz, 0.13, 0.13, 0.16, 8, [0.98, 0.80, 0.24], 0.45);
-    // Gambler's stool behind table (away from road) & Player's inviting stool on the road side
-    const [gsx, gsy, gsz] = pt(0, 0, -1.15);
-    mb.addCylinder(gsx, gsy - 0.55, gsz, 0.36, 0.34, 1.24, 8, darkWood);
-    mb.addCylinder(gsx, gsy + 0.68, gsz, 0.42, 0.42, 0.10, 8, oak);
-    const [psx, psy, psz] = pt(0, 0, 1.25);
-    mb.addCylinder(psx, psy - 0.55, psz, 0.32, 0.30, 1.14, 8, darkWood);
-    mb.addCylinder(psx, psy + 0.58, psz, 0.38, 0.38, 0.10, 8, oak);
-    // Cozy roadside canvas lean-to awning on grounded timber poles + warm glowing roadside lantern!
-    for (const sx of [-1.45, 1.45]) {
-      const [bx, by, bz] = pt(sx, 0, -1.65);
-      const [fx, fy, fz] = pt(sx, 0, 0.75);
-      mb.addCylinder(bx, by - 0.65, bz, 0.11, 0.09, 3.25, 6, darkWood);
-      mb.addCylinder(fx, fy - 0.65, fz, 0.11, 0.09, 3.70, 6, darkWood);
+    // 3 Oversized White Ivory Casino Dice + 3 Tall Glittering Stacks of Gold & Emerald Chips!
+    box(0.86, 1.37, 0.04, 0.15, 0.15, 0.15, cream, 0.18, 0.42);
+    box(1.06, 1.37, 0.26, 0.15, 0.15, 0.15, cream, 0.18, -0.35);
+    box(0.92, 1.37, 0.38, 0.15, 0.15, 0.15, cream, 0.18, 0.18);
+    for (const [cxL, czL, hC, colC] of [
+      [-0.98, 0.05, 0.28, brightGold], [-1.18, 0.26, 0.20, [0.92, 0.18, 0.22]], [-0.88, 0.32, 0.16, [0.22, 0.88, 0.54]],
+    ]) {
+      const [px, py, pz] = pt(cxL, 1.30, czL);
+      mb.addCylinder(px, py, pz, 0.13, 0.13, hC, 8, colC, 0.45);
     }
-    const [ax, ay, az] = pt(0, 3.05, -0.45);
-    mb.addBox(ax, ay, az, 3.45, 0.12, 2.85, canvasCol, 0, -yaw);
-    mb.addBox(ax, ay + 0.08, az, 3.48, 0.06, 0.38, [0.72, 0.20, 0.18], 0, -yaw);
-    // Corner roadside lantern post on the road-facing corner so travelers spot it day & night!
-    const [lx, ly, lz] = pt(1.58, 0, 0.88);
-    mb.addCylinder(lx, ly - 0.60, lz, 0.11, 0.09, 3.35, 6, darkWood);
-    mb.addOctahedron(lx, ly + 2.95, lz, 0.24, 0.32, 0.24, [1.0, 0.82, 0.34], 1.55);
+
+    // 5. High-Backed Velvet Gambler Chair Behind Counter + 2 Plush Crimson Player Stools Facing the Road!
+    const [gsx, gsy, gsz] = pt(0, 0.34, -1.18);
+    mb.addCylinder(gsx, gsy - 0.1, gsz, 0.36, 0.34, 0.66, 8, darkWood);
+    mb.addCylinder(gsx, gsy + 0.56, gsz, 0.42, 0.42, 0.12, 8, crimson);
+    box(0, 1.48, -1.52, 0.84, 1.05, 0.14, deepVelvet);
+    box(0, 2.02, -1.52, 0.90, 0.10, 0.16, gold, 0.35);
+    for (const psOff of [-0.90, 0.90]) {
+      const [psx, psy, psz] = pt(psOff, 0, 1.48);
+      mb.addCylinder(psx, psy - 0.55, psz, 0.28, 0.26, 1.24, 8, darkWood);
+      mb.addCylinder(psx, psy + 0.69, psz, 0.38, 0.38, 0.14, 8, crimson);
+      mb.addCylinder(psx, psy + 0.65, psz, 0.39, 0.39, 0.05, 8, gold, 0.3);
+    }
+
+    // 6. 4 Turned Mahogany Show-Columns with Gleaming Gold Collars & Ornate Midnight-and-Gold Marquee Signboard!
+    for (const sx of [-2.28, 2.28]) {
+      for (const sz of [-1.92, 0.78]) {
+        const [px, py, pz] = pt(sx, 0, sz);
+        mb.addCylinder(px, py - 0.65, pz, 0.15, 0.13, 4.05, 8, mahog);
+        mb.addCylinder(px, py + 1.55, pz, 0.19, 0.19, 0.16, 8, gold, 0.4);
+        mb.addCylinder(px, py + 3.22, pz, 0.21, 0.21, 0.18, 8, gold, 0.45);
+      }
+    }
+    // Grand Front Marquee Fascia Signboard (Midnight Navy + Gold Frame + Scalloped Red Valance)
+    box(0, 3.38, 0.88, 5.15, 0.72, 0.18, navy);
+    box(0, 3.76, 0.90, 5.25, 0.12, 0.22, brightGold, 0.55);
+    box(0, 3.00, 0.90, 5.25, 0.12, 0.22, brightGold, 0.55);
+    for (let sc = -4; sc <= 4; sc++) {
+      box(sc * 0.54, 2.84, 0.88, 0.42, 0.22, 0.08, sc % 2 === 0 ? crimson : gold, sc % 2 === 0 ? 0.05 : 0.35);
+    }
+
+    // 7. Pitched Red-and-Cream Striped Carnival / Casino Tent Roof + Gilded Ridge Beam + Corner Pennants!
+    const roofStripes = 9;
+    const roofW = 5.16;
+    const stripeW = roofW / roofStripes;
+    for (let ri = 0; ri < roofStripes; ri++) {
+      const lx = -roofW * 0.5 + (ri + 0.5) * stripeW;
+      const col = ri % 2 === 0 ? crimson : cream;
+      // Stepped pitched roof slope rising cleanly from eaves (y=3.68) to peak ridge (y=4.42)
+      box(lx, 3.84, 0.28, stripeW - 0.02, 0.24, 1.38, col);
+      box(lx, 3.84, -1.42, stripeW - 0.02, 0.24, 1.38, col);
+      box(lx, 4.18, -0.57, stripeW - 0.02, 0.44, 1.80, col);
+    }
+    box(0, 4.46, -0.57, 5.24, 0.18, 0.28, brightGold, 0.45);
+    // Corner gold roof spires + fluttering crimson carnival pennants
+    for (const sx of [-2.42, 2.42]) {
+      const [px, py, pz] = pt(sx, 3.80, 0.82);
+      mb.addCylinder(px, py, pz, 0.06, 0.04, 1.15, 6, brightGold, 0.45);
+      mb.addPyramid(px, py + 1.12, pz, 0.16, 0.30, 4, brightGold, 0.65);
+      box(sx + (sx > 0 ? 0.28 : -0.28), 4.72, 0.82, 0.52, 0.28, 0.05, crimson, 0.18);
+    }
+    // Twin curved entrance wrought-iron lamp arms flanking the front marquee
+    for (const sx of [-2.44, 2.44]) {
+      box(sx + (sx > 0 ? 0.16 : -0.16), 3.18, 1.04, 0.42, 0.09, 0.48, iron);
+    }
   }
 
   for (let i = 0; i < 64; i++) {
@@ -2232,6 +2321,68 @@ const SoundFX = (() => {
       osc.connect(g).connect(c.destination);
       osc.start(now); osc.stop(now + 0.25);
     },
+    animalAttack(kind = "wolf") {
+      if (!settings.audio) return;
+      // Dedicated single-instance ferocious wolf/dog snarl (ONLY 1 plays at a time even if a whole wolf pack attacks!)
+      if (kind === "wolf") {
+        if (wolfAttackAudio.paused || wolfAttackAudio.ended) {
+          wolfAttackAudio.currentTime = 0;
+          wolfAttackAudio.volume = 0.68;
+          wolfAttackAudio.play().catch(() => {});
+        }
+      }
+      const c = ensure(); if (!c) return;
+      const now = c.currentTime;
+      // Heavy visceral impact thud / crunch on every beast strike
+      const thud = c.createOscillator(), tg = c.createGain();
+      thud.type = "triangle";
+      thud.frequency.setValueAtTime(kind === "gator" ? 135 : 115, now);
+      thud.frequency.exponentialRampToValueAtTime(32, now + 0.18);
+      tg.gain.setValueAtTime(0.22, now);
+      tg.gain.exponentialRampToValueAtTime(0.001, now + 0.20);
+      thud.connect(tg).connect(c.destination);
+      thud.start(now); thud.stop(now + 0.21);
+
+      if (kind === "boar") {
+        // Scary deep guttural boar gore-snort + aggressive grunt rumble
+        const growl = c.createOscillator(), lp = c.createBiquadFilter(), gg = c.createGain();
+        growl.type = "sawtooth";
+        growl.frequency.setValueAtTime(108, now);
+        growl.frequency.exponentialRampToValueAtTime(44, now + 0.36);
+        lp.type = "lowpass"; lp.frequency.value = 420;
+        gg.gain.setValueAtTime(0.18, now);
+        gg.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+        growl.connect(lp).connect(gg).connect(c.destination);
+        growl.start(now); growl.stop(now + 0.40);
+        // Raspy tusk-rip noise burst
+        const nb = c.createBuffer(1, Math.floor(c.sampleRate * 0.22), c.sampleRate);
+        const d = nb.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+        const src = c.createBufferSource(); src.buffer = nb;
+        const bp = c.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = 680; bp.Q.value = 1.2;
+        const ng = c.createGain(); ng.gain.setValueAtTime(0.16, now); ng.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+        src.connect(bp).connect(ng).connect(c.destination);
+        src.start(now);
+      } else if (kind === "gator") {
+        // Loud snapping marsh-gator jaw clap + deep hiss
+        const snap = c.createOscillator(), sg = c.createGain();
+        snap.type = "square";
+        snap.frequency.setValueAtTime(320, now);
+        snap.frequency.exponentialRampToValueAtTime(48, now + 0.14);
+        sg.gain.setValueAtTime(0.20, now);
+        sg.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+        snap.connect(sg).connect(c.destination);
+        snap.start(now); snap.stop(now + 0.17);
+        const nb = c.createBuffer(1, Math.floor(c.sampleRate * 0.28), c.sampleRate);
+        const d = nb.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 0.7);
+        const src = c.createBufferSource(); src.buffer = nb;
+        const bp = c.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = 1150; bp.Q.value = 0.9;
+        const ng = c.createGain(); ng.gain.setValueAtTime(0.15, now); ng.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+        src.connect(bp).connect(ng).connect(c.destination);
+        src.start(now);
+      }
+    },
     updateAmbient(active, wFrost, wCanopy) {
       if (!ctx || !windGain || !windFilter) return;
       const t = ctx.currentTime;
@@ -2241,6 +2392,11 @@ const SoundFX = (() => {
     },
   };
 })();
+const wolfAttackAudio = new Audio("assets/audio/wolf_attack.mp3");
+wolfAttackAudio.preload = "auto";
+wolfAttackAudio.loop = false;
+wolfAttackAudio.volume = 0.68;
+
 window.addEventListener("pointerdown", () => { SoundFX.wake(); MusicManager.unlock(); }, { passive: true });
 window.addEventListener("keydown", () => { SoundFX.wake(); MusicManager.unlock(); }, { passive: true });
 
@@ -2248,10 +2404,12 @@ window.addEventListener("keydown", () => { SoundFX.wake(); MusicManager.unlock()
 // Background Music Manager
 // - Overworld / Game Start: 1.mp3 -> 2.mp3 -> 1.mp3 (endless loop)
 // - Center Conduit Crater Waves: 3.mp3 (loops during waves, smooth crossfade)
+// - Mirehollow Monolith Demon Boss: boss_monolith.mp3 (loops during Malvex battle)
 // ---------------------------------------------------------------------------
 const MusicManager = (() => {
   const OVERWORLD_TRACKS = ["assets/audio/1.mp3", "assets/audio/2.mp3"];
   const CONDUIT_TRACK = "assets/audio/3.mp3?v=2";
+  const BOSS_TRACK = "assets/audio/boss_monolith.mp3";
   const MAX_GAIN = 0.65;
   const FADE_SPEED = 0.25;
 
@@ -2265,11 +2423,17 @@ const MusicManager = (() => {
   conduitAudio.loop = true;
   conduitAudio.volume = 0;
 
+  const bossAudio = new Audio(BOSS_TRACK);
+  bossAudio.preload = "auto";
+  bossAudio.loop = true;
+  bossAudio.volume = 0;
+
   let overworldIdx = 0;
-  let mode = "overworld"; // "overworld" | "conduit"
+  let mode = "overworld"; // "overworld" | "conduit" | "boss"
   let unlocked = false;
   let overworldVol = 0;
   let conduitVol = 0;
+  let bossVol = 0;
 
   function getTargetGain(duckForFanfare = false) {
     if (!settings.music) return 0;
@@ -2307,6 +2471,11 @@ const MusicManager = (() => {
       conduitVol = Math.min(conduitVol, 0.005);
       conduitAudio.volume = conduitVol;
       safePlay(conduitAudio);
+    } else if (mode === "boss") {
+      bossAudio.currentTime = 0;
+      bossVol = Math.min(bossVol, 0.005);
+      bossAudio.volume = bossVol;
+      safePlay(bossAudio);
     } else {
       if (overworldAudio.paused) {
         overworldAudio.volume = Math.max(0, Math.min(1, overworldVol));
@@ -2319,11 +2488,14 @@ const MusicManager = (() => {
     if (!settings.music || getTargetGain() <= 0) return;
     unlocked = true;
     const target = getTargetGain();
-    const active = mode === "conduit" ? conduitAudio : overworldAudio;
+    const active = mode === "conduit" ? conduitAudio : mode === "boss" ? bossAudio : overworldAudio;
     if (active.paused) {
       if (mode === "conduit") {
         conduitVol = Math.max(Math.min(target, 0.01), conduitVol);
         conduitAudio.volume = conduitVol;
+      } else if (mode === "boss") {
+        bossVol = Math.max(Math.min(target, 0.01), bossVol);
+        bossAudio.volume = bossVol;
       } else {
         overworldVol = Math.max(Math.min(target, 0.01), overworldVol);
         overworldAudio.volume = overworldVol;
@@ -2337,57 +2509,62 @@ const MusicManager = (() => {
     if (!settings.music || target <= 0) {
       overworldAudio.pause();
       conduitAudio.pause();
-      overworldVol = 0;
-      conduitVol = 0;
-      overworldAudio.volume = 0;
-      conduitAudio.volume = 0;
+      bossAudio.pause();
+      overworldVol = 0; conduitVol = 0; bossVol = 0;
+      overworldAudio.volume = 0; conduitAudio.volume = 0; bossAudio.volume = 0;
       return;
     }
     if (immediate) {
-      if (mode === "conduit") {
-        conduitVol = target;
-        conduitAudio.volume = target;
-        overworldVol = 0;
-        overworldAudio.volume = 0;
-        if (!overworldAudio.paused) overworldAudio.pause();
-      } else {
-        overworldVol = target;
-        overworldAudio.volume = target;
-        conduitVol = 0;
-        conduitAudio.volume = 0;
-        if (!conduitAudio.paused) conduitAudio.pause();
-      }
+      overworldVol = mode === "overworld" ? target : 0;
+      conduitVol = mode === "conduit" ? target : 0;
+      bossVol = mode === "boss" ? target : 0;
+      overworldAudio.volume = overworldVol;
+      conduitAudio.volume = conduitVol;
+      bossAudio.volume = bossVol;
+      if (mode !== "overworld" && !overworldAudio.paused) overworldAudio.pause();
+      if (mode !== "conduit" && !conduitAudio.paused) conduitAudio.pause();
+      if (mode !== "boss" && !bossAudio.paused) bossAudio.pause();
     }
     unlock();
   }
 
-  function update(dt, inConduitWaves, duckForFanfare = false) {
-    setMode(inConduitWaves ? "conduit" : "overworld");
+  function update(dt, nextMode = "overworld", duckForFanfare = false) {
+    setMode(nextMode);
     const targetVol = getTargetGain(duckForFanfare);
     if (!settings.music || targetVol <= 0) {
       if (!overworldAudio.paused) overworldAudio.pause();
       if (!conduitAudio.paused) conduitAudio.pause();
+      if (!bossAudio.paused) bossAudio.pause();
       return;
     }
 
     const owTarget = mode === "overworld" ? targetVol : 0;
     const cdTarget = mode === "conduit" ? targetVol : 0;
+    const bsTarget = mode === "boss" ? targetVol : 0;
     const step = Math.max(0.05, targetVol * 1.4, FADE_SPEED * 0.4) * Math.min(0.1, dt);
 
     const approach = (cur, tgt) => (cur < tgt ? Math.min(tgt, cur + step) : Math.max(tgt, cur - step));
     overworldVol = approach(overworldVol, owTarget);
     conduitVol = approach(conduitVol, cdTarget);
+    bossVol = approach(bossVol, bsTarget);
 
     overworldAudio.volume = Math.max(0, Math.min(1, overworldVol));
     conduitAudio.volume = Math.max(0, Math.min(1, conduitVol));
+    bossAudio.volume = Math.max(0, Math.min(1, bossVol));
 
     if (unlocked) {
       if (mode === "overworld") {
         if (overworldAudio.paused && overworldVol > 0.001) safePlay(overworldAudio);
         if (conduitVol <= 0.001 && !conduitAudio.paused) conduitAudio.pause();
-      } else {
+        if (bossVol <= 0.001 && !bossAudio.paused) bossAudio.pause();
+      } else if (mode === "conduit") {
         if (conduitAudio.paused && conduitVol > 0.001) safePlay(conduitAudio);
         if (overworldVol <= 0.001 && !overworldAudio.paused) overworldAudio.pause();
+        if (bossVol <= 0.001 && !bossAudio.paused) bossAudio.pause();
+      } else {
+        if (bossAudio.paused && bossVol > 0.001) safePlay(bossAudio);
+        if (overworldVol <= 0.001 && !overworldAudio.paused) overworldAudio.pause();
+        if (conduitVol <= 0.001 && !conduitAudio.paused) conduitAudio.pause();
       }
     }
   }
@@ -2419,6 +2596,10 @@ const MusicManager = (() => {
         conduitPaused: conduitAudio.paused,
         conduitVolume: Number(conduitAudio.volume.toFixed(4)),
         conduitTime: Number(conduitAudio.currentTime.toFixed(2)),
+        bossTrack: BOSS_TRACK,
+        bossPaused: bossAudio.paused,
+        bossVolume: Number(bossAudio.volume.toFixed(4)),
+        bossTime: Number(bossAudio.currentTime.toFixed(2)),
       };
     },
   };
@@ -2794,6 +2975,7 @@ const TUT_START_YAW = TUT_BOAR_YAW + Math.PI;
 const player = {
   x: tutStartX, z: tutStartZ, y: getHeight(tutStartX, tutStartZ) + 2.4,
   vy: 0, onGround: true, yaw: TUT_START_YAW, pitch: -0.02, bob: 0,
+  kbVx: 0, kbVz: 0, camShake: 0, camRecoilPitch: 0,
   moveSpeed: 0,
   fallingOffEdge: false,
   isNight: false, dayLight: 1.0, cycleSec: 90,
@@ -5637,17 +5819,94 @@ function activateShadowCloak() {
   toast("👁 SHADOW CLOAK ACTIVE (10s) — Completely unseen, even while firing!");
 }
 
-function damagePlayer(amount, sourceName = "Attacker") {
+let animalSwipeFlip = false;
+let animalOverlayTimer = null;
+function triggerAnimalHitOverlay(kind = "wolf") {
+  if (!animalHitOverlay) return;
+  animalSwipeFlip = !animalSwipeFlip;
+  let svg = "";
+  if (kind === "gator") {
+    // Terrifying upper & lower snapping fang-jaw silhouette closing from top and bottom of screen!
+    svg = `<svg viewBox="0 0 1000 600" preserveAspectRatio="none">
+      <defs>
+        <filter id="bloodGlow"><feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+      </defs>
+      <g class="jaw-top" filter="url(#bloodGlow)">
+        <path d="M0,0 L1000,0 L1000,115 L920,210 L850,120 L770,245 L685,125 L595,260 L500,130 L405,260 L315,125 L230,245 L150,120 L80,210 L0,115 Z"
+              fill="rgba(165,14,22,0.82)" stroke="#ffd6c8" stroke-width="5"/>
+      </g>
+      <g class="jaw-bot" filter="url(#bloodGlow)">
+        <path d="M0,600 L1000,600 L1000,485 L920,390 L850,480 L770,355 L685,475 L595,340 L500,470 L405,340 L315,475 L230,355 L150,480 L80,390 L0,485 Z"
+              fill="rgba(165,14,22,0.82)" stroke="#ffd6c8" stroke-width="5"/>
+      </g>
+    </svg>`;
+  } else if (kind === "boar") {
+    // Twin curved upward ivory-and-crimson tusk gore slashes!
+    svg = `<svg viewBox="0 0 1000 600" preserveAspectRatio="none">
+      <defs>
+        <filter id="bloodGlow"><feGaussianBlur stdDeviation="7" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+      </defs>
+      <g filter="url(#bloodGlow)">
+        <path class="claw-slash-path" d="M240,560 Q285,320 430,85" stroke="#c8101c" stroke-width="34"/>
+        <path class="claw-slash-path" d="M240,560 Q285,320 430,85" stroke="#fff2d6" stroke-width="11"/>
+        <path class="claw-slash-path delay-1" d="M760,560 Q715,320 570,85" stroke="#c8101c" stroke-width="34"/>
+        <path class="claw-slash-path delay-1" d="M760,560 Q715,320 570,85" stroke="#fff2d6" stroke-width="11"/>
+      </g>
+    </svg>`;
+  } else {
+    // Fierce 3-claw diagonal wolf slash + bite fang accents ripping across the screen!
+    const flipTf = animalSwipeFlip ? ` transform="translate(1000,0) scale(-1,1)"` : "";
+    svg = `<svg viewBox="0 0 1000 600" preserveAspectRatio="none">
+      <defs>
+        <filter id="bloodGlow"><feGaussianBlur stdDeviation="7" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+      </defs>
+      <g${flipTf} filter="url(#bloodGlow)">
+        <path class="claw-slash-path" d="M135,70 Q440,210 820,455" stroke="#b80d18" stroke-width="32"/>
+        <path class="claw-slash-path" d="M135,70 Q440,210 820,455" stroke="#ffdede" stroke-width="9"/>
+        <path class="claw-slash-path delay-1" d="M90,170 Q420,310 785,540" stroke="#d41422" stroke-width="36"/>
+        <path class="claw-slash-path delay-1" d="M90,170 Q420,310 785,540" stroke="#fff2f2" stroke-width="11"/>
+        <path class="claw-slash-path delay-2" d="M225,40 Q525,180 895,395" stroke="#a60c16" stroke-width="26"/>
+        <path class="claw-slash-path delay-2" d="M225,40 Q525,180 895,395" stroke="#ffd4d4" stroke-width="7"/>
+      </g>
+    </svg>`;
+  }
+  animalHitOverlay.classList.remove("active");
+  animalHitOverlay.innerHTML = svg;
+  void animalHitOverlay.offsetWidth; // restart CSS animation cleanly
+  animalHitOverlay.classList.add("active");
+  if (animalOverlayTimer) clearTimeout(animalOverlayTimer);
+  animalOverlayTimer = setTimeout(() => {
+    animalHitOverlay.classList.remove("active");
+  }, 660);
+}
+
+function damagePlayer(amount, sourceName = "Attacker", opts = null) {
   if (player.respawnInvuln > 0 || isUiBlocking() || conduitSession) return;
   const { shieldAbsorbed, hpLost } = applyPlayerDamageWithShield(state, amount);
-  combat.damageFlash = hpLost > 0 ? 1.0 : 0.35;
+  combat.damageFlash = hpLost > 0 ? 1.0 : 0.45;
+  if (opts?.isAnimal) {
+    // Physical knockback hurling Sparrow back + visceral camera impact shake & claw/bite screen slash!
+    const dx = player.x - (opts.attackerX ?? player.x);
+    const dz = player.z - (opts.attackerZ ?? player.z);
+    const dist = Math.hypot(dx, dz);
+    const kx = dist > 0.05 ? dx / dist : Math.sin(player.yaw);
+    const kz = dist > 0.05 ? dz / dist : Math.cos(player.yaw);
+    const kbForce = opts.kind === "boar" ? 24.0 : opts.kind === "gator" ? 19.5 : 21.5;
+    player.kbVx = kx * kbForce;
+    player.kbVz = kz * kbForce;
+    player.vy = Math.max(player.vy, 5.4);
+    player.onGround = false;
+    player.camShake = 0.46;
+    player.camRecoilPitch = 0.095;
+    triggerAnimalHitOverlay(opts.kind || "wolf");
+  }
   if (shieldAbsorbed > 0 && hpLost === 0) {
     SoundFX.chime(720, 0.12);
     if (shieldRow) {
       shieldRow.classList.add("shrine-flash");
       setTimeout(() => shieldRow.classList.remove("shrine-flash"), 320);
     }
-  } else {
+  } else if (!opts?.isAnimal) {
     SoundFX.hurt();
   }
   if (state.player.hp <= 0) {
@@ -7099,19 +7358,19 @@ function buildTestBench() {
     relockPointer();
   });
 
-  addCard("27. 🃏 Roadside Gamblers (3-Card Monte, Dice & High-Low)", "Spawn beside Slick Barnaby's roadside table with 250 Coin ready to wager!", () => {
+  addCard("27. 🃏 Roadside Gamblers (3-Card Monte, Dice & High-Low)", "Spawn beside Slick Barnaby's gilded casino show-wagon with 250 Coin ready to wager!", () => {
     state = createDefaultState(1);
     state.tutorialStep = 5;
     state.player.coins = 250;
     const gm = ROADSIDE_GAMBLERS[0];
     const fx = Math.sin(gm.yaw), fz = Math.cos(gm.yaw);
-    player.x = gm.tableX + fx * 4.4;
-    player.z = gm.tableZ + fz * 4.4;
+    player.x = gm.tableX + fx * 6.8;
+    player.z = gm.tableZ + fz * 6.8;
     player.y = getSurfaceHeight(player.x, player.z) + 2.4;
     player.yaw = Math.atan2(-(gm.tableX - player.x), -(gm.tableZ - player.z));
-    player.pitch = -0.06;
+    player.pitch = 0.02;
     resetWorldForState();
-    toast("🃏 Step up to Slick Barnaby's roadside table and press [E] or Click to play 3-Card Monte, Crown & Anchor, or High-Low!");
+    toast("🃏 Step up to Slick Barnaby's gilded casino show-wagon and press [E] or Click to play 3-Card Monte, Crown & Anchor, or High-Low!");
     relockPointer();
   });
 }
@@ -7403,7 +7662,7 @@ function syncSettingsUI() {
 
 invertYBtn.addEventListener("click", () => { settings.invertY = !settings.invertY; saveSettings(); syncSettingsUI(); });
 headBobBtn.addEventListener("click", () => { settings.headBob = !settings.headBob; saveSettings(); syncSettingsUI(); });
-audioBtn.addEventListener("click", () => { settings.audio = !settings.audio; saveSettings(); syncSettingsUI(); SoundFX.tick(520); });
+audioBtn.addEventListener("click", () => { settings.audio = !settings.audio; if (!settings.audio && !wolfAttackAudio.paused) wolfAttackAudio.pause(); saveSettings(); syncSettingsUI(); SoundFX.tick(520); });
 if (musicBtn) {
   musicBtn.addEventListener("click", () => {
     settings.music = !settings.music;
@@ -8415,9 +8674,16 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
           e.walkPhase += worldDt * 9.5;
           e.isMoving = true; e.isRunning = true;
         } else if (e.attackCooldown <= 0) {
-          e.attackCooldown = 1.25;
-          e.swingAnim = 0.34;
-          damagePlayer(e.damage, e.name);
+          if (e.isAnimal) {
+            e.attackCooldown = 1.45;
+            e.swingAnim = 0.45;
+            SoundFX.animalAttack(e.kind);
+            damagePlayer(e.damage, e.name, { isAnimal: true, kind: e.kind, attackerX: e.wx, attackerZ: e.wz });
+          } else {
+            e.attackCooldown = 1.25;
+            e.swingAnim = 0.34;
+            damagePlayer(e.damage, e.name);
+          }
         }
       }
       if (distP > e.aggroRange * 2.2) e.state = "idle";
@@ -9063,8 +9329,11 @@ function frame(now) {
   const onTitle = !startOverlay.classList.contains("hidden");
   document.body.classList.toggle("in-conduit", Boolean(conduitSession) && !onTitle);
   document.body.classList.toggle("in-demon-boss", Boolean(demonSession) && !onTitle);
-  const inConduitWavesMusic = !onTitle && (Boolean(conduitSession) || Boolean(portalWarp && portalWarp.mode !== "demon_boss"));
-  MusicManager.update(rawDt, inConduitWavesMusic, introSeq?.phase === "title_reveal");
+  const musicMode = onTitle ? "overworld"
+    : (Boolean(demonSession) || Boolean(portalWarp && portalWarp.mode === "demon_boss")) ? "boss"
+    : (Boolean(conduitSession) || Boolean(portalWarp && portalWarp.mode !== "demon_boss")) ? "conduit"
+    : "overworld";
+  MusicManager.update(rawDt, musicMode, introSeq?.phase === "title_reveal");
   const bowStats = computeBowStats(state, UPGRADES);
 
   // Slow-Mo Focus Meter: Base 5s, Tier 1 8s, Tier 2 12s, Tier 3 16s; empty -> full refills in 5s for ALL tiers!
@@ -9808,6 +10077,33 @@ function frame(now) {
       player.moveSpeed = 0;
     }
 
+    // Apply physical knockback impulse (e.g., when mauled by a wolf, boar, or marsh gator!)
+    if (Math.hypot(player.kbVx, player.kbVz) > 0.25) {
+      const kNx = player.x + player.kbVx * rawDt;
+      const kNz = player.z + player.kbVz * rawDt;
+      if (isOffMapEdge(kNx, kNz) || getSurfaceHeight(kNx, kNz) + 2.4 - player.y < 3.4) {
+        player.x = kNx;
+        player.z = kNz;
+      }
+      for (const s of WORLD_STRUCTURES) {
+        if (!s.colR) continue;
+        const dx = player.x - s.wx, dz = player.z - s.wz;
+        const dist = Math.hypot(dx, dz);
+        if (dist < s.colR && dist > 0.001) {
+          player.x = s.wx + (dx / dist) * s.colR;
+          player.z = s.wz + (dz / dist) * s.colR;
+        }
+      }
+      const damp = Math.exp(-6.2 * rawDt);
+      player.kbVx *= damp;
+      player.kbVz *= damp;
+    } else {
+      player.kbVx = 0;
+      player.kbVz = 0;
+    }
+    if (player.camShake > 0) player.camShake = Math.max(0, player.camShake - rawDt);
+    if (player.camRecoilPitch > 0) player.camRecoilPitch = Math.max(0, player.camRecoilPitch - rawDt * 0.42);
+
     if (isOffMapEdge(player.x, player.z)) {
       // Plunging off the edge of the Shattered Ring into the abyss!
       player.onGround = false;
@@ -10145,11 +10441,14 @@ function frame(now) {
   currentFov += (targetFov - currentFov) * Math.min(1, rawDt * 12);
 
   const titleAngle = now * 0.00011;
+  const shakeAmt = !cutsceneCam && !onTitle && player.camShake > 0 ? player.camShake * 0.085 : 0;
+  const shakeYaw = shakeAmt > 0 ? Math.sin(nowSec * 58) * shakeAmt : 0;
+  const shakePitch = shakeAmt > 0 ? Math.cos(nowSec * 67) * shakeAmt * 0.8 + player.camRecoilPitch : player.camRecoilPitch;
   const camX = cutsceneCam ? cutsceneCam.x : onTitle ? Math.sin(titleAngle) * 215 : player.x;
   const camY = cutsceneCam ? cutsceneCam.y : onTitle ? 96 : player.y + (settings.headBob && player.onGround ? Math.sin(player.bob) * 0.11 : 0);
   const camZ = cutsceneCam ? cutsceneCam.z : onTitle ? Math.cos(titleAngle) * 215 : player.z;
-  const camYaw = cutsceneCam ? cutsceneCam.yaw : onTitle ? titleAngle : player.yaw;
-  const camPitch = cutsceneCam ? cutsceneCam.pitch : onTitle ? -0.32 : player.pitch;
+  const camYaw = cutsceneCam ? cutsceneCam.yaw : onTitle ? titleAngle : player.yaw + shakeYaw;
+  const camPitch = cutsceneCam ? cutsceneCam.pitch : onTitle ? -0.32 : Math.max(-1.18, Math.min(1.18, player.pitch + shakePitch));
 
   // Crosshair Distance Raymarch
   if (crosshairDist && !onTitle) {
@@ -10383,15 +10682,54 @@ function frame(now) {
     }
   }
 
-  // Roadside Gamblers seated on wooden stools behind their felt card-and-dice tables!
+  // Roadside Casino Show-Wagons: Seated Gamblers + Chasing Marquee Lights + Spinning Rooftop Casino Crown & Dice!
   if (!isIntroIsolated()) {
     for (const gm of ROADSIDE_GAMBLERS) {
-      if (Math.hypot(camX - gm.wx, camZ - gm.wz) < 185) {
+      const distG = Math.hypot(camX - gm.tableX, camZ - gm.tableZ);
+      if (distG < 220) {
+        const tx = gm.tableX, ty = gm.tableY, tz = gm.tableZ, yaw = gm.yaw;
+        const c = Math.cos(yaw), s = Math.sin(yaw);
+        const gpt = (lx, ly, lz) => [tx + lx * c + lz * s, ty + ly, tz - lx * s + lz * c];
+
+        // 1. 11 Chasing Broadway/Casino Marquee Bulbs sparkling across the front cornice!
+        for (let b = 0; b < 11; b++) {
+          const lx = -2.30 + b * 0.46;
+          const wave = Math.sin(nowSec * 7.2 - b * 0.72);
+          const hot = wave > 0.25;
+          const bCol = hot ? [1.0, 0.92, 0.40] : (b % 2 === 0 ? [1.0, 0.34, 0.40] : [0.98, 0.72, 0.28]);
+          const bEm = hot ? 1.95 : 0.85;
+          const [bx, by, bz] = gpt(lx, 3.38, 1.00);
+          dyn.addSphere(bx, by, bz, hot ? 0.105 : 0.08, hot ? 0.105 : 0.08, hot ? 0.105 : 0.08, bCol, bEm);
+        }
+        // 2. Twin Warm Swaying Brass Entrance Lanterns on the road-facing brackets
+        for (const side of [-1, 1]) {
+          const sway = Math.sin(nowSec * 2.4 + side) * 0.06;
+          const [lx, ly, lz] = gpt(side * 2.58 + sway, 2.74, 1.24);
+          dyn.addOctahedron(lx, ly, lz, 0.22, 0.34, 0.22, [1.0, 0.84, 0.34], 1.75, nowSec * 0.4);
+        }
+        // 3. Towering Spinning Giant Golden Casino Ace Diamond + Flanking Orbiting Ivory Dice above the Roof!
+        const bobCrown = Math.sin(nowSec * 2.4 + gm.dx) * 0.18;
+        const [rx, ry, rz] = gpt(0, 5.45 + bobCrown, -0.15);
+        dyn.addOctahedron(rx, ry, rz, 0.56, 0.88, 0.56, [1.0, 0.86, 0.30], 1.85, nowSec * 1.45);
+        for (const side of [-1, 1]) {
+          const dBob = Math.sin(nowSec * 3.1 + side * 1.5) * 0.14;
+          const [dx, dy, dz] = gpt(side * 1.28, 5.18 + dBob, 0.05);
+          dyn.addBox(dx, dy, dz, 0.34, 0.34, 0.34, [0.98, 0.95, 0.86], 1.15, nowSec * 1.8 * side);
+          dyn.addOctahedron(dx, dy + 0.42, dz, 0.14, 0.18, 0.14, side > 0 ? [1.0, 0.28, 0.34] : [0.32, 0.98, 0.62], 1.75, -nowSec * 2.0);
+        }
+        // 4. Shimmering gold sparkle rising softly over the 3-Card Monte felt
+        if (distG < 65) {
+          for (let sp = 0; sp < 3; sp++) {
+            const prog = (nowSec * 0.75 + sp * 0.33) % 1;
+            const [sx, sy, sz] = gpt((sp - 1) * 0.42, 1.42 + prog * 0.65, 0.18);
+            dyn.addOctahedron(sx, sy, sz, 0.06, 0.09, 0.06, [1.0, 0.90, 0.42], 1.75 * (1 - prog), nowSec * 3);
+          }
+        }
+        // 5. Seated Gambler behind the casino counter
         const baseMesh = GLB_CACHE[gm.model] || GLB_CACHE.man_long_sleeves || GLB_CACHE.adventurer;
         const mesh = pickCharacterFrame(baseMesh, gm, nowSec, { isMoving: false, isRunning: false });
-        // Slightly lowered seated stance on stool + gentle table-dealer gesture sway
         const seatSway = Math.sin(nowSec * 1.9 + gm.dx) * 0.03;
-        if (mesh) glbQueue.push({ mesh, mat: mat4Character(gm.wx, gm.wy - 0.36, gm.wz, gm.yaw, 1.0, 0.92, 1.0, seatSway) });
+        if (mesh) glbQueue.push({ mesh, mat: mat4Character(gm.wx, gm.wy - 0.32, gm.wz, gm.yaw, 1.0, 0.92, 1.0, seatSway) });
       }
     }
   }
@@ -10899,7 +11237,7 @@ function frame(now) {
       projectObjectiveTag(cov.id, cov.wx, cov.wy + 6.8, cov.wz, `☠ ${cov.name}`, "enemy-tag hostile", 110);
     }
     for (const gm of ROADSIDE_GAMBLERS) {
-      projectObjectiveTag(gm.id, gm.tableX, gm.tableY + 3.7, gm.tableZ, `🃏 ${gm.name} — 3-Card Monte & Dice [Click / E]`, "enemy-tag shop", 70);
+      projectObjectiveTag(gm.id, gm.tableX, gm.tableY + 6.5, gm.tableZ, `🃏 ${gm.name} — 3-Card Monte & Dice [Click / E]`, "enemy-tag shop", 95);
     }
     {
       const monDone = isMalvexDefeated();
