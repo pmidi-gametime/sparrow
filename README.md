@@ -91,7 +91,7 @@ Whenever editing JS, CSS, JSON, or diorama files, bump the corresponding `?v=` q
 | `styles.css` | `index.html` | `?v=14` |
 | `diorama/index.html` | `index.html` | `?embed=1&v=7` |
 | `diorama/main.js` | `diorama/index.html` | `?v=7` |
-| `src/main.js` | `index.html` | `?v=46` |
+| `src/main.js` | `index.html` | `?v=47` |
 | `src/state.js` | `src/main.js` | `?v=25` |
 | `src/glbLoader.js` | `src/main.js` | `?v=49` |
 | `src/combat.js` | `src/main.js` | `?v=24` |

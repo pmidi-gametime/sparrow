@@ -415,6 +415,22 @@ function getHeight(wx, wz) {
     const basin = -1.15 + (islet > 0.65 ? (islet - 0.65) * 7.2 : 0);
     h = h * (1 - wMire * 0.92) + basin * (wMire * 0.92);
   }
+  // Carve a clean submerged channel under the entire Mirehollow Swamp Pier so NO mud/grass islets poke through the planks!
+  if (x > 54 && x < 138 && z > -46 && z < 2) {
+    const dockU = smoothstep(57.5, 61.5, x) * smoothstep(134, 127, x) * smoothstep(-43, -36, z) * smoothstep(-5, -10.5, z);
+    if (dockU > 0) h = h * (1 - dockU) + (-1.15) * dockU;
+    // Smooth, flat, dry shoreline aprons right where the West Road Ramp & South Trail Ramp meet dry land!
+    const dWestApron = Math.hypot((x - 54.5) * 0.95, (z + 21.0) * 1.15);
+    if (dWestApron < 9.5) {
+      const tw = smoothstep(9.5, 3.8, dWestApron);
+      h = h * (1 - tw) + 0.24 * tw;
+    }
+    const dSouthApron = Math.hypot((x - 78.5) * 1.1, (z + 3.2) * 0.95);
+    if (dSouthApron < 9.5) {
+      const ts = smoothstep(9.5, 3.8, dSouthApron);
+      h = h * (1 - ts) + 0.24 * ts;
+    }
+  }
   if (wCanopy > 0) h += wCanopy * (7.5 + fbm(x * 0.03 + 5, z * 0.03 + 5, 3) * 6.5);
 
   if (dCrater < 38) {
@@ -430,7 +446,7 @@ function getHeight(wx, wz) {
 // Walkable Mirehollow Swamp Pier & Boardwalk System (Single Source of Truth)
 // Shared by 3D plank geometry, shore ramps, NPC/structure snapping & player feet!
 // ---------------------------------------------------------------------------
-const MIRE_DOCK_Y = 0.88; // Cleanly 1.31m above swamp water (-0.435)
+const MIRE_DOCK_Y = 1.15; // Cleanly 1.58m above swamp water (-0.435) with zero terrain poking through!
 const mireRect = (dx0, dx1, dz0, dz1, plankAxis = "z") => {
   const [x0, z0] = toWorld(dx0, dz0);
   const [x1, z1] = toWorld(dx1, dz1);
@@ -449,9 +465,7 @@ const MIRE_DOCK_DECKS = [
 const MIRE_DOCK_RAMPS = (() => {
   const mkRamp = (dx0, dx1, dz0, dz1, axis, lowEnd) => {
     const r = mireRect(dx0, dx1, dz0, dz1, axis === "x" ? "z" : "x");
-    const sampleX = axis === "x" ? (lowEnd === 0 ? r.x0 : r.x1) : (r.x0 + r.x1) * 0.5;
-    const sampleZ = axis === "z" ? (lowEnd === 0 ? r.z0 : r.z1) : (r.z0 + r.z1) * 0.5;
-    const shoreH = Math.max(-0.22, getHeight(sampleX, sampleZ));
+    const shoreH = 0.34; // Matches the leveled dry shoreline apron (0.24 * 1.45 = 0.348m) flush!
     return {
       ...r,
       axis,
@@ -460,10 +474,10 @@ const MIRE_DOCK_RAMPS = (() => {
     };
   };
   return [
-    // West main road timber ramp smoothly climbing from dry shore onto the causeway
-    mkRamp(52, 60.5, -23.0, -19.0, "x", 0),
+    // West main road timber ramp smoothly climbing from level shore apron onto the causeway
+    mkRamp(55.0, 60.2, -23.2, -18.8, "x", 0),
     // South marsh trail ramp smoothly connecting Verdant Canopy approach onto West Pier
-    mkRamp(76, 81, -10.0, -1.0, "z", 1),
+    mkRamp(76.2, 80.8, -9.8, -4.2, "z", 1),
   ];
 })();
 
@@ -1388,26 +1402,49 @@ function buildWorldMesh() {
     addOpenEdgeRails("z", d.x1 - 0.22, d.z0 + 0.3, d.z1 - 0.3, 1);
   }
 
-  // Smooth Wooden Entrance Ramps (West Main Road & South Marsh Trail)
+  // Smooth Continuous Angled Timber Entrance Ramps (West Main Road & South Marsh Trail — Zero Stair-Stepping!)
+  const pushSlopedQuad = (p00, p10, p11, p01, col) => {
+    mb.pushTri(p00, p11, p10, col);
+    mb.pushTri(p00, p01, p11, col);
+  };
   for (const r of MIRE_DOCK_RAMPS) {
-    const steps = 11;
+    const boards = 10;
     const wX = r.x1 - r.x0, wZ = r.z1 - r.z0;
-    for (let s = 0; s < steps; s++) {
-      const t = (s + 0.5) / steps;
-      const ry = r.h0 * (1 - t) + r.h1 * t;
+    for (let s = 0; s < boards; s++) {
+      const t0 = s / boards, t1 = (s + 0.94) / boards;
+      const y0 = r.h0 * (1 - t0) + r.h1 * t0;
+      const y1 = r.h0 * (1 - t1) + r.h1 * t1;
       const pc = plankCols[s % plankCols.length];
       if (r.axis === "x") {
-        const px = r.x0 + t * wX;
-        const cz = (r.z0 + r.z1) * 0.5;
-        mb.addBox(px, ry - 0.08, cz, wX / steps + 0.18, 0.16, wZ, pc);
-        mb.addBox(px, ry + 0.12, r.z0 + 0.18, wX / steps + 0.12, 0.24, 0.22, beamCol);
-        mb.addBox(px, ry + 0.12, r.z1 - 0.18, wX / steps + 0.12, 0.24, 0.22, beamCol);
+        const x0 = r.x0 + t0 * wX, x1 = r.x0 + t1 * wX;
+        pushSlopedQuad([x0, y0, r.z0], [x1, y1, r.z0], [x1, y1, r.z1], [x0, y0, r.z1], pc);
+        // Dark timber side skirt so ramp has clean solid thickness down to the ground
+        pushSlopedQuad([x0, y0 - 0.35, r.z0], [x1, y1 - 0.35, r.z0], [x1, y1, r.z0], [x0, y0, r.z0], beamCol);
+        pushSlopedQuad([x1, y1 - 0.35, r.z1], [x0, y0 - 0.35, r.z1], [x0, y0, r.z1], [x1, y1, r.z1], beamCol);
       } else {
-        const pz = r.z0 + t * wZ;
-        const cx = (r.x0 + r.x1) * 0.5;
-        mb.addBox(cx, ry - 0.08, pz, wX, 0.16, wZ / steps + 0.18, pc);
-        mb.addBox(r.x0 + 0.18, ry + 0.12, pz, 0.22, 0.24, wZ / steps + 0.12, beamCol);
-        mb.addBox(r.x1 - 0.18, ry + 0.12, pz, 0.22, 0.24, wZ / steps + 0.12, beamCol);
+        const z0 = r.z0 + t0 * wZ, z1 = r.z0 + t1 * wZ;
+        pushSlopedQuad([r.x0, y0, z0], [r.x1, y0, z0], [r.x1, y1, z1], [r.x0, y1, z1], pc);
+        pushSlopedQuad([r.x0, y0 - 0.35, z0], [r.x0, y1 - 0.35, z1], [r.x0, y1, z1], [r.x0, y0, z0], beamCol);
+        pushSlopedQuad([r.x1, y1 - 0.35, z1], [r.x1, y0 - 0.35, z0], [r.x1, y0, z0], [r.x1, y1, z1], beamCol);
+      }
+    }
+    // Sloped side guard-curbs & entrance corner posts along both edges of each ramp!
+    for (const side of [0, 1]) {
+      const cA = r.axis === "x" ? (side === 0 ? r.z0 + 0.16 : r.z1 - 0.16) : (side === 0 ? r.x0 + 0.16 : r.x1 - 0.16);
+      for (const frac of [0.04, 0.50, 0.96]) {
+        const py = r.h0 * (1 - frac) + r.h1 * frac;
+        const px = r.axis === "x" ? r.x0 + frac * wX : cA;
+        const pz = r.axis === "x" ? cA : r.z0 + frac * wZ;
+        mb.addCylinder(px, py - 1.2, pz, 0.18, 0.16, 2.25, 6, pileCol);
+      }
+      if (r.axis === "x") {
+        pushSlopedQuad([r.x0, r.h0 + 0.88, cA - 0.08], [r.x1, r.h1 + 0.88, cA - 0.08], [r.x1, r.h1 + 0.88, cA + 0.08], [r.x0, r.h0 + 0.88, cA + 0.08], railCol);
+        pushSlopedQuad([r.x0, r.h0 + 0.74, cA - 0.08], [r.x1, r.h1 + 0.74, cA - 0.08], [r.x1, r.h1 + 0.88, cA - 0.08], [r.x0, r.h0 + 0.88, cA - 0.08], railCol);
+        pushSlopedQuad([r.x1, r.h1 + 0.74, cA + 0.08], [r.x0, r.h0 + 0.74, cA + 0.08], [r.x0, r.h0 + 0.88, cA + 0.08], [r.x1, r.h1 + 0.88, cA + 0.08], railCol);
+      } else {
+        pushSlopedQuad([cA - 0.08, r.h0 + 0.88, r.z0], [cA + 0.08, r.h0 + 0.88, r.z0], [cA + 0.08, r.h1 + 0.88, r.z1], [cA - 0.08, r.h1 + 0.88, r.z1], railCol);
+        pushSlopedQuad([cA - 0.08, r.h0 + 0.74, r.z0], [cA - 0.08, r.h1 + 0.74, r.z1], [cA - 0.08, r.h1 + 0.88, r.z1], [cA - 0.08, r.h0 + 0.88, r.z0], railCol);
+        pushSlopedQuad([cA + 0.08, r.h1 + 0.74, r.z1], [cA + 0.08, r.h0 + 0.74, r.z0], [cA + 0.08, r.h0 + 0.88, r.z0], [cA + 0.08, r.h1 + 0.88, r.z1], railCol);
       }
     }
   }
