@@ -453,14 +453,15 @@ const mireRect = (dx0, dx1, dz0, dz1, plankAxis = "z") => {
   return { x0: Math.min(x0, x1), x1: Math.max(x0, x1), z0: Math.min(z0, z1), z1: Math.max(z0, z1), plankAxis };
 };
 const MIRE_DOCK_DECKS = [
-  // 1. Straight Main East-West Causeway Spine (10.9m wide — zero jagged zig-zags!)
-  mireRect(60, 120, -23.5, -18.5, "z"),
-  // 2. West Stilt-Hut Pier (supports Healer Tamsin, Woodsman Garrick & western swamp huts)
-  mireRect(69, 92, -19.5, -9.5, "x"),
+  // 4 Exact Non-Overlapping Zones (ZERO overlapping planks, ZERO Z-fighting, exact 90° outer corners!)
+  // 1. West Causeway Spine (connects seamlessly to West Road Ramp at dx=60 & West Pier at dx=69)
+  mireRect(60, 69, -23.5, -18.5, "z"),
+  // 2. West Stilt-Hut Pier (supports Healer Tamsin, Woodsman Garrick, South Marsh Ramp & western huts)
+  mireRect(69, 94, -23.5, -9.5, "z"),
   // 3. Central Mirehollow Town Pier Plaza (supports Shrine, Archery Shop, Campfire, Ferryman Reed, Vespera & huts)
   mireRect(94, 120, -31.5, -15.5, "z"),
-  // 4. East Boatman Pier (connects seamlessly to eastern stilt hut & moored swamp skiff)
-  mireRect(117, 128, -37.5, -22.5, "x"),
+  // 4. East Boatman Pier (connects seamlessly to eastern stilt hut)
+  mireRect(120, 128, -37.5, -22.5, "z"),
 ];
 const MIRE_DOCK_RAMPS = (() => {
   const mkRamp = (dx0, dx1, dz0, dz1, axis, lowEnd) => {
@@ -474,10 +475,10 @@ const MIRE_DOCK_RAMPS = (() => {
     };
   };
   return [
-    // West main road timber ramp smoothly climbing from level shore apron onto the causeway
-    mkRamp(55.0, 60.2, -23.2, -18.8, "x", 0),
-    // South marsh trail ramp smoothly connecting Verdant Canopy approach onto West Pier
-    mkRamp(76.2, 80.8, -9.8, -4.2, "z", 1),
+    // West main road timber ramp — EXACT same width as West Causeway (-23.5..-18.5) so rails connect straight!
+    mkRamp(55.0, 60.0, -23.5, -18.5, "x", 0),
+    // South marsh trail ramp — plugs cleanly into Zone 2's South edge (dz=-9.5)
+    mkRamp(76.0, 81.0, -9.5, -4.0, "z", 1),
   ];
 })();
 
@@ -1306,7 +1307,7 @@ function buildWorldMesh() {
     lbox(tx + 0.06, 2.00, tz + 1.08, 0.14, 0.14, 0.14, [0.95, 0.28, 0.24], 0.4);
   }
 
-  // ---- REVAMPED MIREHOLLOW SWAMP PIER & BOARDWALK (Realistic Weathered Planks, Mossy Pilings, Open-Water Railings & Moored Skiff!) ----
+  // ---- REVAMPED MIREHOLLOW SWAMP PIER & BOARDWALK (Non-Overlapping Planks, Exact Perimeter Rails, Mossy Pilings & Skiff!) ----
   const plankCols = [
     [0.46, 0.33, 0.20], [0.41, 0.29, 0.17], [0.50, 0.36, 0.22], [0.38, 0.27, 0.16],
   ];
@@ -1316,93 +1317,110 @@ function buildWorldMesh() {
   const railCol = [0.42, 0.30, 0.18];
   const ropeCol = [0.64, 0.54, 0.36];
   const dockTopY = MIRE_DOCK_Y;
+  const allDockRects = [...MIRE_DOCK_DECKS, ...MIRE_DOCK_RAMPS];
+
+  // Exact 1D interval subtraction so open-water railings stop at EXACT millimeter corner joints (zero overhangs, zero gaps!)
+  const subtractIntervals = (start, end, cuts) => {
+    let segs = [[start, end]];
+    for (const [c0, c1] of cuts) {
+      const next = [];
+      for (const [s0, s1] of segs) {
+        if (c1 <= s0 + 0.05 || c0 >= s1 - 0.05) { next.push([s0, s1]); continue; }
+        if (c0 > s0 + 0.05) next.push([s0, Math.min(s1, c0)]);
+        if (c1 < s1 - 0.05) next.push([Math.max(s0, c1), s1]);
+      }
+      segs = next;
+    }
+    return segs.filter(([a, b]) => b - a > 0.35);
+  };
 
   for (let di = 0; di < MIRE_DOCK_DECKS.length; di++) {
     const d = MIRE_DOCK_DECKS[di];
     const wX = d.x1 - d.x0, wZ = d.z1 - d.z0;
     const cx = (d.x0 + d.x1) * 0.5, cz = (d.z0 + d.z1) * 0.5;
-    // Solid dark oak sub-deck shadow plate & longitudinal timber stringer beams underneath planks
-    mb.addBox(cx, dockTopY - 0.22, cz, wX - 0.2, 0.16, wZ - 0.2, [0.20, 0.14, 0.09]);
-    if (d.plankAxis === "z") {
-      // Planks run north-south across an east-west causeway/plaza; stringers run east-west
-      for (let sz = d.z0 + 0.65; sz <= d.z1 - 0.4; sz += 3.6) {
-        mb.addBox(cx, dockTopY - 0.38, sz, wX, 0.28, 0.34, beamCol);
-      }
-      const pW = 1.38;
-      let pi = 0;
-      for (let px = d.x0 + pW * 0.5; px < d.x1; px += pW + 0.09) {
-        const bw = Math.min(pW, d.x1 - px + pW * 0.5);
-        const pc = plankCols[(pi + di) % plankCols.length];
-        mb.addBox(px, dockTopY - 0.07, cz, bw, 0.14, wZ, pc);
-        pi++;
-      }
-    } else {
-      // Planks run east-west across a north-south pier; stringers run north-south
-      for (let sx = d.x0 + 0.65; sx <= d.x1 - 0.4; sx += 3.6) {
-        mb.addBox(sx, dockTopY - 0.38, cz, 0.34, 0.28, wZ, beamCol);
-      }
-      const pW = 1.38;
-      let pi = 0;
-      for (let pz = d.z0 + pW * 0.5; pz < d.z1; pz += pW + 0.09) {
-        const bw = Math.min(pW, d.z1 - pz + pW * 0.5);
-        const pc = plankCols[(pi + di) % plankCols.length];
-        mb.addBox(cx, dockTopY - 0.07, pz, wX, 0.14, bw, pc);
-        pi++;
-      }
+    // Solid dark oak sub-deck & longitudinal stringer beams safely underneath planks
+    mb.addBox(cx, dockTopY - 0.22, cz, wX - 0.08, 0.16, wZ - 0.08, [0.20, 0.14, 0.09]);
+    for (let sz = d.z0 + 0.65; sz <= d.z1 - 0.4; sz += 3.8) {
+      mb.addBox(cx, dockTopY - 0.38, sz, wX - 0.04, 0.28, 0.34, beamCol);
     }
-    // Deep submerged round timber pilings + mossy waterline collars on a sturdy 8.5m grid
-    for (let px = d.x0 + 0.6; px <= d.x1 - 0.3; px += 8.2) {
-      for (let pz = d.z0 + 0.6; pz <= d.z1 - 0.3; pz += 8.2) {
-        mb.addCylinder(px, -3.5, pz, 0.28, 0.24, dockTopY + 3.45, 7, pileCol);
-        mb.addCylinder(px, -0.68, pz, 0.31, 0.29, 0.55, 7, mossCol);
+    // Consistent North-South weathered wooden plank boards across ALL 4 non-overlapping zones (zero Z-fighting!)
+    const boardPitch = 1.46;
+    const nBoards = Math.max(1, Math.round(wX / boardPitch));
+    const stepX = wX / nBoards;
+    for (let bi = 0; bi < nBoards; bi++) {
+      const bx = d.x0 + (bi + 0.5) * stepX;
+      const bw = Math.max(0.4, stepX - 0.07);
+      const pc = plankCols[(bi + di * 2) % plankCols.length];
+      mb.addBox(bx, dockTopY - 0.07, cz, bw, 0.14, wZ, pc);
+    }
+    // Deep submerged support pilings underneath the deck (stop strictly BELOW the planks!)
+    for (let px = d.x0 + 1.4; px <= d.x1 - 1.0; px += 8.2) {
+      for (let pz = d.z0 + 1.4; pz <= d.z1 - 1.0; pz += 8.2) {
+        mb.addCylinder(px, -3.5, pz, 0.27, 0.23, dockTopY + 3.30, 7, pileCol);
+        mb.addCylinder(px, -0.68, pz, 0.30, 0.28, 0.54, 7, mossCol);
       }
     }
 
-    // Smart Open-Water Perimeter Railings & Lanterns (ONLY where outside edge is open water — NEVER blocking walkways/junctions!)
-    const addOpenEdgeRails = (axis, fixedCoord, start, end, outDir) => {
-      const segLen = 5.4;
-      let segIdx = 0;
-      for (let u = start; u < end - 0.6; u += segLen) {
-        const u1 = Math.min(end, u + segLen);
-        const mid = (u + u1) * 0.5;
-        const len = u1 - u;
-        const testX = axis === "x" ? mid : fixedCoord + outDir * 1.4;
-        const testZ = axis === "x" ? fixedCoord + outDir * 1.4 : mid;
-        if (isPointOnMireDock(testX, testZ, 0.2)) { segIdx++; continue; }
-        const pX = axis === "x" ? u : fixedCoord;
-        const pZ = axis === "x" ? fixedCoord : u;
-        const mX = axis === "x" ? mid : fixedCoord;
-        const mZ = axis === "x" ? fixedCoord : mid;
-        // Submerged mooring piling extending up into guardrail post + rope collar
-        mb.addCylinder(pX, -3.4, pZ, 0.27, 0.22, dockTopY + 4.58, 7, pileCol);
-        mb.addCylinder(pX, -0.65, pZ, 0.30, 0.28, 0.52, 7, mossCol);
-        if (segIdx % 2 === 0) mb.addCylinder(pX, dockTopY + 0.68, pZ, 0.25, 0.25, 0.22, 7, ropeCol);
-        // Double timber rails (mid rail + top handrail)
+    // Exact Perimeter Open-Water Railings (flush along outer rim, evenly spaced posts, crisp 90° corner joints!)
+    const buildExactEdgeRails = (axis, edgeCoord, u0, u1, outDir) => {
+      const cuts = [];
+      for (const other of allDockRects) {
+        if (other === d) continue;
         if (axis === "x") {
-          mb.addBox(mX, dockTopY + 0.56, mZ, len, 0.11, 0.12, railCol);
-          mb.addBox(mX, dockTopY + 1.06, mZ, len, 0.13, 0.16, railCol);
+          const touches = outDir < 0
+            ? (Math.abs(other.z1 - edgeCoord) < 0.45)
+            : (Math.abs(other.z0 - edgeCoord) < 0.45);
+          if (touches && other.x1 > u0 + 0.05 && other.x0 < u1 - 0.05) cuts.push([other.x0, other.x1]);
         } else {
-          mb.addBox(mX, dockTopY + 0.56, mZ, 0.12, 0.11, len, railCol);
-          mb.addBox(mX, dockTopY + 1.06, mZ, 0.16, 0.13, len, railCol);
+          const touches = outDir < 0
+            ? (Math.abs(other.x1 - edgeCoord) < 0.45)
+            : (Math.abs(other.x0 - edgeCoord) < 0.45);
+          if (touches && other.z1 > u0 + 0.05 && other.z0 < u1 - 0.05) cuts.push([other.z0, other.z1]);
         }
-        // Tall bog-lantern post every 3rd open span
-        if (segIdx % 3 === 1) {
-          mb.addCylinder(pX, dockTopY + 1.05, pZ, 0.12, 0.09, 2.35, 6, [0.24, 0.18, 0.12]);
-          const armX = axis === "x" ? pX : pX - outDir * 0.45;
-          const armZ = axis === "x" ? pZ - outDir * 0.45 : pZ;
-          mb.addBox((pX + armX) * 0.5, dockTopY + 3.28, (pZ + armZ) * 0.5, axis === "x" ? 0.10 : 0.72, 0.10, axis === "x" ? 0.72 : 0.10, [0.22, 0.20, 0.20]);
-          mb.addOctahedron(armX, dockTopY + 2.95, armZ, 0.24, 0.34, 0.24, [1.0, 0.80, 0.32], 1.55);
+      }
+      const openRuns = subtractIntervals(u0, u1, cuts);
+      const railCoord = edgeCoord - outDir * 0.12;
+      for (const [r0, r1] of openRuns) {
+        const runLen = r1 - r0;
+        const rMid = (r0 + r1) * 0.5;
+        // Continuous outer edge timber trim curb & twin handrails spanning EXACTLY from r0 to r1!
+        if (axis === "x") {
+          mb.addBox(rMid, dockTopY + 0.08, railCoord, runLen + 0.14, 0.18, 0.24, beamCol);
+          mb.addBox(rMid, dockTopY + 0.56, railCoord, runLen + 0.12, 0.10, 0.12, railCol);
+          mb.addBox(rMid, dockTopY + 1.04, railCoord, runLen + 0.16, 0.13, 0.18, railCol);
+        } else {
+          mb.addBox(railCoord, dockTopY + 0.08, rMid, 0.24, 0.18, runLen + 0.14, beamCol);
+          mb.addBox(railCoord, dockTopY + 0.56, rMid, 0.12, 0.10, runLen + 0.12, railCol);
+          mb.addBox(railCoord, dockTopY + 1.04, rMid, 0.18, 0.13, runLen + 0.16, railCol);
         }
-        segIdx++;
+        // Evenly spaced posts including exact start & end corner posts!
+        const nSpans = Math.max(1, Math.round(runLen / 5.2));
+        for (let k = 0; k <= nSpans; k++) {
+          const u = r0 + (k / nSpans) * runLen;
+          const pX = axis === "x" ? u : railCoord;
+          const pZ = axis === "x" ? railCoord : u;
+          const isCorner = k === 0 || k === nSpans;
+          mb.addCylinder(pX, -3.4, pZ, isCorner ? 0.26 : 0.22, isCorner ? 0.22 : 0.19, dockTopY + 4.56, 7, pileCol);
+          mb.addCylinder(pX, -0.65, pZ, 0.29, 0.27, 0.52, 7, mossCol);
+          if (isCorner || k % 2 === 0) mb.addCylinder(pX, dockTopY + 0.70, pZ, 0.24, 0.24, 0.18, 7, ropeCol);
+          // Tall hanging bog-lantern post cleanly on interior rail posts every 3rd span
+          if (!isCorner && k % 3 === 1) {
+            mb.addCylinder(pX, dockTopY + 1.06, pZ, 0.11, 0.09, 2.30, 6, [0.24, 0.18, 0.12]);
+            const armX = axis === "x" ? pX : pX - outDir * 0.45;
+            const armZ = axis === "x" ? pZ - outDir * 0.45 : pZ;
+            mb.addBox((pX + armX) * 0.5, dockTopY + 3.26, (pZ + armZ) * 0.5, axis === "x" ? 0.10 : 0.70, 0.10, axis === "x" ? 0.70 : 0.10, [0.22, 0.20, 0.20]);
+            mb.addOctahedron(armX, dockTopY + 2.94, armZ, 0.23, 0.33, 0.23, [1.0, 0.80, 0.32], 1.55);
+          }
+        }
       }
     };
-    addOpenEdgeRails("x", d.z0 + 0.22, d.x0 + 0.3, d.x1 - 0.3, -1);
-    addOpenEdgeRails("x", d.z1 - 0.22, d.x0 + 0.3, d.x1 - 0.3, 1);
-    addOpenEdgeRails("z", d.x0 + 0.22, d.z0 + 0.3, d.z1 - 0.3, -1);
-    addOpenEdgeRails("z", d.x1 - 0.22, d.z0 + 0.3, d.z1 - 0.3, 1);
+    buildExactEdgeRails("x", d.z0, d.x0, d.x1, -1);
+    buildExactEdgeRails("x", d.z1, d.x0, d.x1, 1);
+    buildExactEdgeRails("z", d.x0, d.z0, d.z1, -1);
+    buildExactEdgeRails("z", d.x1, d.z0, d.z1, 1);
   }
 
-  // Smooth Continuous Angled Timber Entrance Ramps (West Main Road & South Marsh Trail — Zero Stair-Stepping!)
+  // Smooth Continuous Angled Timber Entrance Ramps (West Main Road & South Marsh Trail — Flush Edge Handrails!)
   const pushSlopedQuad = (p00, p10, p11, p01, col) => {
     mb.pushTri(p00, p11, p10, col);
     mb.pushTri(p00, p01, p11, col);
@@ -1418,7 +1436,6 @@ function buildWorldMesh() {
       if (r.axis === "x") {
         const x0 = r.x0 + t0 * wX, x1 = r.x0 + t1 * wX;
         pushSlopedQuad([x0, y0, r.z0], [x1, y1, r.z0], [x1, y1, r.z1], [x0, y0, r.z1], pc);
-        // Dark timber side skirt so ramp has clean solid thickness down to the ground
         pushSlopedQuad([x0, y0 - 0.35, r.z0], [x1, y1 - 0.35, r.z0], [x1, y1, r.z0], [x0, y0, r.z0], beamCol);
         pushSlopedQuad([x1, y1 - 0.35, r.z1], [x0, y0 - 0.35, r.z1], [x0, y0, r.z1], [x1, y1, r.z1], beamCol);
       } else {
@@ -1428,23 +1445,25 @@ function buildWorldMesh() {
         pushSlopedQuad([r.x1, y1 - 0.35, z1], [r.x1, y0 - 0.35, z0], [r.x1, y0, z0], [r.x1, y1, z1], beamCol);
       }
     }
-    // Sloped side guard-curbs & entrance corner posts along both edges of each ramp!
+    // Sloped edge handrails matching exact 0.12m deck rim inset so they join the dock rails seamlessly!
     for (const side of [0, 1]) {
-      const cA = r.axis === "x" ? (side === 0 ? r.z0 + 0.16 : r.z1 - 0.16) : (side === 0 ? r.x0 + 0.16 : r.x1 - 0.16);
-      for (const frac of [0.04, 0.50, 0.96]) {
+      const cA = r.axis === "x" ? (side === 0 ? r.z0 + 0.12 : r.z1 - 0.12) : (side === 0 ? r.x0 + 0.12 : r.x1 - 0.12);
+      for (const frac of [0.02, 0.50, 0.98]) {
         const py = r.h0 * (1 - frac) + r.h1 * frac;
         const px = r.axis === "x" ? r.x0 + frac * wX : cA;
         const pz = r.axis === "x" ? cA : r.z0 + frac * wZ;
-        mb.addCylinder(px, py - 1.2, pz, 0.18, 0.16, 2.25, 6, pileCol);
+        mb.addCylinder(px, py - 1.2, pz, 0.19, 0.17, 2.32, 7, pileCol);
       }
-      if (r.axis === "x") {
-        pushSlopedQuad([r.x0, r.h0 + 0.88, cA - 0.08], [r.x1, r.h1 + 0.88, cA - 0.08], [r.x1, r.h1 + 0.88, cA + 0.08], [r.x0, r.h0 + 0.88, cA + 0.08], railCol);
-        pushSlopedQuad([r.x0, r.h0 + 0.74, cA - 0.08], [r.x1, r.h1 + 0.74, cA - 0.08], [r.x1, r.h1 + 0.88, cA - 0.08], [r.x0, r.h0 + 0.88, cA - 0.08], railCol);
-        pushSlopedQuad([r.x1, r.h1 + 0.74, cA + 0.08], [r.x0, r.h0 + 0.74, cA + 0.08], [r.x0, r.h0 + 0.88, cA + 0.08], [r.x1, r.h1 + 0.88, cA + 0.08], railCol);
-      } else {
-        pushSlopedQuad([cA - 0.08, r.h0 + 0.88, r.z0], [cA + 0.08, r.h0 + 0.88, r.z0], [cA + 0.08, r.h1 + 0.88, r.z1], [cA - 0.08, r.h1 + 0.88, r.z1], railCol);
-        pushSlopedQuad([cA - 0.08, r.h0 + 0.74, r.z0], [cA - 0.08, r.h1 + 0.74, r.z1], [cA - 0.08, r.h1 + 0.88, r.z1], [cA - 0.08, r.h0 + 0.88, r.z0], railCol);
-        pushSlopedQuad([cA + 0.08, r.h1 + 0.74, r.z1], [cA + 0.08, r.h0 + 0.74, r.z0], [cA + 0.08, r.h0 + 0.88, r.z0], [cA + 0.08, r.h1 + 0.88, r.z1], railCol);
+      for (const rH of [0.56, 1.04]) {
+        if (r.axis === "x") {
+          pushSlopedQuad([r.x0, r.h0 + rH, cA - 0.08], [r.x1, r.h1 + rH, cA - 0.08], [r.x1, r.h1 + rH, cA + 0.08], [r.x0, r.h0 + rH, cA + 0.08], railCol);
+          pushSlopedQuad([r.x0, r.h0 + rH - 0.12, cA - 0.08], [r.x1, r.h1 + rH - 0.12, cA - 0.08], [r.x1, r.h1 + rH, cA - 0.08], [r.x0, r.h0 + rH, cA - 0.08], railCol);
+          pushSlopedQuad([r.x1, r.h1 + rH - 0.12, cA + 0.08], [r.x0, r.h0 + rH - 0.12, cA + 0.08], [r.x0, r.h0 + rH, cA + 0.08], [r.x1, r.h1 + rH, cA + 0.08], railCol);
+        } else {
+          pushSlopedQuad([cA - 0.08, r.h0 + rH, r.z0], [cA + 0.08, r.h0 + rH, r.z0], [cA + 0.08, r.h1 + rH, r.z1], [cA - 0.08, r.h1 + rH, r.z1], railCol);
+          pushSlopedQuad([cA - 0.08, r.h0 + rH - 0.12, r.z0], [cA - 0.08, r.h1 + rH - 0.12, r.z1], [cA - 0.08, r.h1 + rH, r.z1], [cA - 0.08, r.h0 + rH, r.z0], railCol);
+          pushSlopedQuad([cA + 0.08, r.h1 + rH - 0.12, r.z1], [cA + 0.08, r.h0 + rH - 0.12, r.z0], [cA + 0.08, r.h0 + rH, r.z0], [cA + 0.08, r.h1 + rH, r.z1], railCol);
+        }
       }
     }
   }
