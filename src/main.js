@@ -1781,23 +1781,23 @@ function buildWorldMesh() {
     const bannerBlue = [0.12, 0.34, 0.72], crimson = [0.66, 0.11, 0.16], gold = [0.96, 0.80, 0.28];
     const iron = [0.18, 0.20, 0.24];
 
-    // 1. Solid Stone Foundation Plinth (drops 4m into alpine summit so ZERO gaps or floating edges can EVER appear!)
-    mb.addBox(0, cy - 1.93, -278.0, 46.2, 4.14, 46.2, stoneDark);
+    // 1. Solid Stone Foundation Plinth (top at cy + 0.02 = 29.02m — strictly 12cm BELOW courtY flagstones -> ZERO Z-fighting!)
+    mb.addBox(0, cy - 2.03, -278.0, 46.2, 4.10, 46.2, stoneDark);
 
-    // 2. Courtyard Flagstone Paving Tiles + Inlaid Royal Sapphire & Gold Compass Medallion!
+    // 2. Courtyard Flagstone Paving Tiles (covering full courtyard cleanly at courtY = 29.14m!) + Inlaid Compass Medallion!
     for (let ix = -5; ix <= 4; ix++) {
       for (let iz = 0; iz < 5; iz++) {
         const fx = (ix + 0.5) * 4.1;
         const fz = -258.2 - iz * 3.6;
         const tileCol = (ix + iz) % 2 === 0 ? stoneMid : stoneLight;
-        mb.addBox(fx, courtY - 0.06, fz, 3.96, 0.12, 3.46, tileCol);
+        mb.addBox(fx, courtY - 0.05, fz, 3.96, 0.10, 3.46, tileCol);
       }
     }
-    mb.addDisc(0, courtY + 0.02, -264.6, 3.8, 3.8, 16, stoneDark);
-    mb.addDisc(0, courtY + 0.04, -264.6, 3.1, 3.1, 16, bannerBlue, 0.12);
-    mb.addDisc(0, courtY + 0.06, -264.6, 1.4, 1.4, 8, gold, 0.30);
+    mb.addDisc(0, courtY + 0.04, -264.6, 3.8, 3.8, 16, stoneDark);
+    mb.addDisc(0, courtY + 0.08, -264.6, 3.1, 3.1, 16, bannerBlue, 0.12);
+    mb.addDisc(0, courtY + 0.12, -264.6, 1.4, 1.4, 8, gold, 0.30);
     for (let r = 0; r < 4; r++) {
-      mb.addBox(0, courtY + 0.05, -264.6, 6.2, 0.03, 0.28, gold, 0.22, (r * Math.PI) / 4);
+      mb.addBox(0, courtY + 0.10, -264.6, 6.2, 0.03, 0.28, gold, 0.22, (r * Math.PI) / 4);
     }
 
     // 3. Outer Fortified Curtain Walls + Crenellated Battlements + Snow-Dusted Parapets
@@ -1921,16 +1921,16 @@ function buildWorldMesh() {
 
     // 9. THE GRAND GREAT HALL KEEP — FULL ROOFED MEDIEVAL CASTLE INTERIOR (wx: -15..+15, wz: -275.5..-297.2)!
     const hallWallH = 10.6;
-    // Raised Ashlar Stone Floor (sub-slab strictly 6cm below tiles -> ZERO Z-fighting!) & Royal Crimson-and-Gold Carpet!
-    mb.addBox(0, hallY - 0.56, -286.4, 30.8, 0.98, 22.2, stoneDark);
+    // Raised Ashlar Stone Floor (sub-slab strictly 10cm below tiles -> ZERO Z-fighting!) & Non-Overlapping Crimson/Gold Carpet!
+    mb.addBox(0, hallY - 0.58, -286.4, 30.8, 0.96, 22.2, stoneDark);
     for (let ix = -3; ix <= 3; ix++) {
       for (let iz = 0; iz < 5; iz++) {
-        mb.addBox(ix * 4.1, hallY - 0.03, -277.6 - iz * 4.1, 3.96, 0.06, 3.96, (ix + iz) % 2 === 0 ? stoneMid : [0.42, 0.46, 0.54]);
+        mb.addBox(ix * 4.1, hallY - 0.04, -277.6 - iz * 4.1, 3.96, 0.08, 3.96, (ix + iz) % 2 === 0 ? stoneMid : [0.42, 0.46, 0.54]);
       }
     }
-    mb.addBox(0, hallY + 0.03, -283.2, 4.4, 0.04, 15.2, crimson, 0.06);
-    mb.addBox(-2.05, hallY + 0.045, -283.2, 0.24, 0.04, 15.2, gold, 0.25);
-    mb.addBox(2.05, hallY + 0.045, -283.2, 0.24, 0.04, 15.2, gold, 0.25);
+    mb.addBox(0, hallY + 0.04, -283.2, 3.88, 0.06, 15.2, crimson, 0.06);
+    mb.addBox(-2.08, hallY + 0.04, -283.2, 0.26, 0.06, 15.2, gold, 0.25);
+    mb.addBox(2.08, hallY + 0.04, -283.2, 0.26, 0.06, 15.2, gold, 0.25);
 
     // Great Hall Thick Stone Walls (Open 7.8m-wide Grand Entry Archway on South facade!)
     mb.addBox(-9.8, hallY + hallWallH * 0.5, -275.6, 11.4, hallWallH, 1.4, stoneLight);
@@ -2037,7 +2037,7 @@ function buildWorldMesh() {
       const tx = side * 11.4;
       for (const tz of [-279.5, -289.5]) {
         mb.addBox(tx, hallY + 0.94, tz, 2.1, 0.16, 4.2, oakMid);
-        mb.addBox(tx, hallY + 1.03, tz, 0.82, 0.04, 3.9, crimson);
+        mb.addBox(tx, hallY + 1.05, tz, 0.82, 0.04, 3.9, crimson);
         mb.addBox(tx, hallY + 0.46, tz - 1.5, 1.6, 0.92, 0.26, oakDark);
         mb.addBox(tx, hallY + 0.46, tz + 1.5, 1.6, 0.92, 0.26, oakDark);
         // Wooden benches flanking each table
@@ -2059,8 +2059,8 @@ function buildWorldMesh() {
       const sy = hallY + (st + 1) * 0.265;
       mb.addBox(0, sy - 0.135, -293.6 + (2 - st) * 0.52, 12.6 - st * 0.4, 0.27, 6.2 - st * 0.55, st % 2 === 0 ? stoneLight : stoneTrim);
     }
-    mb.addBox(0, daisY + 0.025, -293.6, 5.2, 0.04, 4.4, crimson, 0.08);
-    mb.addBox(0, daisY + 0.032, -293.6, 5.4, 0.03, 4.6, gold, 0.28);
+    mb.addBox(0, daisY + 0.025, -293.6, 5.4, 0.04, 4.6, gold, 0.28);
+    mb.addBox(0, daisY + 0.065, -293.6, 4.9, 0.04, 4.1, crimson, 0.08);
     // Ornate Carved High-Backed Frostspire Sovereign's Throne (facing South down the Great Hall!)
     mb.addBox(0, daisY + 0.45, -294.2, 2.3, 0.90, 1.85, stoneDark);
     mb.addBox(0, daisY + 0.96, -294.1, 1.85, 0.24, 1.45, crimson, 0.10);    // Plush velvet seat cushion
