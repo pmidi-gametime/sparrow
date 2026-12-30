@@ -120,8 +120,8 @@
       "name": "Power Surge [F]",
       "price": 2000,
       "svgType": "sp_surge",
-      "summary": "Unleash a colossal 10m-diameter 360° shockwave that launches all nearby animals & NPCs 50+ meters away! Deals ZERO damage (never angers villagers) • 30s recharge.",
-      "statsText": "10m Blast • 50m+ Launch • 0 Dmg • 30s CD",
+      "summary": "Unleash a colossal 15m-diameter 360° shockwave that launches all nearby animals & NPCs 50+ meters away! Deals ZERO damage (never angers villagers) • 30s recharge.",
+      "statsText": "15m Blast • 50m+ Launch • 0 Dmg • 30s CD",
       "effects": { "hasPowerSurge": true }
     },
     {

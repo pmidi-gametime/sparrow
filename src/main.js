@@ -14,7 +14,7 @@ import {
   createDemonBossSession, updateDemonBossSession, buildDemonBossMeshes, powerSurgeDemonSession,
 } from "./demonBoss.js?v=23";
 import { loadGlbMesh } from "./glbLoader.js?v=51";
-import { renderArcheryShopModal } from "./shopUI.js?v=24";
+import { renderArcheryShopModal } from "./shopUI.js?v=25";
 import { renderGamblingModal } from "./gamblingUI.js?v=2";
 import {
   createCombatState, buildBowViewmodel, addAnimalMesh, addTreeTargetMesh,
@@ -32,7 +32,7 @@ if (!gl) {
 
 // Load Sparrow Data (cache-busted so browsers always get fresh NPCs, Covens, Missions & Prices)
 const [UPGRADES, NPCS, MISSIONS] = await Promise.all([
-  fetch("./data/upgrades.json?v=26").then((r) => r.json()),
+  fetch("./data/upgrades.json?v=27").then((r) => r.json()),
   fetch("./data/npcs.json?v=30").then((r) => r.json()),
   fetch("./data/missions.json?v=30").then((r) => r.json()),
 ]);
@@ -6442,18 +6442,18 @@ function activatePowerSurge() {
     return;
   }
 
-  const SURGE_RADIUS = 5.2; // 10m diameter shockwave zone right around Sparrow!
+  const SURGE_RADIUS = 7.5; // 15m diameter shockwave zone around Sparrow!
   combat.surgeRings.push({
     x: player.x,
     y: Math.max(getSurfaceHeight(player.x, player.z) + 0.6, player.y - 1.35),
     z: player.z,
     radius: 1.0,
-    maxRadius: 6.5,
-    life: 0.58,
-    maxLife: 0.58,
+    maxRadius: 9.0,
+    life: 0.62,
+    maxLife: 0.62,
   });
 
-  // Launch EVERY animal, enemy, and NPC inside the 10m diameter 50+ meters through the air (0 DAMAGE & 0 RETALIATION)!
+  // Launch EVERY animal, enemy, and NPC inside the 15m diameter 50+ meters through the air (0 DAMAGE & 0 RETALIATION)!
   let pushedCount = 0;
   let popupsShown = 0;
   const pushActor = (actor, mult = 1.0) => {
@@ -6491,11 +6491,11 @@ function activatePowerSurge() {
     pushActor(bg, 1.0);
   }
   // Deflect any incoming enemy arrows nearby!
-  combat.enemyArrows = combat.enemyArrows.filter((ea) => Math.hypot(ea.x - player.x, ea.z - player.z) > 10.0);
+  combat.enemyArrows = combat.enemyArrows.filter((ea) => Math.hypot(ea.x - player.x, ea.z - player.z) > 12.0);
 
   toast(pushedCount > 0
     ? `⚡ POWER SURGE! Launched ${pushedCount} target${pushedCount > 1 ? "s" : ""} 50+m away (0 damage • 30s recharge)`
-    : "⚡ POWER SURGE! 10m shockwave unleashed (0 damage • 30s recharge)");
+    : "⚡ POWER SURGE! 15m shockwave unleashed (0 damage • 30s recharge)");
 }
 if (surgePill) surgePill.addEventListener("click", activatePowerSurge);
 

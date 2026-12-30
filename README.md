@@ -38,7 +38,7 @@ git push origin main
 | Talk / Shop / Shrine / Portal | `E` (or Click on Shop/Shrine/Monolith/Portal) | Interact with NPCs, Archery Shop Huts, Campfires, Sanctuary Shrines, Conduit Portal, Monolith, Lost Children & Gold Nuggets |
 | Heal (Meat / Tonic) | `H` | No auto-regen! Meat heals +35 HP; Fletcher's Tonic heals +65 HP |
 | Shadow Cloak (Evil Path) | `Q` | 10s completely unseen (even while shooting), 20s cooldown |
-| Power Surge (Special Powerup) | `F` | 10m-diameter 360° shockwave launching animals & NPCs 50+m through the air (0 damage — never aggros villages; 30s cooldown) |
+| Power Surge (Special Powerup) | `F` | 15m-diameter 360° shockwave launching animals & NPCs 50+m through the air (0 damage — never aggros villages; 30s cooldown) |
 | Quick-Draw Telescope | Hold `R` + Mouse Wheel | Live distance rangefinder & Raider Camp scout scanner |
 | Lantern / Day-Night | `L` / `T` | Toggle lantern light & manual Day/Night swap (auto 15-min cycle also active) |
 | Pause / Map / Missions / Pack | `Esc` / `M` / `J` / `I` | 6-Tab Pause Menu (3D Map + Compass Waypoints, Missions, Reputation & NPCs, Bow & Pack, Conduit Waves, Settings) |
@@ -92,15 +92,15 @@ Whenever editing JS, CSS, JSON, or diorama files, bump the corresponding `?v=` q
 | `styles.css` | `index.html` | `?v=21` |
 | `diorama/index.html` | `index.html` | `?embed=1&v=8` |
 | `diorama/main.js` | `diorama/index.html` | `?v=8` |
-| `src/main.js` | `index.html` | `?v=68` |
+| `src/main.js` | `index.html` | `?v=69` |
 | `src/state.js` | `src/main.js` | `?v=27` |
 | `src/glbLoader.js` | `src/main.js` | `?v=51` |
 | `src/combat.js` | `src/main.js` | `?v=27` |
-| `src/shopUI.js` | `src/main.js` | `?v=24` |
+| `src/shopUI.js` | `src/main.js` | `?v=25` |
 | `src/gamblingUI.js` | `src/main.js` | `?v=2` |
 | `src/conduitWaves.js` | `src/main.js` | `?v=22` |
 | `src/demonBoss.js` | `src/main.js` | `?v=23` |
-| `data/upgrades.json` | `src/main.js` | `?v=26` |
+| `data/upgrades.json` | `src/main.js` | `?v=27` |
 | `data/npcs.json` | `src/main.js` | `?v=30` |
 | `data/missions.json` | `src/main.js` | `?v=30` |
 
