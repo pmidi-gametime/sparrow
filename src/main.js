@@ -6453,9 +6453,10 @@ function activatePowerSurge() {
     maxLife: 0.62,
   });
 
-  // Launch EVERY animal, enemy, and NPC inside the 15m diameter 50+ meters through the air (0 DAMAGE & 0 RETALIATION)!
+  // Launch EVERY animal, enemy, and NPC inside the 15m diameter HIGH into the air (randomized 50m–75m throw, 0 DAMAGE & 0 RETALIATION)!
   let pushedCount = 0;
   let popupsShown = 0;
+  const SURGE_GRAV = 22.0;
   const pushActor = (actor, mult = 1.0) => {
     if (!actor) return;
     const dx = actor.wx - player.x, dz = actor.wz - player.z;
@@ -6463,23 +6464,31 @@ function activatePowerSurge() {
     if (d > SURGE_RADIUS) return;
     const nx = d > 0.05 ? dx / d : -Math.sin(player.yaw);
     const nz = d > 0.05 ? dz / d : -Math.cos(player.yaw);
-    // High-powered ballistic launch (~58–68m horizontal throw, ~11m peak arc, strictly clamped inside map bounds!)
-    const horizSpeed = 38.5 * mult;
+    // Randomized 50m–75m airborne throw with a towering parabolic arc (peaks 14m–25m high in the sky!)
+    const targetDist = (50 + Math.random() * 25) * mult;
+    const launchVy = (25.0 + Math.random() * 8.0) * Math.min(1.0, mult + 0.05);
+    const flightTime = (2 * launchVy) / SURGE_GRAV;
+    const horizSpeed = Math.max(15.0, (targetDist - 2.0) / flightTime);
+    actor.wx = Math.max(-HALF + 14, Math.min(HALF - 14, actor.wx));
+    actor.wz = Math.max(-HALF + 14, Math.min(HALF - 14, actor.wz));
+    actor.wy = getSurfaceHeight(actor.wx, actor.wz) + 0.55;
     actor.kbVx = nx * horizSpeed;
     actor.kbVz = nz * horizSpeed;
-    actor.kbVy = 23.0 * mult;
+    actor.kbVy = launchVy;
     actor.kbAirborne = true;
+    actor.kbSpin = 0;
+    actor.kbSpinDir = Math.random() < 0.5 ? 1 : -1;
     actor.wait = 0;
     pushedCount += 1;
     if (popupsShown < 6) {
       popupsShown += 1;
-      spawnWorldPopup(actor.wx, actor.wy + (actor.height || 2.2) + 0.5, actor.wz, "⚡ BLASTED!", true);
+      spawnWorldPopup(actor.wx, actor.wy + (actor.height || 2.2) + 0.5, actor.wz, "⚡ LAUNCHED!", true);
     }
   };
 
   for (const e of combat.entities) {
     if (e.state === "dead" || e.missionId === "tut_boar") continue;
-    pushActor(e, e.isBoss ? 0.88 : 1.04);
+    pushActor(e, e.isBoss ? 0.90 : 1.0);
   }
   for (const npc of NPC_WORLD) {
     if (state.deadNpcs.includes(npc.id) || npc.knockedOutTimer > 0 || npc.isThroneKing) continue;
@@ -6494,7 +6503,7 @@ function activatePowerSurge() {
   combat.enemyArrows = combat.enemyArrows.filter((ea) => Math.hypot(ea.x - player.x, ea.z - player.z) > 12.0);
 
   toast(pushedCount > 0
-    ? `⚡ POWER SURGE! Launched ${pushedCount} target${pushedCount > 1 ? "s" : ""} 50+m away (0 damage • 30s recharge)`
+    ? `⚡ POWER SURGE! Launched ${pushedCount} target${pushedCount > 1 ? "s" : ""} sky-high (50–75m • 0 dmg • 30s recharge)`
     : "⚡ POWER SURGE! 15m shockwave unleashed (0 damage • 30s recharge)");
 }
 if (surgePill) surgePill.addEventListener("click", activatePowerSurge);
@@ -9604,7 +9613,7 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
     combat.surge.cooldownTimer = Math.max(0, combat.surge.cooldownTimer - rawDt);
   }
 
-  // Ballistic airborne knockback & ground-skid physics for enemies, animals & NPCs blasted by Power Surge / Explosive Arrows!
+  // Ballistic airborne knockback & ground-settle physics for enemies, animals & NPCs blasted by Power Surge / Explosive Arrows!
   const MAP_SAFE_LIM = HALF - 14;
   const stepActorKnockback = (actor) => {
     if (!actor || (!actor.kbAirborne && !actor.kbVx && !actor.kbVz && !actor.kbVy)) return;
@@ -9620,20 +9629,27 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
 
     const groundY = getSurfaceHeight(actor.wx, actor.wz);
     if (actor.kbAirborne || (actor.kbVy || 0) > 0) {
-      actor.kbVy = (actor.kbVy || 0) - 24.0 * rawDt;
+      actor.kbAirborne = true;
+      actor.kbVy = (actor.kbVy || 0) - 22.0 * rawDt;
       actor.wy += actor.kbVy * rawDt;
-      // Gentle air drag preserves momentum for a true 50+ meter airborne throw!
-      const airDamp = Math.exp(-0.18 * rawDt);
-      actor.kbVx = (actor.kbVx || 0) * airDamp;
-      actor.kbVz = (actor.kbVz || 0) * airDamp;
-      if (actor.wy <= groundY) {
+      actor.kbSpin = (actor.kbSpin || 0) + rawDt * 7.2 * (actor.kbSpinDir || 1);
+      if (actor.isAnimal) actor.yaw += rawDt * 8.5 * (actor.kbSpinDir || 1);
+      // Never prematurely cancel an upward launch on rising hills; only land on descent!
+      if (actor.kbVy >= 0) {
+        if (actor.wy < groundY + 0.35) actor.wy = groundY + 0.35;
+      } else if (actor.wy <= groundY) {
         actor.wy = groundY;
         actor.kbVy = 0;
         actor.kbAirborne = false;
+        actor.kbSpin = 0;
+        // Crisp landing thud rather than long ground slide
+        actor.kbVx = (actor.kbVx || 0) * 0.28;
+        actor.kbVz = (actor.kbVz || 0) * 0.28;
       }
     } else {
       actor.wy = groundY;
-      const gndDamp = Math.exp(-4.8 * rawDt);
+      actor.kbSpin = 0;
+      const gndDamp = Math.exp(-7.5 * rawDt);
       actor.kbVx = (actor.kbVx || 0) * gndDamp;
       actor.kbVz = (actor.kbVz || 0) * gndDamp;
       if (Math.hypot(actor.kbVx, actor.kbVz) < 0.25) {
@@ -12454,7 +12470,7 @@ function frame(now) {
         isSeated: Boolean(npc.isThroneKing),
       });
       const runBob = halRunning ? Math.abs(Math.sin(npc.walkPhase)) * 0.14 : 0;
-      const runTilt = halRunning ? Math.sin(npc.walkPhase) * 0.05 : 0;
+      const runTilt = npc.kbAirborne ? (npc.kbSpin || 0) : (halRunning ? Math.sin(npc.walkPhase) * 0.05 : 0);
       if (npc.isThroneKing) {
         // Armored Nordic Sovereign King Kael seated cleanly in true bent-knee seated pose on the Frostspire High Throne!
         if (mesh) glbQueue.push({ mesh, mat: mat4Character(npc.wx, npc.wy, npc.wz, 0.0, 1.12, 1.12, 1.12, 0) });
@@ -12510,7 +12526,7 @@ function frame(now) {
           swingDur: 0.30,
           isAimingBow: Boolean(bg.isAimingBow),
         });
-        if (mesh) glbQueue.push({ mesh, mat: mat4Character(bg.wx, bg.wy, bg.wz, bg.yaw, 1, 1, 1, 0) });
+        if (mesh) glbQueue.push({ mesh, mat: mat4Character(bg.wx, bg.wy, bg.wz, bg.yaw, 1, 1, 1, bg.kbAirborne ? (bg.kbSpin || 0) : 0) });
         if (isFighting && Math.hypot(player.x - bg.wx, player.z - bg.wz) < 55) {
           addNpcWeaponMesh(dyn, bg, nowSec);
           dyn.addPyramid(bg.wx, bg.wy + 3.15, bg.wz, 0.26, 0.55, 4, [1.0, 0.22, 0.22], 1.25);
@@ -12547,7 +12563,7 @@ function frame(now) {
         isAimingBow: Boolean(e.isAimingBow),
       });
       const sc = e.isBoss ? 1.32 : 1.02;
-      if (mesh) glbQueue.push({ mesh, mat: mat4Character(e.wx, e.wy, e.wz, e.yaw, sc, sc, sc, 0) });
+      if (mesh) glbQueue.push({ mesh, mat: mat4Character(e.wx, e.wy, e.wz, e.yaw, sc, sc, sc, e.kbAirborne ? (e.kbSpin || 0) : 0) });
       else dyn.addBox(e.wx, e.wy + 1.3, e.wz, 0.9, 2.5, 0.9, [0.75, 0.2, 0.2], e.hitFlash > 0 ? 0.8 : 0);
       // Boss golden crown beacon or enemy alert diamond
       if (e.isBoss) dyn.addPyramid(e.wx, e.wy + 3.9 + Math.sin(nowSec * 4) * 0.25, e.wz, 0.52, 1.0, 4, [1.0, 0.84, 0.22], 1.4);
