@@ -147,7 +147,7 @@ function visualChipsForUpgrade(u) {
     chips.push(`<span class="vchip bow">★ Tight Twin Arc</span>`);
   }
   if (e.hasPowerSurge) {
-    chips.push(`<span class="vchip foc">⚡ 360° Knockback [F]</span>`);
+    chips.push(`<span class="vchip foc">⚡ 10m Blast • 50m+ Launch [F]</span>`);
     chips.push(`<span class="vchip acc">🛡 0 Dmg • 30s CD</span>`);
   }
   if (e.explosiveArrows) {

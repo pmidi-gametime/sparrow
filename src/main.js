@@ -14,7 +14,7 @@ import {
   createDemonBossSession, updateDemonBossSession, buildDemonBossMeshes, powerSurgeDemonSession,
 } from "./demonBoss.js?v=23";
 import { loadGlbMesh } from "./glbLoader.js?v=51";
-import { renderArcheryShopModal } from "./shopUI.js?v=23";
+import { renderArcheryShopModal } from "./shopUI.js?v=24";
 import { renderGamblingModal } from "./gamblingUI.js?v=2";
 import {
   createCombatState, buildBowViewmodel, addAnimalMesh, addTreeTargetMesh,
@@ -32,7 +32,7 @@ if (!gl) {
 
 // Load Sparrow Data (cache-busted so browsers always get fresh NPCs, Covens, Missions & Prices)
 const [UPGRADES, NPCS, MISSIONS] = await Promise.all([
-  fetch("./data/upgrades.json?v=25").then((r) => r.json()),
+  fetch("./data/upgrades.json?v=26").then((r) => r.json()),
   fetch("./data/npcs.json?v=30").then((r) => r.json()),
   fetch("./data/missions.json?v=30").then((r) => r.json()),
 ]);
@@ -72,12 +72,12 @@ const DEFAULT_SETTINGS = {
     jump: " ",
     bow: "mouse2",
     melee: "mouse0",
-    zoom: "z",
+    zoom: "r",
     interact: "e",
     heal: "h",
     cloak: "q",
     surge: "f",
-    cancel: "r",
+    cancel: "c",
     lantern: "l",
     time: "t",
     menu: "escape",
@@ -93,6 +93,12 @@ function loadSettings() {
     if (!parsed._musicVol14 && (parsed.musicVolume === undefined || Math.abs(parsed.musicVolume - 0.2) < 0.001)) {
       merged.musicVolume = 0.14;
       merged._musicVol14 = true;
+    }
+    if (!parsed._zoomDefaultR) {
+      if (merged.keys.zoom === "z") merged.keys.zoom = "r";
+      if (merged.keys.cancel === "r") merged.keys.cancel = "c";
+      merged._zoomDefaultR = true;
+      try { localStorage.setItem("sparrow_settings_v2", JSON.stringify(merged)); } catch {}
     }
     return merged;
   } catch {
@@ -121,6 +127,7 @@ const slowMoVignette = document.getElementById("slowMoVignette");
 const startOverlay = document.getElementById("startOverlay");
 const saveSlotsContainer = document.getElementById("saveSlotsContainer");
 const titleSettingsBtn = document.getElementById("titleSettingsBtn");
+const testModeArmedPill = document.getElementById("testModeArmedPill");
 const hudEl = document.getElementById("hud");
 const openTestBenchBtn = document.getElementById("openTestBenchBtn");
 const testBenchModal = document.getElementById("testBenchModal");
@@ -6435,18 +6442,18 @@ function activatePowerSurge() {
     return;
   }
 
-  const SURGE_RADIUS = 28.0;
+  const SURGE_RADIUS = 5.2; // 10m diameter shockwave zone right around Sparrow!
   combat.surgeRings.push({
     x: player.x,
     y: Math.max(getSurfaceHeight(player.x, player.z) + 0.6, player.y - 1.35),
     z: player.z,
-    radius: 1.4,
-    maxRadius: SURGE_RADIUS,
-    life: 0.72,
-    maxLife: 0.72,
+    radius: 1.0,
+    maxRadius: 6.5,
+    life: 0.58,
+    maxLife: 0.58,
   });
 
-  // Push EVERY enemy, wild animal, and NPC within 28m radially outward with ZERO DAMAGE & ZERO RETALIATION!
+  // Launch EVERY animal, enemy, and NPC inside the 10m diameter 50+ meters through the air (0 DAMAGE & 0 RETALIATION)!
   let pushedCount = 0;
   let popupsShown = 0;
   const pushActor = (actor, mult = 1.0) => {
@@ -6456,36 +6463,39 @@ function activatePowerSurge() {
     if (d > SURGE_RADIUS) return;
     const nx = d > 0.05 ? dx / d : -Math.sin(player.yaw);
     const nz = d > 0.05 ? dz / d : -Math.cos(player.yaw);
-    const falloff = 1.0 - (d / SURGE_RADIUS) * 0.45;
-    const force = (34.0 * falloff) * mult;
-    actor.kbVx = (actor.kbVx || 0) + nx * force;
-    actor.kbVz = (actor.kbVz || 0) + nz * force;
+    // High-powered ballistic launch (~58–68m horizontal throw, ~11m peak arc, strictly clamped inside map bounds!)
+    const horizSpeed = 38.5 * mult;
+    actor.kbVx = nx * horizSpeed;
+    actor.kbVz = nz * horizSpeed;
+    actor.kbVy = 23.0 * mult;
+    actor.kbAirborne = true;
+    actor.wait = 0;
     pushedCount += 1;
     if (popupsShown < 6) {
       popupsShown += 1;
-      spawnWorldPopup(actor.wx, actor.wy + (actor.height || 2.2) + 0.5, actor.wz, "⚡ SURGE!", false);
+      spawnWorldPopup(actor.wx, actor.wy + (actor.height || 2.2) + 0.5, actor.wz, "⚡ BLASTED!", true);
     }
   };
 
   for (const e of combat.entities) {
     if (e.state === "dead" || e.missionId === "tut_boar") continue;
-    pushActor(e, e.isBoss ? 0.72 : 1.05);
+    pushActor(e, e.isBoss ? 0.88 : 1.04);
   }
   for (const npc of NPC_WORLD) {
     if (state.deadNpcs.includes(npc.id) || npc.knockedOutTimer > 0 || npc.isThroneKing) continue;
     if (npc.id === "hal" && state.tutorialStep < 4) continue;
-    pushActor(npc, 0.92);
+    pushActor(npc, 1.0);
   }
   for (const bg of BACKGROUND_NPCS) {
     if (bg.dead) continue;
-    pushActor(bg, 0.92);
+    pushActor(bg, 1.0);
   }
-  // Deflect any incoming enemy arrows within 28m!
-  combat.enemyArrows = combat.enemyArrows.filter((ea) => Math.hypot(ea.x - player.x, ea.z - player.z) > SURGE_RADIUS);
+  // Deflect any incoming enemy arrows nearby!
+  combat.enemyArrows = combat.enemyArrows.filter((ea) => Math.hypot(ea.x - player.x, ea.z - player.z) > 10.0);
 
   toast(pushedCount > 0
-    ? `⚡ POWER SURGE! Blasted ${pushedCount} nearby target${pushedCount > 1 ? "s" : ""} back (0 damage • 30s recharge)`
-    : "⚡ POWER SURGE! 360° shockwave unleashed (0 damage • 30s recharge)");
+    ? `⚡ POWER SURGE! Launched ${pushedCount} target${pushedCount > 1 ? "s" : ""} 50+m away (0 damage • 30s recharge)`
+    : "⚡ POWER SURGE! 10m shockwave unleashed (0 damage • 30s recharge)");
 }
 if (surgePill) surgePill.addEventListener("click", activatePowerSurge);
 
@@ -7460,7 +7470,7 @@ function getActiveObjectiveForNav() {
       const unscanned = combat.scoutPoints.filter((s) => s.missionId === m.id && !s.scanned);
       if (unscanned.length > 0) {
         const sp = nearestOf(unscanned);
-        return { label: `Scout [Z] Scope: ${sp.label}`, wx: sp.wx, wz: sp.wz };
+        return { label: `Scout [${formatKey(settings.keys.zoom)}] Scope: ${sp.label}`, wx: sp.wx, wz: sp.wz };
       }
 
       // 4. Deliver / Find: Guide directly to live glowing crate / missing person!
@@ -7774,7 +7784,7 @@ function renderTitleSlots() {
         </div>
       `;
       card.querySelector(".start-slot-btn").addEventListener("click", () => {
-        if (keys["t"] && keys["e"]) startTestModeSession(slot, null);
+        if (isTestChordActive()) startTestModeSession(slot, null);
         else startNewSlot(slot);
       });
     } else {
@@ -7791,7 +7801,7 @@ function renderTitleSlots() {
         </div>
       `;
       card.querySelector(".cont-slot-btn").addEventListener("click", () => {
-        if (keys["t"] && keys["e"]) startTestModeSession(slot, data);
+        if (isTestChordActive()) startTestModeSession(slot, data);
         else continueSavedSlot(slot, data);
       });
       card.querySelector(".erase-slot-btn").addEventListener("click", () => {
@@ -7838,9 +7848,11 @@ function resetWorldForState() {
   activeVillageAssault = null;
   for (const n of NPC_WORLD) {
     n.hp = n.maxHp; n.provoked = false; n.defendingAnimal = false; n.knockedOutTimer = 0; n.crimeCounted = false; n.swingAnim = 0;
+    n.kbVx = 0; n.kbVz = 0; n.kbVy = 0; n.kbAirborne = false;
   }
   for (const bg of BACKGROUND_NPCS) {
     bg.hp = bg.maxHp; bg.dead = false; bg.provoked = false; bg.defendingAnimal = false; bg.crimeCounted = false; bg.swingAnim = 0;
+    bg.kbVx = 0; bg.kbVz = 0; bg.kbVy = 0; bg.kbAirborne = false;
   }
   seedWildAnimals();
   for (const mid of state.activeMissions) {
@@ -7884,6 +7896,11 @@ function startTestModeSession(slot, existingData = null) {
   isTestBenchMode = true;
   keys["t"] = false;
   keys["e"] = false;
+  codeKeys["KeyT"] = false;
+  codeKeys["KeyE"] = false;
+  lastTestKeyAt.t = 0;
+  lastTestKeyAt.e = 0;
+  syncTestModeArmedPill();
   syncTestModeUI();
   if (existingData) {
     state = migrateSave(existingData, slot);
@@ -9090,8 +9107,28 @@ menuBtn.addEventListener("click", () => (pauseOpen ? closePauseMenu() : openPaus
 // Input: Mouse Look, Bow Draw/Fire, Right-Click Melee, Keyboard
 // ---------------------------------------------------------------------------
 const keys = {};
+const codeKeys = {};
+const lastTestKeyAt = { t: 0, e: 0 };
 let lastMouseX = null, lastMouseY = null;
 let wasPointerLocked = false;
+
+function isTestChordActive() {
+  const nowMs = performance.now();
+  const hasT = Boolean(keys["t"] || codeKeys["KeyT"] || (nowMs - lastTestKeyAt.t) < 2500);
+  const hasE = Boolean(keys["e"] || codeKeys["KeyE"] || (nowMs - lastTestKeyAt.e) < 2500);
+  return hasT && hasE;
+}
+function syncTestModeArmedPill() {
+  if (!testModeArmedPill) return;
+  const onTitle = !startOverlay.classList.contains("hidden");
+  testModeArmedPill.classList.toggle("hidden", !(onTitle && isTestChordActive()));
+}
+// Ensure keyboard events reach Sparrow immediately (including when embedded in an iframe on arcadegrenade.com!)
+try { window.focus(); } catch {}
+if (startOverlay) {
+  startOverlay.addEventListener("pointerenter", () => { try { window.focus(); } catch {} });
+  startOverlay.addEventListener("pointerdown", () => { try { window.focus(); } catch {} });
+}
 
 document.addEventListener("pointerlockchange", () => {
   const locked = document.pointerLockElement === canvas;
@@ -9202,6 +9239,8 @@ window.addEventListener("mouseup", (e) => {
 window.addEventListener("blur", () => {
   lastMouseX = null; lastMouseY = null; combat.bow.drawing = false; combat.bow.charge = 0;
   for (const k in keys) keys[k] = false;
+  for (const c in codeKeys) codeKeys[c] = false;
+  syncTestModeArmedPill();
 });
 document.addEventListener("mouseleave", () => { lastMouseX = null; lastMouseY = null; });
 
@@ -9249,6 +9288,16 @@ timeBtn.addEventListener("click", toggleDayNight);
 
 window.addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
+  const code = e.code || "";
+  if (code) codeKeys[code] = true;
+  if (code === "KeyT" || k === "t") lastTestKeyAt.t = performance.now();
+  if (code === "KeyE" || k === "e") lastTestKeyAt.e = performance.now();
+  // Prevent macOS accent character picker when holding E / T on the Title Screen!
+  if (!startOverlay.classList.contains("hidden") && (code === "KeyT" || code === "KeyE" || k === "t" || k === "e")) {
+    e.preventDefault();
+    keys[k] = true;
+    syncTestModeArmedPill();
+  }
   if (missionCardOpen) {
     if ((k === " " || k === "enter" || k === "escape") && performance.now() - missionCardOpenedAt > 160) {
       closeMissionCardPopup();
@@ -9328,8 +9377,13 @@ window.addEventListener("keydown", (e) => {
 });
 window.addEventListener("keyup", (e) => {
   const k = e.key.toLowerCase();
+  const code = e.code || "";
   keys[k] = false;
+  if (code) codeKeys[code] = false;
   if (k === settings.keys.bow) releaseBowDrawInput();
+  if (!startOverlay.classList.contains("hidden")) {
+    setTimeout(syncTestModeArmedPill, 2550);
+  }
 });
 
 let telescopeFov = 24;
@@ -9374,14 +9428,46 @@ function pickCharacterFrame(mesh, actor, nowSec, { isMoving = false, isRunning =
 // Wanderer & AI Update Functions
 // ---------------------------------------------------------------------------
 function updateWanderer(p, dt, isFrozen) {
-  if (p.wanderR <= 0) { p.isMoving = false; p.isRunning = false; return; }
+  if (p.isThroneKing) { p.isMoving = false; p.isRunning = false; return; }
+  // Pause normal walking while mid-air or skidding from a Power Surge / Blast launch!
+  if (p.kbAirborne || Math.hypot(p.kbVx || 0, p.kbVz || 0) > 0.6) {
+    p.isMoving = false; p.isRunning = false; return;
+  }
+
+  // If blasted far outside their village / default home spot (even stationary NPCs!), actively walk/jog straight back home!
+  const homeDx = p.homeX - p.wx, homeDz = p.homeZ - p.wz;
+  const homeDist = Math.hypot(homeDx, homeDz);
+  const returnThreshold = p.wanderR <= 0 ? 1.2 : Math.max(8.0, p.wanderR + 5.0);
+  if (homeDist > returnThreshold) {
+    const returnSpd = Math.max(5.8, (p.speed || 2.2) * 2.6);
+    const step = Math.min(homeDist, returnSpd * dt);
+    p.wx += (homeDx / homeDist) * step;
+    p.wz += (homeDz / homeDist) * step;
+    clampActorToMap(p);
+    p.wy = getSurfaceHeight(p.wx, p.wz);
+    p.yaw = Math.atan2(homeDx, homeDz);
+    p.walkPhase += dt * (homeDist > 10 ? 10.5 : 6.4);
+    p.isMoving = true;
+    p.isRunning = homeDist > 10;
+    p.targetX = p.homeX;
+    p.targetZ = p.homeZ;
+    p.wait = 0;
+    return;
+  }
+
+  if (p.wanderR <= 0) {
+    if (homeDist > 0.15) {
+      p.wx = p.homeX; p.wz = p.homeZ; p.wy = getSurfaceHeight(p.wx, p.wz);
+    }
+    p.isMoving = false; p.isRunning = false; return;
+  }
   // If any Mirehollow NPC ever ended up off the wooden dock in the swamp water, actively gravitate them right back onto the dock!
   if (p.villageKey === "mirehollow" && getMireDockHeight(p.wx, p.wz) < -10) {
     const [dxDock, dzDock] = nearestPointOnMireDock(p.wx, p.wz, 2.0);
     const rx = dxDock - p.wx, rz = dzDock - p.wz;
     const rd = Math.hypot(rx, rz);
     if (rd > 0.35) {
-      const step = Math.min(rd, Math.max(4.2, p.speed * 1.9) * dt);
+      const step = Math.min(rd, Math.max(4.8, p.speed * 2.1) * dt);
       p.wx += (rx / rd) * step;
       p.wz += (rz / rd) * step;
       p.wy = getSurfaceHeight(p.wx, p.wz);
@@ -9518,22 +9604,43 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
     combat.surge.cooldownTimer = Math.max(0, combat.surge.cooldownTimer - rawDt);
   }
 
-  // Smooth knockback impulse decay for enemies, animals & NPCs pushed by Power Surge / Explosive Arrows!
+  // Ballistic airborne knockback & ground-skid physics for enemies, animals & NPCs blasted by Power Surge / Explosive Arrows!
+  const MAP_SAFE_LIM = HALF - 14;
   const stepActorKnockback = (actor) => {
-    if (!actor || (!actor.kbVx && !actor.kbVz)) return;
-    if (Math.hypot(actor.kbVx || 0, actor.kbVz || 0) < 0.2) {
-      actor.kbVx = 0; actor.kbVz = 0; return;
-    }
-    let nx = actor.wx + actor.kbVx * rawDt;
-    let nz = actor.wz + actor.kbVz * rawDt;
-    if (actor.villageKey === "mirehollow") [nx, nz] = nearestPointOnMireDock(nx, nz, 1.8);
+    if (!actor || (!actor.kbAirborne && !actor.kbVx && !actor.kbVz && !actor.kbVy)) return;
+    let nx = actor.wx + (actor.kbVx || 0) * rawDt;
+    let nz = actor.wz + (actor.kbVz || 0) * rawDt;
+    // Strict map boundary containment — NEVER allow any animal or NPC to be blasted off the map!
+    if (nx < -MAP_SAFE_LIM) { nx = -MAP_SAFE_LIM; actor.kbVx = 0; }
+    else if (nx > MAP_SAFE_LIM) { nx = MAP_SAFE_LIM; actor.kbVx = 0; }
+    if (nz < -MAP_SAFE_LIM) { nz = -MAP_SAFE_LIM; actor.kbVz = 0; }
+    else if (nz > MAP_SAFE_LIM) { nz = MAP_SAFE_LIM; actor.kbVz = 0; }
     actor.wx = nx;
     actor.wz = nz;
-    clampActorToMap(actor);
-    actor.wy = getSurfaceHeight(actor.wx, actor.wz);
-    const damp = Math.exp(-5.4 * rawDt);
-    actor.kbVx *= damp;
-    actor.kbVz *= damp;
+
+    const groundY = getSurfaceHeight(actor.wx, actor.wz);
+    if (actor.kbAirborne || (actor.kbVy || 0) > 0) {
+      actor.kbVy = (actor.kbVy || 0) - 24.0 * rawDt;
+      actor.wy += actor.kbVy * rawDt;
+      // Gentle air drag preserves momentum for a true 50+ meter airborne throw!
+      const airDamp = Math.exp(-0.18 * rawDt);
+      actor.kbVx = (actor.kbVx || 0) * airDamp;
+      actor.kbVz = (actor.kbVz || 0) * airDamp;
+      if (actor.wy <= groundY) {
+        actor.wy = groundY;
+        actor.kbVy = 0;
+        actor.kbAirborne = false;
+      }
+    } else {
+      actor.wy = groundY;
+      const gndDamp = Math.exp(-4.8 * rawDt);
+      actor.kbVx = (actor.kbVx || 0) * gndDamp;
+      actor.kbVz = (actor.kbVz || 0) * gndDamp;
+      if (Math.hypot(actor.kbVx, actor.kbVz) < 0.25) {
+        actor.kbVx = 0;
+        actor.kbVz = 0;
+      }
+    }
   };
   for (const e of combat.entities) if (e.state !== "dead") stepActorKnockback(e);
   for (const n of NPC_WORLD) if (!n.isThroneKing && !state.deadNpcs.includes(n.id) && n.knockedOutTimer <= 0) stepActorKnockback(n);
@@ -9881,6 +9988,8 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
       }
       continue;
     }
+    // Let launched enemies & animals finish soaring through the air cleanly before resuming ground AI!
+    if (e.kbAirborne || Math.hypot(e.kbVx || 0, e.kbVz || 0) > 1.5) continue;
 
     const dxP = player.x - e.wx, dzP = player.z - e.wz;
     const distP = Math.hypot(dxP, dzP);
@@ -10228,7 +10337,7 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
 
   // Village Defense vs. Attacking Wild Animals (Allied villagers sprint in and slay attacking predators—Mirehollow stays dry on the dock!)
   const runNpcAnimalDefense = (actor, animal) => {
-    if (actor.isThroneKing) return;
+    if (actor.isThroneKing || actor.kbAirborne || Math.hypot(actor.kbVx || 0, actor.kbVz || 0) > 1.5) return;
     if (actor.hitFlash > 0) actor.hitFlash = Math.max(0, actor.hitFlash - rawDt);
     if (actor.swingAnim > 0) actor.swingAnim = Math.max(0, actor.swingAnim - rawDt);
     actor.isMoving = false; actor.isRunning = false; actor.isAimingBow = false;
@@ -10282,7 +10391,7 @@ function updateCombatSimulation(rawDt, worldDt, nowSec) {
 
   // Unified Fighting-Back AI for Named NPCs & Villagers (Village Defenders are FAST, STRONG & CONVERGE!)
   const runNpcCombatBehavior = (actor, isHostileNow) => {
-    if (actor.isThroneKing) return;
+    if (actor.isThroneKing || actor.kbAirborne || Math.hypot(actor.kbVx || 0, actor.kbVz || 0) > 1.5) return;
     if (actor.hitFlash > 0) actor.hitFlash = Math.max(0, actor.hitFlash - rawDt);
     if (actor.swingAnim > 0) actor.swingAnim = Math.max(0, actor.swingAnim - rawDt);
     actor.isAimingBow = false;
@@ -11891,9 +12000,10 @@ function frame(now) {
         <div class="ms-bar-track"><div class="ms-bar-fill" style="width:${hpPct}%;background:${hpPct < 35 ? "#ff5244" : "#49e08d"};"></div></div>`;
     } else if (activeScouts.length > 0) {
       const done = activeScouts.filter((s) => s.scanned).length;
+      const zLbl = formatKey(settings.keys.zoom);
       missionStatusBox.classList.remove("hidden");
-      missionStatusBox.innerHTML = `<div class="ms-title">🔭 TELESCOPE SCOUTING [Z]</div>
-        <div>Raider Camps Marked: <strong>${done} / ${activeScouts.length}</strong> (Hold Z &amp; aim at glowing banners)</div>`;
+      missionStatusBox.innerHTML = `<div class="ms-title">🔭 TELESCOPE SCOUTING [${zLbl}]</div>
+        <div>Raider Camps Marked: <strong>${done} / ${activeScouts.length}</strong> (Hold ${zLbl} &amp; aim at glowing banners)</div>`;
     } else if (combat.finaleShowdown && state.trackedMission === combat.finaleShowdown.missionId) {
       const fs = combat.finaleShowdown;
       const aliveF = combat.entities.filter((e) => e.missionId === fs.missionId && e.state !== "dead").length + fs.queue.length;
@@ -12986,7 +13096,7 @@ function frame(now) {
   for (const sp of combat.scoutPoints) {
     if (sp.scanned) continue;
     const pct = Math.round(sp.scanProg * 100);
-    projectObjectiveTag(sp.id, sp.wx, sp.wy + 2.2, sp.wz, `🔭 Hold [Z] Scout: ${sp.label}${pct > 0 ? ` (${pct}%)` : ""}`, "enemy-tag boss", 240);
+    projectObjectiveTag(sp.id, sp.wx, sp.wy + 2.2, sp.wz, `🔭 Hold [${formatKey(settings.keys.zoom)}] Scout: ${sp.label}${pct > 0 ? ` (${pct}%)` : ""}`, "enemy-tag boss", 240);
   }
   for (const duel of combat.duels) {
     if (duel.turn === "done") continue;

@@ -76,7 +76,7 @@
 | **Arrow Flight** | Goose-Feather Fletching (45c) | Bodkin Flight Shafts (160c) | Wind-Piercer Quiver (355c) |
 | **Archer's Focus** | Hunter's Breath (75c, 8s) | Hawk-Eye Focus (205c, 12s) | Still-World Trance (390c, 16s) |
 | **Attack Power** | Iron Broadheads (60c) | Barbed Steel Heads (180c) | Serrated Tempered Heads (380c) |
-| **⚡ Special Powerups** *(No tier lock)* | **Double Arrows** (1000c — 2 paired arrows per shot) | **Power Surge `[F]`** (2000c — 360° 28m knockback wave, 0 dmg, 30s recharge) | **Explosive Arrows** (3000c — fiery AoE explosion on hit) |
+| **⚡ Special Powerups** *(No tier lock)* | **Double Arrows** (1000c — 2 paired arrows per shot) | **Power Surge `[F]`** (2000c — 10m-diameter 360° shockwave launching animals & NPCs 50+m through the air, 0 dmg, 30s recharge; map-edge clamped & NPCs jog back home) | **Explosive Arrows** (3000c — fiery AoE explosion on hit) |
 | **Consumable** | Fletcher's Healing Tonic (35c, +65 HP) | — | — |
 
 - **Good Path Special Unlock — Sunfeather Greatbow ★:** `≥128 dmg`, `≥52 melee`, `≥128 m/s`, `≤3.2 gravity`, `0.29s draw`, pinpoint aim, `2.6× crit`.
