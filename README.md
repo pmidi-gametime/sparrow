@@ -3,7 +3,7 @@
 Zero-dependency pure-WebGL first-person archery RPG built on the MYMA 3D Shattered Ring framework. Play as **Sparrow**, a young archer-for-hire starting deep in the woods with a bent homemade willow bow—earning coin through hunting, protection, escort, investigation, trick-shot, ambush, and duel contracts across five biomes, upgrading your bow at village Archery Shop Huts, conquering the 30-wave Center Conduit Ethereal Trials, and choosing between the **Good Path** (*Sunfeather Greatbow ★*) or **Evil Path** (*10s Shadow Cloak*).
 
 - **Repository:** `https://github.com/pmidi-gametime/sparrow.git` (`main` branch)
-- **Live Site (Render Static Site):** `https://sparrow-nzly.onrender.com` (auto-deploys on push to `main`)
+- **Live Site:** `https://arcadegrenade.com/sparrow/` (embedded from Render static site `https://sparrow-nzly.onrender.com`, which auto-redirects direct visits to `arcadegrenade.com/sparrow/` without affecting iframe embeds or `localhost`)
 - **Workspace Path:** `/Users/paulmiddleton/Documents/Sparrow` *(Never modify `/Users/paulmiddleton/Documents/Myma`—Sparrow is an independent repo.)*
 
 ---
